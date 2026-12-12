@@ -2,6 +2,8 @@
 
 import { useState, useEffect } from 'react';
 import PageHeader from '@/components/ui/PageHeader';
+import { useClientDate } from '@/hooks/useClientDate';
+import { nextPlannedMeal } from './meal-times';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? '';
 
@@ -51,7 +53,6 @@ const THUMB_FALLBACK_ICON: Record<Slot, { icon: string; color: string }> = {
 function toLocalDateStr(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
-function getTodayStr() { return toLocalDateStr(new Date()); }
 
 function shortDay(dateStr: string): string {
   return new Date(dateStr + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short' }).toUpperCase();
@@ -90,88 +91,98 @@ function MealThumb({ imageUrl, slot }: { imageUrl: string | null; slot: Slot }) 
 }
 
 // ── Heute-Block ───────────────────────────────────────────────────────────────
-function TodayCard({ daySlots, dateStr }: {
+const TODAY_SLOT_LABELS: Record<Slot, string> = {
+  Breakfast: 'Frühstück', Lunch: 'Mittagessen', Dinner: 'Abendessen', Snack: 'Snack',
+};
+
+function TodayRecipeImage({ recipe, slot }: { recipe: PlannedRecipe; slot: Slot }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  return recipe.imageUrl && recipe.imageUrl !== failedUrl ? (
+    <img
+      src={recipe.imageUrl}
+      alt={recipe.recipeName ?? 'Rezeptbild'}
+      onError={() => setFailedUrl(recipe.imageUrl)}
+      style={{ display: 'block', width: '100%', aspectRatio: '16 / 9', objectFit: 'cover', borderRadius: 8 }}
+    />
+  ) : (
+    <div style={{
+      width: '100%', aspectRatio: '16 / 9', borderRadius: 8,
+      background: THUMB_FALLBACK_BG[slot], color: THUMB_FALLBACK_ICON[slot].color,
+      display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 40,
+    }}>
+      <i className={`ti ${THUMB_FALLBACK_ICON[slot].icon}`} aria-hidden="true" />
+    </div>
+  );
+}
+
+function TodayCard({ daySlots, dateStr, localMinutes }: {
   daySlots: Partial<Record<Slot, PlannedRecipe[]>>;
   dateStr: string;
+  localMinutes: number;
 }) {
-  const [imgError, setImgError] = useState(false);
-
-  const dinner  = daySlots['Dinner']?.[0] ?? null;
-  const hero    = dinner ?? Object.values(daySlots).flat()[0] ?? null;
-  const showImg = !!hero?.imageUrl && !imgError;
   const presentSlots = SLOT_ORDER.filter(s => daySlots[s]?.length);
+  const highlightedSlot = nextPlannedMeal(presentSlots, localMinutes);
 
   return (
-    <div style={{
-      // Direkt im Grid: Spalte 1, beide Zeilen
-      gridColumn: '1',
-      gridRow: '1 / 3',
-      borderRadius: 16,
-      border: '1.5px solid #e85d3a',
-      background: 'var(--family-surface)',
-      overflow: 'hidden',
-      display: 'flex',
-      flexDirection: 'column',
-      minHeight: 0,
+    <section aria-label="Heute" style={{
+      gridColumn: '1', gridRow: '1 / 3',
+      borderRadius: 16, border: '1.5px solid #e85d3a',
+      background: 'var(--family-surface)', overflow: 'hidden',
+      display: 'flex', flexDirection: 'column', minHeight: 0,
+      // Keep today's content readable within the existing grid, even on phones.
+      // 64px sidebar + 2 × 24px page padding; future cards stay unchanged.
+      minWidth: 'min(280px, calc(100vw - 112px))',
     }}>
-      {/* Hero-Bild */}
-      <div style={{
-        flex: 1, minHeight: 0, position: 'relative', background: '#2e2520',
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
+      <h2 style={{
+        margin: 0, padding: '12px 14px', flexShrink: 0,
+        fontSize: 10, fontWeight: 600, letterSpacing: '0.07em',
+        color: 'var(--family-text2)', borderBottom: '0.5px solid var(--family-border)',
+        overflowWrap: 'anywhere',
       }}>
-        {showImg ? (
-          <img
-            src={hero!.imageUrl!}
-            alt={hero!.recipeName ?? ''}
-            onError={() => setImgError(true)}
-            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-          />
-        ) : (
-          <i className="ti ti-tools-kitchen-2" aria-hidden="true" style={{ fontSize: 52, color: 'rgba(255,255,255,0.35)' }} />
-        )}
-        <div style={{
-          position: 'absolute', inset: 0, zIndex: 1,
-          background: showImg
-            ? 'linear-gradient(to top, rgba(0,0,0,0.72) 0%, transparent 52%)'
-            : 'linear-gradient(to top, rgba(0,0,0,0.35) 0%, transparent 60%)',
-          display: 'flex', flexDirection: 'column', justifyContent: 'flex-end',
-          padding: '14px 18px',
-        }}>
-          <div style={{ fontSize: 9, fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.09em', color: 'rgba(255,255,255,0.65)', marginBottom: 5 }}>
-            Heute · {longDayDate(dateStr)}
-          </div>
-          <div style={{ fontSize: 22, fontWeight: 400, color: '#fff', lineHeight: 1.2, fontFamily: 'Georgia, serif' }}>
-            {hero?.recipeName ?? 'Kein Gericht geplant'}
-          </div>
-        </div>
-      </div>
-
-      {/* Alle Slots */}
-      <div style={{ padding: '10px 16px 14px', display: 'flex', flexDirection: 'column', gap: 9, borderTop: '0.5px solid var(--family-border)', flexShrink: 0 }}>
+        Heute · {longDayDate(dateStr)}
+      </h2>
+      <div role="region" aria-label="Gerichte für heute" tabIndex={0} style={{
+        flex: 1, minHeight: 0, overflowY: 'auto', padding: '12px 14px',
+      }}>
         {presentSlots.map(slot => {
-          const recipe = daySlots[slot]![0];
-          const pill   = SLOT_PILL_STYLE[slot];
+          const highlighted = slot === highlightedSlot;
           return (
-            <div key={slot} style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-              <div style={{
-                fontSize: 8, fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.05em',
-                padding: '2px 6px', borderRadius: 4, flexShrink: 0, marginTop: 2,
-                background: pill.background, color: pill.color,
+            <section key={slot} aria-label={TODAY_SLOT_LABELS[slot]} aria-current={highlighted ? 'true' : undefined}
+              style={{ marginBottom: 16 }}>
+              <h3 style={{
+                ...SLOT_PILL_STYLE[slot], display: 'inline-block', margin: '0 0 8px',
+                padding: '3px 7px', borderRadius: 4, fontSize: 10, fontWeight: 500,
               }}>
-                {SLOT_LABELS[slot]}
+                {TODAY_SLOT_LABELS[slot]}
+              </h3>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: highlighted ? 16 : 9 }}>
+                {daySlots[slot]!.map(recipe => (
+                  <article key={recipe.id} aria-label={recipe.recipeName ?? 'Gericht'} style={{
+                    display: 'flex', flexDirection: highlighted ? 'column' : 'row',
+                    alignItems: highlighted ? 'stretch' : 'flex-start', gap: 8, minWidth: 0,
+                  }}>
+                    {highlighted
+                      ? <TodayRecipeImage recipe={recipe} slot={slot} />
+                      : <MealThumb key={recipe.imageUrl} imageUrl={recipe.imageUrl} slot={slot} />}
+                    <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                      <div style={{
+                        fontSize: highlighted ? 22 : 12, lineHeight: 1.35,
+                        fontFamily: highlighted ? 'Georgia, serif' : undefined,
+                        color: 'var(--family-text)',
+                      }}>
+                        {recipe.recipeName ?? '–'}
+                      </div>
+                      <div style={{ fontSize: 10, color: 'var(--family-text2)', marginTop: 2 }}>
+                        {[
+                          recipe.servings ? `${recipe.servings} Port.` : null,
+                          recipe.calories ? `${recipe.calories} kcal` : null,
+                        ].filter(Boolean).join(' · ')}
+                      </div>
+                    </div>
+                  </article>
+                ))}
               </div>
-              <div>
-                <div style={{ fontSize: 12, color: 'var(--family-text)', lineHeight: 1.35 }}>
-                  {recipe.recipeName ?? '–'}
-                </div>
-                <div style={{ fontSize: 10, color: 'var(--family-text2)', marginTop: 1 }}>
-                  {[
-                    recipe.servings ? `${recipe.servings} Port.` : null,
-                    recipe.calories ? `${recipe.calories} kcal` : null,
-                  ].filter(Boolean).join(' · ')}
-                </div>
-              </div>
-            </div>
+            </section>
           );
         })}
         {presentSlots.length === 0 && (
@@ -180,7 +191,7 @@ function TodayCard({ daySlots, dateStr }: {
           </p>
         )}
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -220,11 +231,10 @@ function DayCard({ dateStr, daySlots, style }: {
       </div>
 
       {/* Gerichte mit Thumbnail */}
-      <div style={{ padding: '10px 14px 14px', display: 'flex', flexDirection: 'column', gap: 10, flex: 1, overflow: 'hidden', justifyContent: 'flex-start' }}>
-        {presentSlots.map(slot => {
-          const recipe = daySlots[slot]![0];
+      <div style={{ padding: '10px 14px 14px', display: 'flex', flexDirection: 'column', gap: 10, flex: 1, overflowY: 'auto', justifyContent: 'flex-start' }}>
+        {presentSlots.flatMap(slot => daySlots[slot]!.map(recipe => {
           return (
-            <div key={slot} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div key={recipe.id} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <MealThumb imageUrl={recipe.imageUrl} slot={slot} />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 8, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.07em', color: 'var(--family-text2)', marginBottom: 3 }}>
@@ -242,15 +252,15 @@ function DayCard({ dateStr, daySlots, style }: {
               </div>
             </div>
           );
-        })}
+        }))}
         {presentSlots.length === 0 && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <div style={{ width: 48, height: 48, borderRadius: 8, background: '#f0ede8', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, opacity: 0.4 }}>—</div>
             <p style={{ fontSize: 11, color: 'var(--family-text2)', opacity: 0.4, fontStyle: 'italic' }}>Nicht geplant</p>
           </div>
         )}
-        {/* Leere Slots auffüllen damit Kacheln nicht halb leer wirken */}
-        {presentSlots.length === 1 && (
+        {/* Bei nur einem Gericht die Kachel wie bisher auffüllen */}
+        {presentSlots.reduce((count, slot) => count + daySlots[slot]!.length, 0) === 1 && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, opacity: 0.3 }}>
             <div style={{ width: 48, height: 48, borderRadius: 8, background: '#f0ede8', flexShrink: 0, border: '1.5px dashed #c8c4be' }} />
             <div>
@@ -285,7 +295,8 @@ export default function MealsPage() {
 
   useEffect(() => { load(); }, []);
 
-  const today       = getTodayStr();
+  const now         = useClientDate();
+  const today       = now ? toLocalDateStr(now) : '';
   const sortedDates = Object.keys(byDate).filter(d => d >= today).sort().slice(0, 7);
   const todayDate   = sortedDates[0] === today ? today : null;
   const restDates   = sortedDates.filter(d => d !== today).slice(0, 6);
@@ -360,7 +371,8 @@ export default function MealsPage() {
           }}>
             {/* Heute: gridColumn/gridRow direkt auf der Komponente */}
             {todayDate ? (
-              <TodayCard daySlots={byDate[todayDate] ?? {}} dateStr={todayDate} />
+              <TodayCard key={todayDate} daySlots={byDate[todayDate] ?? {}} dateStr={todayDate}
+                localMinutes={now!.getHours() * 60 + now!.getMinutes()} />
             ) : (
               <div style={{
                 gridColumn: 1, gridRow: '1 / 3',
