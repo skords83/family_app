@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import PageHeader from '@/components/ui/PageHeader';
 import { useClientDate } from '@/hooks/useClientDate';
 import { nextPlannedMeal } from './meal-times';
@@ -72,7 +72,7 @@ function MealThumb({ imageUrl, slot }: { imageUrl: string | null; slot: Slot }) 
   const show = !!imageUrl && !err;
   return (
     <div style={{
-      width: 48, height: 48, borderRadius: 8, flexShrink: 0, overflow: 'hidden',
+      width: 'var(--today-thumb-size, 48px)', height: 'var(--today-thumb-size, 48px)', borderRadius: 8, flexShrink: 0, overflow: 'hidden',
       background: show ? '#2e2520' : THUMB_FALLBACK_BG[slot],
       display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20,
     }}>
@@ -102,11 +102,11 @@ function TodayRecipeImage({ recipe, slot }: { recipe: PlannedRecipe; slot: Slot 
       src={recipe.imageUrl}
       alt={recipe.recipeName ?? 'Rezeptbild'}
       onError={() => setFailedUrl(recipe.imageUrl)}
-      style={{ display: 'block', width: '100%', aspectRatio: '16 / 9', objectFit: 'cover', borderRadius: 8 }}
+      style={{ display: 'block', width: 'var(--today-image-width, 100%)', height: 'var(--today-image-height, auto)', aspectRatio: '16 / 9', flexShrink: 0, objectFit: 'cover', borderRadius: 8 }}
     />
   ) : (
     <div style={{
-      width: '100%', aspectRatio: '16 / 9', borderRadius: 8,
+      width: 'var(--today-image-width, 100%)', height: 'var(--today-image-height, auto)', aspectRatio: '16 / 9', flexShrink: 0, borderRadius: 8,
       background: THUMB_FALLBACK_BG[slot], color: THUMB_FALLBACK_ICON[slot].color,
       display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 40,
     }}>
@@ -122,6 +122,51 @@ function TodayCard({ daySlots, dateStr, localMinutes }: {
 }) {
   const presentSlots = SLOT_ORDER.filter(s => daySlots[s]?.length);
   const highlightedSlot = nextPlannedMeal(presentSlots, localMinutes);
+  const regionRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const region = regionRef.current;
+    if (!region || typeof ResizeObserver === 'undefined') return;
+    const content = region.firstElementChild as HTMLElement;
+    let disposed = false;
+    const fit = () => {
+      if (disposed || !region.clientHeight) return;
+      const count = highlightedSlot ? daySlots[highlightedSlot]?.length ?? 0 : 0;
+      if (!count) return;
+      // Measure all headings, wrapped names, metadata and compact meals first.
+      // Zero-height hero images expose the exact remaining image budget.
+      region.dataset.layout = 'stacked';
+      region.dataset.spacing = 'normal';
+      region.style.removeProperty('--today-thumb-size');
+      region.style.setProperty('--today-image-height', '0px');
+      const available = () => region.clientHeight -
+        parseFloat(getComputedStyle(region).paddingTop) -
+        parseFloat(getComputedStyle(region).paddingBottom);
+      const budget = () => (available() - content.getBoundingClientRect().height) / count;
+      let height = budget();
+      if (height < 80) {
+        region.dataset.spacing = 'tight';
+        height = budget();
+      }
+      if (height >= 80) {
+        // Preserve the original large 16:9 format when there is enough room.
+        const naturalHeight = content.clientWidth * 9 / 16;
+        region.style.setProperty('--today-image-height', `${Math.floor(Math.min(height, naturalHeight))}px`);
+      } else {
+        region.dataset.layout = 'compact';
+        region.style.setProperty('--today-image-height', '48px');
+        if (content.getBoundingClientRect().height > available()) {
+          region.style.setProperty('--today-thumb-size', '40px');
+          region.style.setProperty('--today-image-height', '40px');
+        }
+      }
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(region);
+    document.fonts?.ready.then(fit);
+    fit();
+    return () => { disposed = true; observer.disconnect(); };
+  }, [daySlots, highlightedSlot]);
 
   return (
     <section aria-label="Heute" style={{
@@ -129,7 +174,7 @@ function TodayCard({ daySlots, dateStr, localMinutes }: {
       borderRadius: 16, border: '1.5px solid #e85d3a',
       background: 'var(--family-surface)', overflow: 'hidden',
       display: 'flex', flexDirection: 'column', minHeight: 0,
-      // Keep today's content readable within the existing grid, even on phones.
+      // Keep full names readable; retain scrolling as a fallback outside kiosk sizes.
       // 64px sidebar + 2 × 24px page padding; future cards stay unchanged.
       minWidth: 'min(280px, calc(100vw - 112px))',
     }}>
@@ -141,55 +186,57 @@ function TodayCard({ daySlots, dateStr, localMinutes }: {
       }}>
         Heute · {longDayDate(dateStr)}
       </h2>
-      <div role="region" aria-label="Gerichte für heute" tabIndex={0} style={{
-        flex: 1, minHeight: 0, overflowY: 'auto', padding: '12px 14px',
+      <div ref={regionRef} className="today-recipes" role="region" aria-label="Gerichte für heute" tabIndex={0} style={{
+        flex: 1, minHeight: 0, overflowY: 'auto', padding: 'var(--today-padding, 12px) 14px',
       }}>
-        {presentSlots.map(slot => {
-          const highlighted = slot === highlightedSlot;
-          return (
-            <section key={slot} aria-label={TODAY_SLOT_LABELS[slot]} aria-current={highlighted ? 'true' : undefined}
-              style={{ marginBottom: 16 }}>
-              <h3 style={{
-                ...SLOT_PILL_STYLE[slot], display: 'inline-block', margin: '0 0 8px',
-                padding: '3px 7px', borderRadius: 4, fontSize: 10, fontWeight: 500,
-              }}>
-                {TODAY_SLOT_LABELS[slot]}
-              </h3>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: highlighted ? 16 : 9 }}>
-                {daySlots[slot]!.map(recipe => (
-                  <article key={recipe.id} aria-label={recipe.recipeName ?? 'Gericht'} style={{
-                    display: 'flex', flexDirection: highlighted ? 'column' : 'row',
-                    alignItems: highlighted ? 'stretch' : 'flex-start', gap: 8, minWidth: 0,
-                  }}>
-                    {highlighted
-                      ? <TodayRecipeImage recipe={recipe} slot={slot} />
-                      : <MealThumb key={recipe.imageUrl} imageUrl={recipe.imageUrl} slot={slot} />}
-                    <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-                      <div style={{
-                        fontSize: highlighted ? 22 : 12, lineHeight: 1.35,
-                        fontFamily: highlighted ? 'Georgia, serif' : undefined,
-                        color: 'var(--family-text)',
-                      }}>
-                        {recipe.recipeName ?? '–'}
+        <div>
+          {presentSlots.map(slot => {
+            const highlighted = slot === highlightedSlot;
+            return (
+              <section key={slot} aria-label={TODAY_SLOT_LABELS[slot]} aria-current={highlighted ? 'true' : undefined}
+                className="today-meal">
+                <h3 style={{
+                  ...SLOT_PILL_STYLE[slot], display: 'inline-block', margin: '0 0 var(--today-heading-gap, 8px)',
+                  padding: '3px 7px', borderRadius: 4, fontSize: 10, fontWeight: 500,
+                }}>
+                  {TODAY_SLOT_LABELS[slot]}
+                </h3>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--today-row-gap, 9px)' }}>
+                  {daySlots[slot]!.map(recipe => (
+                    <article className={highlighted ? 'today-highlighted' : undefined} key={recipe.id} aria-label={recipe.recipeName ?? 'Gericht'} style={{
+                      display: 'flex', flexDirection: highlighted ? undefined : 'row',
+                      alignItems: highlighted ? 'stretch' : 'flex-start', gap: 'var(--today-recipe-gap, 8px)', minWidth: 0,
+                    }}>
+                      {highlighted
+                        ? <TodayRecipeImage recipe={recipe} slot={slot} />
+                        : <MealThumb key={recipe.imageUrl} imageUrl={recipe.imageUrl} slot={slot} />}
+                      <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                        <div style={{
+                          fontSize: highlighted ? 22 : 12, lineHeight: 1.35,
+                          fontFamily: highlighted ? 'Georgia, serif' : undefined,
+                          color: 'var(--family-text)',
+                        }}>
+                          {recipe.recipeName ?? '–'}
+                        </div>
+                        <div style={{ fontSize: 10, color: 'var(--family-text2)', marginTop: 2 }}>
+                          {[
+                            recipe.servings ? `${recipe.servings} Port.` : null,
+                            recipe.calories ? `${recipe.calories} kcal` : null,
+                          ].filter(Boolean).join(' · ')}
+                        </div>
                       </div>
-                      <div style={{ fontSize: 10, color: 'var(--family-text2)', marginTop: 2 }}>
-                        {[
-                          recipe.servings ? `${recipe.servings} Port.` : null,
-                          recipe.calories ? `${recipe.calories} kcal` : null,
-                        ].filter(Boolean).join(' · ')}
-                      </div>
-                    </div>
-                  </article>
-                ))}
-              </div>
-            </section>
-          );
-        })}
-        {presentSlots.length === 0 && (
-          <p style={{ fontSize: 11, color: 'var(--family-text2)', opacity: 0.5, fontStyle: 'italic' }}>
-            Keine Einträge für heute
-          </p>
-        )}
+                    </article>
+                  ))}
+                </div>
+              </section>
+            );
+          })}
+          {presentSlots.length === 0 && (
+            <p style={{ fontSize: 11, color: 'var(--family-text2)', opacity: 0.5, fontStyle: 'italic' }}>
+              Keine Einträge für heute
+            </p>
+          )}
+        </div>
       </div>
     </section>
   );

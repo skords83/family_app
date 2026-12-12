@@ -46,3 +46,18 @@ body {
 .immich-gradient {
   background: linear-gradient(to top, rgba(0,0,0,0.6) 0%, transparent 50%);
 }
+/* Today's image budget is measured against every meal and its full text. */
+.today-meal + .today-meal { margin-top: var(--today-meal-gap, 16px); }
+.today-recipes[data-spacing='tight'] {
+  --today-padding: 6px;
+  --today-heading-gap: 4px;
+  --today-row-gap: 6px;
+  --today-recipe-gap: 5px;
+  --today-meal-gap: 8px;
+}
+.today-highlighted { flex-direction: var(--today-direction, column); }
+.today-recipes[data-layout='compact'] {
+  --today-direction: row;
+  --today-image-width: var(--today-thumb-size, 48px);
+}
+.today-recipes[data-layout='compact'] .today-highlighted > :last-child { flex: 1; }
