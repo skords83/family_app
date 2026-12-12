@@ -48,6 +48,8 @@ jobs:
           username: root
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script: |
-            cd /var/lib/docker/volumes/docker_dockhand_data/_data/stacks/VPS/family
-            docker compose pull
-            docker compose up -d
+            set -eu
+            cd /var/lib/docker/volumes/docker_dockhand_data/_data/stacks/Sleipnir/family
+            docker compose --project-name family config --quiet
+            docker compose --project-name family pull
+            docker compose --project-name family up -d --wait --wait-timeout 120
