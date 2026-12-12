@@ -16,7 +16,7 @@ services:
     environment:
       POSTGRES_DB: family_organizer
       POSTGRES_USER: family
-      POSTGRES_PASSWORD: password
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD fehlt in .env}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks:
@@ -31,7 +31,7 @@ services:
     image: ghcr.io/skords83/family-backend:latest
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql://family:password@postgres:5432/family_organizer
+      DATABASE_URL: postgresql://family:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD fehlt in .env}@postgres:5432/family_organizer
       CALDAV_URL: ${CALDAV_URL}
       CALDAV_USER: ${CALDAV_USER}
       CALDAV_PASS: ${CALDAV_PASS}
@@ -49,11 +49,12 @@ services:
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-4h}
       SITE_SESSION_EXPIRES_IN: ${SITE_SESSION_EXPIRES_IN:-30d}
       ESP32_DEVICE_KEY: ${ESP32_DEVICE_KEY}
+      APPLIANCE_WEBHOOK_SECRET: ${APPLIANCE_WEBHOOK_SECRET}
       CORS_ORIGIN: ${CORS_ORIGIN:-*}
       HA_URL: ${HA_URL}
       HA_TOKEN: ${HA_TOKEN}
-    ports:
-      - "3001:3001"
+    # Keine Host-Ports: Zugriff nur über Traefik, sonst ließe sich die
+    # ForwardAuth über host:3001 bzw. host:3000 umgehen.
     depends_on:
       postgres:
         condition: service_healthy
@@ -82,8 +83,6 @@ services:
     environment:
       NEXT_PUBLIC_API_URL: ""
       BACKEND_URL: http://backend:3001
-    ports:
-      - "3000:3000"
     depends_on:
       - backend
     networks:

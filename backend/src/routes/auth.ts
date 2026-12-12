@@ -232,6 +232,8 @@ const PUBLIC_PATH_PREFIXES = [
   // Screensaver-Fotos: rein lesend (Anzeige aus einem Immich-Album), müssen auch
   // ohne family_session funktionieren, da der Screensaver client-seitig pollt und
   // z.B. nach Ablauf/Fehlen der Session weiterlaufen soll wie vor dem NFC-Login.
+  // Webhook von Home Assistant / Node-RED, abgesichert über APPLIANCE_WEBHOOK_SECRET.
+  '/api/widgets/appliances/notify',
   '/api/widgets/immich/slideshow',
   '/api/widgets/immich/proxy/',
 ];

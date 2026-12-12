@@ -200,9 +200,25 @@ export default function AdminPage() {
     setTimeout(() => setNotification(null), 3000);
   };
 
+  // Die öffentliche Nutzerliste enthält keine NFC-UIDs mehr; die holen wir
+  // mit Eltern-Token separat und mischen sie ein.
+  const loadUsers = useCallback(async (): Promise<User[] | null> => {
+    const [list, uids] = await Promise.all([
+      fetch(`${API_BASE}/api/users`).then((r) => r.json()).catch(() => null),
+      authFetch(`${API_BASE}/api/users/nfc-uids`)
+        .then((r) => (r.ok ? r.json() : []))
+        .catch(() => []),
+    ]);
+    if (!Array.isArray(list)) return null;
+    const byId = new Map<string, string>(
+      (Array.isArray(uids) ? uids : []).map((u: { id: string; nfc_uid: string }) => [u.id, u.nfc_uid]),
+    );
+    return list.map((u: User) => ({ ...u, nfc_uid: byId.get(u.id) ?? null }));
+  }, [authFetch]);
+
   const fetchData = useCallback(async () => {
     const [usersRes, templatesRes, rewardsRes, claimsRes, pendingRes, completedRes] = await Promise.allSettled([
-      fetch(`${API_BASE}/api/users`).then((r) => r.json()),
+      loadUsers(),
       fetch(`${API_BASE}/api/tasks/templates`).then((r) => r.json()),
       fetch(`${API_BASE}/api/rewards?admin=true`).then((r) => r.json()),
       fetch(`${API_BASE}/api/rewards/claims`).then((r) => r.json()),
@@ -216,7 +232,7 @@ export default function AdminPage() {
     if (claimsRes.status === 'fulfilled' && Array.isArray(claimsRes.value)) setClaims(claimsRes.value);
     if (pendingRes.status === 'fulfilled' && Array.isArray(pendingRes.value)) setPendingApprovals(pendingRes.value);
     if (completedRes.status === 'fulfilled' && Array.isArray(completedRes.value)) setCompletedToday(completedRes.value);
-  }, []);
+  }, [loadUsers]);
 
   useEffect(() => {
     if (authenticated) fetchData();
@@ -224,9 +240,9 @@ export default function AdminPage() {
 
   // ── Granulare Fetcher für SSE-Updates ──
   const fetchUsers = useCallback(async () => {
-    const res = await fetch(`${API_BASE}/api/users`).then(r => r.json());
-    if (Array.isArray(res)) setUsers(res);
-  }, []);
+    const res = await loadUsers();
+    if (res) setUsers(res);
+  }, [loadUsers]);
 
   const fetchTemplates = useCallback(async () => {
     const res = await fetch(`${API_BASE}/api/tasks/templates`).then(r => r.json());

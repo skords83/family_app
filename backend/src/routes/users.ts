@@ -18,7 +18,7 @@ usersRouter.get('/', async (_req: Request, res: Response) => {
         u.color,
         u.role,
         u.birthdate,
-        u.nfc_uid,
+        (u.nfc_uid IS NOT NULL) AS has_nfc,
         COALESCE(pe.total_points, 0)::integer AS points,
         COALESCE(ti.tasks_total, 0)::integer AS tasks_total,
         COALESCE(ti.tasks_done, 0)::integer AS tasks_done
@@ -42,6 +42,21 @@ usersRouter.get('/', async (_req: Request, res: Response) => {
     res.json(result.rows);
   } catch (err) {
     console.error('Error fetching users:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// GET /api/users/nfc-uids — NFC-UIDs nur für Eltern. Die öffentliche Liste
+// liefert bloß has_nfc, sonst könnte jeder im Netz die Tag-UIDs auslesen und
+// einen Tag klonen.
+usersRouter.get('/nfc-uids', requireParentAuth, async (_req: Request, res: Response) => {
+  try {
+    const result = await pool.query(
+      'SELECT id, nfc_uid FROM users WHERE nfc_uid IS NOT NULL',
+    );
+    res.json(result.rows);
+  } catch (err) {
+    console.error('Error fetching NFC UIDs:', err);
     res.status(500).json({ error: 'Internal server error' });
   }
 });
