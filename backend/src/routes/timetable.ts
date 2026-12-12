@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { pool } from '../db/pool';
+import { requireParentAuth } from '../middleware/auth';
 export const timetableRouter = Router();
 
 // ──────────────────────────────────────────────────────────────────────
@@ -25,7 +26,7 @@ timetableRouter.get('/subject-colors', async (_req: Request, res: Response) => {
 });
 
 // PUT /api/timetable/subject-colors — globale Fachfarben speichern (Bulk-Upsert)
-timetableRouter.put('/subject-colors', async (req: Request, res: Response) => {
+timetableRouter.put('/subject-colors', requireParentAuth, async (req: Request, res: Response) => {
   try {
     const data = req.body;
     if (typeof data !== 'object' || data === null || Array.isArray(data)) {
@@ -96,7 +97,7 @@ timetableRouter.get('/:userId', async (req: Request, res: Response) => {
 });
 
 // PUT /api/timetable/:userId — Stundenplan eines Kindes speichern
-timetableRouter.put('/:userId', async (req: Request, res: Response) => {
+timetableRouter.put('/:userId', requireParentAuth, async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
     const data = req.body;

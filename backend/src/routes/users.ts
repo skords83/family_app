@@ -92,7 +92,7 @@ usersRouter.get('/:id', async (req: Request, res: Response) => {
 });
 
 // POST /api/users/:id/photo — upload base64 photo
-usersRouter.post('/:id/photo', async (req: Request, res: Response) => {
+usersRouter.post('/:id/photo', requireParentAuth, async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const { photo } = req.body as { photo?: string };
@@ -114,7 +114,7 @@ usersRouter.post('/:id/photo', async (req: Request, res: Response) => {
 });
 
 // PUT /api/users/:id — update name / avatar / color / pin / birthdate
-usersRouter.put('/:id', async (req: Request, res: Response) => {
+usersRouter.put('/:id', requireParentAuth, async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const { name, avatar, color, pin, birthdate, nfc_uid } = req.body as {
@@ -170,23 +170,18 @@ usersRouter.put('/:id', async (req: Request, res: Response) => {
 });
 
 // POST /api/users — create new user (admin)
-usersRouter.post('/', async (req: Request, res: Response) => {
+usersRouter.post('/', requireParentAuth, async (req: Request, res: Response) => {
   try {
-    const { name, avatar, color, pin, role, birthdate, admin_pin } = req.body as {
+    const { name, avatar, color, pin, role, birthdate } = req.body as {
       name: string;
       avatar?: string;
       color?: string;
       pin?: string;
       role?: string;
       birthdate?: string | null;
-      admin_pin?: string;
     };
 
     if (!name) return res.status(400).json({ error: 'name is required' });
-
-    if (!admin_pin) return res.status(400).json({ error: 'admin_pin ist erforderlich' });
-    const adminAuth = await verifyParentAuth(admin_pin);
-    if (!adminAuth.valid) return res.status(401).json({ error: 'Ungültiger Admin-PIN' });
 
     const pinToStore = pin ? await hashPin(pin) : null;
 

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import PageHeader from '@/components/ui/PageHeader';
+import { useParentAuth } from '@/hooks/useParentAuth';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? '';
 
@@ -165,6 +166,7 @@ function findColor(fg: string): ColorOption {
 
 export default function TimetablePage() {
   const [mounted, setMounted] = useState(false);
+  const { authFetch, ensureToken, pinModal } = useParentAuth();
   const [users, setUsers] = useState<User[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [timetables, setTimetables] = useState<AllTimetables>({});
@@ -205,14 +207,14 @@ export default function TimetablePage() {
           // Save migrated data to API (fire-and-forget)
           Promise.all([
             ...Object.entries(migrated.timetables).map(([uid, data]) =>
-              fetch(`${API_BASE}/api/timetable/${uid}`, {
+              authFetch(`${API_BASE}/api/timetable/${uid}`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(data),
               }).catch(() => {}),
             ),
             Object.keys(migrated.colors).length > 0
-              ? fetch(`${API_BASE}/api/timetable/subject-colors`, {
+              ? authFetch(`${API_BASE}/api/timetable/subject-colors`, {
                   method: 'PUT',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify(migrated.colors),
@@ -250,7 +252,7 @@ export default function TimetablePage() {
   async function saveTimetableForUser(userId: string, data: Timetable) {
     setSaving(true);
     try {
-      await fetch(`${API_BASE}/api/timetable/${userId}`, {
+      await authFetch(`${API_BASE}/api/timetable/${userId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data),
@@ -264,7 +266,7 @@ export default function TimetablePage() {
 
   async function saveSubjectColorsToApi(colors: SubjectColorMap) {
     try {
-      await fetch(`${API_BASE}/api/timetable/subject-colors`, {
+      await authFetch(`${API_BASE}/api/timetable/subject-colors`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(colors),
@@ -292,7 +294,9 @@ export default function TimetablePage() {
     inputRef.current?.focus();
   }
 
-  function openEdit(day: string, slot: number) {
+  async function openEdit(day: string, slot: number) {
+    // Bearbeiten nur mit Eltern-PIN – vor dem Öffnen fragen, nicht erst beim Speichern
+    if (!(await ensureToken())) return;
     const key = `${day}_${slot}`;
     const existing = tt[key];
     setEditName(existing?.name ?? '');
@@ -340,6 +344,7 @@ export default function TimetablePage() {
 
   /* ---- Legend color change (propagates to all timetables) ---- */
   async function updateLegendColor(subject: string, color: ColorOption) {
+    if (!(await ensureToken())) { setLegendEditSubject(null); return; }
     const sc = { ...subjectColors, [subject]: { bg: color.bg, fg: color.fg } };
     setSubjectColors(sc);
     setLegendEditSubject(null);
@@ -388,6 +393,7 @@ export default function TimetablePage() {
   return (
     <div>
       <PageHeader title="Stundenpläne" variant="page" />
+      {pinModal}
 
       <div className="px-6 pb-6">
         {/* Toolbar: Fachfarben + Saving indicator */}

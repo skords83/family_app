@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import PinModal from '@/components/ui/PinModal';
 import { useSSE } from '@/hooks/useSSE';
+import { useParentAuth } from '@/hooks/useParentAuth';
 import PageHeader from '@/components/ui/PageHeader';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? '';
@@ -157,6 +158,7 @@ export default function AdminPage() {
   const router = useRouter();
   const [authenticated, setAuthenticated] = useState(false);
   const [adminPin, setAdminPin] = useState('');
+  const { verifyPin, authFetch, pinModal } = useParentAuth();
   const [tab, setTab] = useState<AdminTab>('tasks');
   const [users, setUsers] = useState<User[]>([]);
   const [templates, setTemplates] = useState<TaskTemplate[]>([]);
@@ -345,7 +347,7 @@ export default function AdminPage() {
       if (!editForm.valid_from) { showNotification('Bei "Alle 14 Tage" ist ein Startdatum (Gültig ab) erforderlich.'); return; }
       recurrenceValue = `biweekly:${editForm.weekdays.join(',')}`;
     }
-    const res = await fetch(`${API_BASE}/api/tasks/templates/${editingTemplate.id}`, {
+    const res = await authFetch(`${API_BASE}/api/tasks/templates/${editingTemplate.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -373,7 +375,7 @@ export default function AdminPage() {
 
   const handleDeleteTemplate = async (template: TaskTemplate) => {
     if (!confirm(`"${template.title}" wirklich löschen? Alle zugehörigen Instanzen werden ebenfalls gelöscht.`)) return;
-    const res = await fetch(`${API_BASE}/api/tasks/templates/${template.id}`, { method: 'DELETE' });
+    const res = await authFetch(`${API_BASE}/api/tasks/templates/${template.id}`, { method: 'DELETE' });
     if (res.ok) {
       setTemplates((prev) => prev.filter((t) => t.id !== template.id));
       // Falls aus dem Edit-Drawer gelöscht wurde, diesen ebenfalls schließen
@@ -383,7 +385,7 @@ export default function AdminPage() {
   };
 
   const handleToggleTemplate = async (template: TaskTemplate) => {
-    const res = await fetch(`${API_BASE}/api/tasks/templates/${template.id}`, {
+    const res = await authFetch(`${API_BASE}/api/tasks/templates/${template.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ active: !template.active }),
@@ -424,7 +426,7 @@ export default function AdminPage() {
       recurrenceValue = `biweekly:${newTask.weekdays.join(',')}`;
     }
 
-    const res = await fetch(`${API_BASE}/api/tasks/templates`, {
+    const res = await authFetch(`${API_BASE}/api/tasks/templates`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -457,7 +459,7 @@ export default function AdminPage() {
 
   const handleCreateReward = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await fetch(`${API_BASE}/api/rewards`, {
+    const res = await authFetch(`${API_BASE}/api/rewards`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -479,7 +481,7 @@ export default function AdminPage() {
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await fetch(`${API_BASE}/api/users`, {
+    const res = await authFetch(`${API_BASE}/api/users`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -503,7 +505,7 @@ export default function AdminPage() {
   };
 
   const handleToggleReward = async (reward: Reward) => {
-    await fetch(`${API_BASE}/api/rewards/${reward.id}`, {
+    await authFetch(`${API_BASE}/api/rewards/${reward.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ active: !reward.active, pin: adminPin }),
@@ -523,7 +525,7 @@ export default function AdminPage() {
   const handleSaveReward = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingReward) return;
-    const res = await fetch(`${API_BASE}/api/rewards/${editingReward.id}`, {
+    const res = await authFetch(`${API_BASE}/api/rewards/${editingReward.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -542,7 +544,7 @@ export default function AdminPage() {
 
   const handleDeleteReward = async (reward: Reward) => {
     if (!confirm(`"${reward.title}" wirklich löschen?`)) return;
-    const res = await fetch(`${API_BASE}/api/rewards/${reward.id}`, {
+    const res = await authFetch(`${API_BASE}/api/rewards/${reward.id}`, {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ pin: adminPin }),
@@ -554,7 +556,7 @@ export default function AdminPage() {
   };
 
   const handleApproveClaim = async (claimId: string) => {
-    const res = await fetch(`${API_BASE}/api/rewards/${claimId}/approve`, {
+    const res = await authFetch(`${API_BASE}/api/rewards/${claimId}/approve`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ pin: adminPin }),
@@ -566,7 +568,7 @@ export default function AdminPage() {
   };
 
   const handleRejectClaim = async (claimId: string) => {
-    const res = await fetch(`${API_BASE}/api/rewards/${claimId}/reject`, {
+    const res = await authFetch(`${API_BASE}/api/rewards/${claimId}/reject`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ pin: adminPin }),
@@ -583,7 +585,7 @@ export default function AdminPage() {
   const handleApproveTask = async (instanceId: string) => {
     // Optimistisch aus der Pending-Liste entfernen
     setPendingApprovals(prev => prev.filter(t => t.id !== instanceId));
-    const res = await fetch(`${API_BASE}/api/tasks/${instanceId}/approve`, {
+    const res = await authFetch(`${API_BASE}/api/tasks/${instanceId}/approve`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ pin: adminPin }),
@@ -601,7 +603,7 @@ export default function AdminPage() {
   };
 
   const handleRejectTask = async (instanceId: string) => {
-    const res = await fetch(`${API_BASE}/api/tasks/${instanceId}/reject`, {
+    const res = await authFetch(`${API_BASE}/api/tasks/${instanceId}/reject`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ pin: adminPin }),
@@ -616,7 +618,7 @@ export default function AdminPage() {
   };
 
   const handleUncompleteTask = async (instanceId: string) => {
-    const res = await fetch(`${API_BASE}/api/tasks/${instanceId}/uncomplete`, {
+    const res = await authFetch(`${API_BASE}/api/tasks/${instanceId}/uncomplete`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
     });
@@ -632,7 +634,7 @@ export default function AdminPage() {
   };
 
   const handleSaveNfcUid = async (userId: string, uid: string | null) => {
-    const res = await fetch(`${API_BASE}/api/users/${userId}`, {
+    const res = await authFetch(`${API_BASE}/api/users/${userId}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ nfc_uid: uid }),
@@ -649,7 +651,7 @@ export default function AdminPage() {
   };
 
   const handleSaveBirthdate = async (userId: string, birthdate: string | null) => {
-    const res = await fetch(`${API_BASE}/api/users/${userId}`, {
+    const res = await authFetch(`${API_BASE}/api/users/${userId}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ birthdate }),
@@ -667,7 +669,7 @@ export default function AdminPage() {
 
   const handleManualPoints = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await fetch(`${API_BASE}/api/points/manual`, {
+    const res = await authFetch(`${API_BASE}/api/points/manual`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -713,19 +715,7 @@ export default function AdminPage() {
     return rec;
   };
 
-  const verifyAdminPin = async (pin: string): Promise<boolean> => {
-    try {
-      const res = await fetch(`${API_BASE}/api/tasks/verify-parent-pin`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin }),
-      });
-      const data = await res.json();
-      return data.valid === true;
-    } catch {
-      return false;
-    }
-  };
+  const verifyAdminPin = verifyPin;
 
   if (!authenticated) {
     return (
@@ -2531,6 +2521,7 @@ export default function AdminPage() {
       )}
 
       </div>
+      {pinModal}
     </main>
   );
 }

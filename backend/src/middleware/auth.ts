@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { verifyParentAuth } from '../lib/auth';
+import { pinAttemptLimiter } from './rateLimit';
 
 declare global {
   namespace Express {
@@ -92,16 +93,26 @@ export async function requireParentAuth(
     }
   }
 
-  // Fallback: PIN im Body (rückwärtskompatibel während Frontend-Migration)
+  // Fallback: PIN im Body (rückwärtskompatibel während Frontend-Migration).
+  // Läuft über denselben Rate-Limiter wie verify-parent-pin, sonst wäre das
+  // hier ein unbegrenzter Weg, den PIN durchzuprobieren.
   const pin = req.body?.pin as string | undefined;
-  if (pin) {
-    const result = await verifyParentAuth(pin);
-    if (result.valid) {
-      req.parentAuth = { userId: result.userId };
-      next();
-      return;
-    }
+  if (!pin) {
+    res.status(401).json({ error: 'Authentifizierung erforderlich' });
+    return;
   }
 
-  res.status(401).json({ error: 'Authentifizierung erforderlich' });
+  await pinAttemptLimiter(req, res, async () => {
+    try {
+      const result = await verifyParentAuth(pin);
+      if (result.valid) {
+        req.parentAuth = { userId: result.userId };
+        next();
+        return;
+      }
+      res.status(401).json({ error: 'Authentifizierung erforderlich' });
+    } catch (err) {
+      next(err);
+    }
+  });
 }

@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import AvatarButton from '@/components/ui/AvatarButton';
 import PageHeader from '@/components/ui/PageHeader';
+import { useParentAuth } from '@/hooks/useParentAuth';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? '';
 
@@ -20,6 +21,7 @@ const EMOJIS = ['👩','👨','👧','👦','🧒','👶','🧑','🐱'];
 
 export default function MembersPage() {
   const [users, setUsers] = useState<User[]>([]);
+  const { authFetch, pinModal } = useParentAuth();
   const [loading, setLoading] = useState(true);
   const [showAdd, setShowAdd] = useState(false);
   const [editUser, setEditUser] = useState<User | null>(null);
@@ -70,13 +72,13 @@ export default function MembersPage() {
     try {
       if (editUser) {
         // Update existing
-        await fetch(`${API_BASE}/api/users/${editUser.id}`, {
+        await authFetch(`${API_BASE}/api/users/${editUser.id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name: formName, avatar: formEmoji, color: formColor }),
         });
         if (formPhoto && formPhoto !== editUser.photo) {
-          await fetch(`${API_BASE}/api/users/${editUser.id}/photo`, {
+          await authFetch(`${API_BASE}/api/users/${editUser.id}/photo`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ photo: formPhoto }),
@@ -84,13 +86,13 @@ export default function MembersPage() {
         }
       } else {
         // Create new
-        const res = await fetch(`${API_BASE}/api/users`, {
+        const res = await authFetch(`${API_BASE}/api/users`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name: formName, avatar: formEmoji, color: formColor, role: formRole }),
         }).then(r => r.json());
         if (formPhoto && res.id) {
-          await fetch(`${API_BASE}/api/users/${res.id}/photo`, {
+          await authFetch(`${API_BASE}/api/users/${res.id}/photo`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ photo: formPhoto }),
@@ -104,12 +106,13 @@ export default function MembersPage() {
 
   async function handleDelete(id: string) {
     if (!confirm('Mitglied wirklich löschen?')) return;
-    await fetch(`${API_BASE}/api/users/${id}`, { method: 'DELETE' });
+    await authFetch(`${API_BASE}/api/users/${id}`, { method: 'DELETE' });
     await fetchUsers();
   }
 
   return (
     <div>
+      {pinModal}
       <PageHeader title="Familienmitglieder" variant="page" />
 
       <div className="px-6 pb-6">

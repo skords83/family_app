@@ -10,6 +10,7 @@ import {
 import { getTodayInAppTz, pgDateToStr } from '../utils/date';
 import { verifyParentAuth } from '../lib/auth';
 import { requireParentAuth, generateParentToken } from '../middleware/auth';
+import { pinAttemptLimiter } from '../middleware/rateLimit';
 
 export const tasksRouter = Router();
 
@@ -293,7 +294,7 @@ tasksRouter.get('/instances', async (req: Request, res: Response) => {
 
 // POST /api/tasks/verify-parent-pin - check if a parent PIN is valid (used by admin login)
 // Also returns a JWT token on success so the frontend can avoid re-sending PINs.
-tasksRouter.post('/verify-parent-pin', async (req: Request, res: Response) => {
+tasksRouter.post('/verify-parent-pin', pinAttemptLimiter, async (req: Request, res: Response) => {
   try {
     const { pin } = req.body;
     if (!pin) {
@@ -301,7 +302,8 @@ tasksRouter.post('/verify-parent-pin', async (req: Request, res: Response) => {
     }
     const result = await verifyParentAuth(pin);
     if (!result.valid) {
-      return res.json({ valid: false });
+      // 401 statt 200, damit der Fehlversuch im pinAttemptLimiter zählt
+      return res.status(401).json({ valid: false });
     }
     const token = generateParentToken(result.userId);
     res.json({ valid: true, ...(token ? { token } : {}), userId: result.userId ?? null });
@@ -461,8 +463,8 @@ tasksRouter.post('/:id/reject', requireParentAuth, async (req: Request, res: Res
   }
 });
 
-// POST /api/tasks/:id/uncomplete - reverse completion (anyone, no PIN needed)
-tasksRouter.post('/:id/uncomplete', async (req: Request, res: Response) => {
+// POST /api/tasks/:id/uncomplete - reverse completion (parent only)
+tasksRouter.post('/:id/uncomplete', requireParentAuth, async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
 
@@ -541,7 +543,7 @@ tasksRouter.get('/templates', async (_req: Request, res: Response) => {
 });
 
 // POST /api/tasks/templates - create template
-tasksRouter.post('/templates', async (req: Request, res: Response) => {
+tasksRouter.post('/templates', requireParentAuth, async (req: Request, res: Response) => {
   try {
     const {
       title,
@@ -642,7 +644,7 @@ tasksRouter.post('/templates', async (req: Request, res: Response) => {
 });
 
 // PATCH /api/tasks/templates/:id - update template
-tasksRouter.patch('/templates/:id', async (req: Request, res: Response) => {
+tasksRouter.patch('/templates/:id', requireParentAuth, async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const {
@@ -772,7 +774,7 @@ tasksRouter.patch('/templates/:id', async (req: Request, res: Response) => {
 });
 
 // DELETE /api/tasks/templates/:id - delete template + all its instances
-tasksRouter.delete('/templates/:id', async (req: Request, res: Response) => {
+tasksRouter.delete('/templates/:id', requireParentAuth, async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
 
@@ -793,7 +795,7 @@ tasksRouter.delete('/templates/:id', async (req: Request, res: Response) => {
 });
 
 // POST /api/tasks/instances - create one-off instance (ad-hoc, not via template generation)
-tasksRouter.post('/instances', async (req: Request, res: Response) => {
+tasksRouter.post('/instances', requireParentAuth, async (req: Request, res: Response) => {
   try {
     const { template_id, assigned_to, date } = req.body;
 
