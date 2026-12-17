@@ -1,0 +1,84 @@
+import { Router } from 'express';
+import { pool } from '../db/pool';
+import { requireParentAuth } from '../middleware/auth';
+import { getTodayInAppTz } from '../utils/date';
+import { Child, LocalTask, Snapshot, SyncError, compare, fetchSnapshot, linkChildren } from '../lib/donetick';
+
+const enabled = () => process.env.DONETICK_ENABLED === 'true';
+const message = (err: unknown) =>
+  err instanceof SyncError ? err.message : 'Abgleich fehlgeschlagen. Verbindung und Konfiguration prüfen.';
+let snapshot: Snapshot | undefined;
+let error: string | null = null;
+let running: Promise<void> | undefined;
+let lastAttempt = 0;
+
+// One read at a time, with a short cooldown for repeated clicks. Never persist
+// remote data or call the old task generator from this comparison path.
+export function refresh() {
+  if (!enabled()) return Promise.resolve();
+  if (running) return running;
+  if (Date.now() - lastAttempt < 10000) return Promise.resolve();
+  lastAttempt = Date.now();
+  running = fetchSnapshot(process.env.DONETICK_URL ?? '', process.env.DONETICK_API_TOKEN ?? '')
+    .then((next) => {
+      snapshot = next;
+      error = null;
+    })
+    .catch((err) => {
+      error = message(err);
+    })
+    .finally(() => {
+      running = undefined;
+    });
+  return running;
+}
+
+export function startDonetickComparison() {
+  if (!enabled()) return;
+  void refresh();
+  setInterval(
+    () => {
+      void refresh();
+    },
+    15 * 60 * 1000,
+  ).unref();
+}
+
+export const donetickRouter = Router();
+donetickRouter.get('/comparison', requireParentAuth, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  if (!enabled()) return res.json({ enabled: false });
+  try {
+    if (!snapshot || req.query.refresh === '1') await refresh();
+    const current = snapshot;
+    if (!current) return res.status(503).json({ error });
+    const day = getTodayInAppTz();
+    const children = await pool.query<Child>("SELECT id, name FROM users WHERE role='child' ORDER BY name");
+    const local = await pool.query<LocalTask>(
+      `
+      SELECT ti.assigned_to AS child, tt.title, tt.points, tt.due_time AS due,
+        tt.available_from AS start, tt.requires_approval AS approval,
+        (ti.completed_at IS NOT NULL AND ti.approved_at IS NULL AND tt.requires_approval) AS pending
+      FROM task_instances ti JOIN task_templates tt ON tt.id = ti.template_id
+      WHERE ti.date = $1 AND (ti.completed_at IS NULL OR (ti.approved_at IS NULL AND tt.requires_approval))
+    `,
+      [day],
+    );
+    const links = linkChildren(children.rows, current.members, process.env.DONETICK_USER_MAP ?? '');
+    const unlinked = current.tasks.filter(
+      (t) => t.owner === null || !links.some((l) => l.remote === t.owner),
+    );
+    return res.json({
+      enabled: true,
+      day,
+      at: current.at,
+      error,
+      members: current.members,
+      tasks: current.tasks,
+      unlinked: unlinked.length,
+      children: compare(day, local.rows, current.tasks, links),
+    });
+  } catch (err) {
+    return res.status(503).json({ error: message(err) });
+  }
+});

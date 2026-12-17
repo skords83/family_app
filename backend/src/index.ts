@@ -6,6 +6,7 @@ import cors from 'cors';
 import { pool } from './db/pool';
 import { schema } from './db/schema';
 import { usersRouter } from './routes/users';
+import { donetickRouter, startDonetickComparison } from './routes/donetick';
 import { tasksRouter } from './routes/tasks';
 import { timetableRouter } from './routes/timetable';
 import { pointsRouter, userPointsRouter } from './routes/points';
@@ -44,6 +45,7 @@ app.get('/api/events', sseHandler);
 
 app.use('/api/users', usersRouter);
 app.use('/api/users/:id/points', userPointsRouter);
+app.use('/api/donetick', donetickRouter);
 app.use('/api/tasks', tasksRouter);
 app.use('/api/timetable', timetableRouter);
 app.use('/api/points', pointsRouter);
@@ -101,6 +103,7 @@ async function start(): Promise<void> {
     );
 
     startDailyTaskCron();
+    startDonetickComparison();
     startWasteCron();
     startContactsCron();
 

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
+import DonetickComparison from './DonetickComparison';
 import PinModal from '@/components/ui/PinModal';
 import { useSSE } from '@/hooks/useSSE';
 import { useParentAuth } from '@/hooks/useParentAuth';
@@ -109,7 +110,7 @@ interface CompletedTodayTask {
   user_color: string;
 }
 
-type AdminTab = 'tasks' | 'rewards' | 'users' | 'points';
+type AdminTab = 'donetick' | 'tasks' | 'rewards' | 'users' | 'points';
 
 /** Small avatar: photo if available, otherwise emoji fallback */
 function UserAvatar({ user, size = 36 }: { user: { avatar: string; photo?: string; name: string; color: string }; size?: number }) {
@@ -753,6 +754,7 @@ export default function AdminPage() {
     { id: 'rewards', label: `Belohnungen${pendingClaims.length > 0 ? ` (${pendingClaims.length})` : ''}`, icon: 'gift' },
     { id: 'users', label: `Nutzer${pendingApprovals.length > 0 ? ` (${pendingApprovals.length})` : ''}`, icon: 'users' },
     { id: 'points', label: 'Punkte', icon: 'star' },
+    { id: 'donetick', label: 'Donetick', icon: 'checklist' },
   ];
 
   // Input / select shared classes (light theme)
@@ -802,6 +804,7 @@ export default function AdminPage() {
       <div className="max-w-2xl mx-auto">
 
         {/* ── Tasks Tab ── */}
+        {tab === 'donetick' && <DonetickComparison authFetch={authFetch} />}
         {tab === 'tasks' && (
           <div className="space-y-4">
             {/* Create task form */}
