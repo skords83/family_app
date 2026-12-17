@@ -218,8 +218,8 @@ authRouter.post('/login', authRateLimiter, async (req: Request, res: Response) =
 /**
  * POST /api/auth/logout
  */
-authRouter.post('/logout', (_req: Request, res: Response) => {
-  revokeKiosk(_req);
+authRouter.post('/logout', async (_req: Request, res: Response) => {
+  try { await revokeKiosk(_req,res); } catch { console.warn('Kiosk logout storage unavailable'); }
   res.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
   res.status(204).end();
 });

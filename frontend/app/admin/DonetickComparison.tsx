@@ -1,4 +1,5 @@
 'use client';
+import { DonetickRollover } from '@/components/DonetickRollover';
 import { DonetickPilot } from '@/components/DonetickPilot';
 
 import { useDonetickRefresh } from '@/hooks/useDonetickRefresh';
@@ -100,7 +101,7 @@ export default function DonetickComparison({ authFetch }: Props) {
             {busy ? 'Lade …' : 'Aktualisieren'}
           </button>
         </div>
-        <p>Nur für Eltern. Aufgaben und Punkte bleiben unverändert.</p>
+        <p>Nur für Eltern. Der Vergleich verändert keine Aufgaben oder Punkte.</p>
         {error && <p role="alert">{error}</p>}
         {data?.enabled === false && <p>Der Vergleich ist im Backend deaktiviert.</p>}
         {report && (
@@ -125,6 +126,7 @@ export default function DonetickComparison({ authFetch }: Props) {
       {report && (
         <>
           <div className={card} style={{ background: 'var(--family-surface)' }}>
+            <DonetickRollover authFetch={authFetch} />
             <DonetickPilot authFetch={authFetch} />
             <HistoryPreview authFetch={authFetch} />
             <h3 className="font-bold text-base">Offen am {dayLabel(report.day)}</h3>

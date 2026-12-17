@@ -1,3 +1,4 @@
+import { rolloverRouter } from '../jobs/donetickRollover';
 import { sseEmitter, SSEEvent } from '../sse';
 import { pilotRouter } from './donetickPilot';
 import { previewHistory } from '../lib/donetickHistory';
@@ -117,3 +118,4 @@ donetickRouter.get('/history-preview', requireParentAuth, async (_req, res) => {
   }
 });
 donetickRouter.use('/pilot', pilotRouter);
+donetickRouter.use('/rollover', rolloverRouter);

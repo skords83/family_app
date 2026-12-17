@@ -26,7 +26,11 @@ function pilotIds() {
 }
 pilotRouter.use((req, res, next) => {
   res.set('Cache-Control', 'private, no-store');
-  if (!pilotIds().length) return res.sendStatus(req.method === 'GET' ? 204 : 404);
+  if (
+    !pilotIds().length &&
+    !(process.env.DONETICK_ENABLED === 'true' && ['/pair', '/unpair'].includes(req.path))
+  )
+    return res.sendStatus(req.method === 'GET' ? 204 : 404);
   if (
     req.method !== 'GET' &&
     (!req.is('application/json') ||
@@ -38,10 +42,14 @@ pilotRouter.use((req, res, next) => {
       .json({ error: 'Aktion blockiert. Bitte die Familien-App direkt öffnen und neu laden.' });
   next();
 });
-pilotRouter.post('/pair', requireParentAuth, (req, res) => res.sendStatus(pair(req, res) ? 204 : 401));
-pilotRouter.post('/unpair', requireParentAuth, (req, res) => {
-  revokeKiosk(req);
-  res.sendStatus(204);
+pilotRouter.post(['/pair', '/unpair'], requireParentAuth, async (req, res) => {
+  try {
+    if (req.path === '/unpair') await revokeKiosk(req, res);
+    else if (!(await pair(req, res))) return res.sendStatus(401);
+    return res.sendStatus(204);
+  } catch {
+    return res.status(503).json({ error: 'Kopplung konnte nicht gespeichert werden.' });
+  }
 });
 pilotRouter.post('/lock', (req, res) => {
   release(req);

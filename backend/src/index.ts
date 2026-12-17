@@ -1,3 +1,5 @@
+import { restoreKiosk } from './lib/donetickKiosk';
+import { startRollover } from './jobs/donetickRollover';
 import dotenv from 'dotenv';
 dotenv.config();
 
@@ -103,6 +105,10 @@ async function start(): Promise<void> {
     );
 
     startDailyTaskCron();
+    if (process.env.DONETICK_ENABLED==='true'){
+      await restoreKiosk().catch(()=>console.warn('Donetick kiosk unavailable'));
+      await startRollover().catch(()=>console.warn('Donetick rollover unavailable'));
+    }
     startDonetickComparison();
     startWasteCron();
     startContactsCron();

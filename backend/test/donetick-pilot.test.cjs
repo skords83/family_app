@@ -17,6 +17,8 @@ test(
       "CREATE TABLE users(id text,name text,role text,nfc_uid text,avatar text,photo text,color text,birthdate date);INSERT INTO users(id,name,role,nfc_uid) VALUES('a','Alex','child','tag-a'),('b','Kim','child','tag-b')",
     );
     t.mock.method(pool, 'query', (sql, args) => db.query(sql, args));
+    const { restoreKiosk } = require('../dist/lib/donetickKiosk');
+    await restoreKiosk();
     const serve = async (app) => {
       const server = app.listen(0, '127.0.0.1');
       await new Promise((resolve) => server.once('listening', resolve));
@@ -106,6 +108,14 @@ test(
     assert.equal((await scan()).status, 200);
     assert.equal((await call('child', null, { cookie: session })).status, 403);
     assert.equal((await call('child', null, { 'X-Profile': 'b' })).status, 403);
+    const stored = await db.query('SELECT * FROM donetick_kiosk');
+    assert.equal(stored.rows.length, 1);
+    assert.ok(!JSON.stringify(stored.rows).includes(session.split('=')[1]));
+    assert.ok(!JSON.stringify(stored.rows).includes(cookie.split('=').pop()));
+    await restoreKiosk();
+    assert.equal((await call('child')).status, 403);
+    assert.equal((await (await call('parent', null, parent)).json()).paired, true);
+    await scan();
     const list = await (await call('child')).json();
     assert.deepEqual(
       list.tasks.map((x) => x.id),
@@ -154,7 +164,7 @@ test(
     assert.equal((await call('child', { ...data, version: 15 })).status, 409);
     assert.equal(posts.length, 5);
     assert.deepEqual(
-      events.filter(event=>event.type!=="nfc_scan"),
+      events.filter((event) => event.type !== 'nfc_scan'),
       Array.from({ length: 4 }, () => ({ type: 'donetick_updated' })),
     );
     assert.equal((await (await call('child')).json()).tasks[0].blocked, true);
@@ -169,6 +179,8 @@ test(
     await call('lock', { grant });
     assert.equal((await call('child')).status, 403);
     await call('unpair', {}, parent);
+    await restoreKiosk();
+    assert.equal((await db.query('SELECT * FROM donetick_kiosk')).rows.length, 0);
     await scan();
     assert.equal((await call('child')).status, 403);
   },

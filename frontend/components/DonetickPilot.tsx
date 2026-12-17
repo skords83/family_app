@@ -178,7 +178,7 @@ export function DonetickPilot({ profile, authFetch, scanRevision = 0 }: Props) {
     },
     profile ? 8000 : 30000,
   );
-  if (!report && !message) return null;
+  if ((!report && !message) || (authFetch && report && !report.tasks.length && !message)) return null;
   return (
     <section className="rounded-2xl bg-white border p-4 space-y-3">
       <div className="flex flex-wrap gap-2 items-center justify-between">
@@ -190,16 +190,6 @@ export function DonetickPilot({ profile, authFetch, scanRevision = 0 }: Props) {
       <p className="text-sm">
         Änderungen werden in Donetick gespeichert. Das Guthaben der Familien-App bleibt gleich.
       </p>
-      {authFetch && report && (
-        <button
-          type="button"
-          className={button}
-          disabled={busy}
-          onClick={() => execute(report.paired ? 'unpair' : 'pair')}
-        >
-          {report.paired ? 'Kopplung lösen' : 'Dieses Gerät als Wandbildschirm koppeln'}
-        </button>
-      )}
       {report?.tasks.map((row) => (
         <div key={row.id} className="border-t pt-2 flex flex-wrap items-center justify-between gap-2">
           <div>
