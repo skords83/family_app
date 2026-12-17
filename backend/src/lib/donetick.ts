@@ -142,6 +142,24 @@ export async function fetchSnapshot(origin: string, token: string, request = fet
   return (await fetchTaskData(origin, token, request)).snapshot;
 }
 
+// Only history consumers need completed one-offs. Never expose archived tasks in the daily list.
+export async function fetchHistorySnapshot(
+  origin: string,
+  token: string,
+  request = fetch,
+): Promise<Snapshot> {
+  const [snapshot, archive] = await Promise.all([
+    fetchSnapshot(origin, token, request),
+    reader(origin, token, request)('/api/v1/chores/archived'),
+  ]);
+  const active = new Set(snapshot.tasks.map((task) => task.id));
+  const once = list(archive).filter(
+    (row) => row.isActive === false && row.frequencyType === 'once' && !active.has(Number(row.id)),
+  );
+  const archived = parseTasks({ res: once.map((row) => ({ ...row, isActive: true })) });
+  return { ...snapshot, tasks: [...snapshot.tasks, ...archived] };
+}
+
 const norm = (s: string) => s.trim().toLocaleLowerCase('de-DE').replace(/\s+/g, ' ');
 export function linkChildren(children: Child[], members: Member[], raw: string) {
   const links = new Map<string, number>();

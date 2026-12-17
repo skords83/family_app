@@ -1,5 +1,5 @@
 import { Pool } from 'pg';
-import { Child, fetchHistory, fetchSnapshot, linkChildren, SyncError } from './donetick';
+import { Child, fetchHistory, fetchHistorySnapshot, linkChildren, SyncError } from './donetick';
 import { creditHistory } from './donetickHistory';
 
 type Source = { instance: string; origin: string; token: string; map: string; cutover: Date };
@@ -19,7 +19,7 @@ export async function catchUp(db: Pick<Pool, 'query'>, source: Source, now = new
   // Upstream filters by updated_at. Include late approvals and an overlap across DST.
   const days = Math.ceil(elapsed / 86400000) + 2;
   const [snapshot, payload, children] = await Promise.all([
-    fetchSnapshot(origin, token, request),
+    fetchHistorySnapshot(origin, token, request),
     fetchHistory(origin, token, request, days),
     db.query<Child>("SELECT id,name FROM users WHERE role='child'"),
   ]);

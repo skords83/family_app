@@ -259,3 +259,63 @@ test(
     await assert.rejects(catchUp(db, { ...source, cutover: first }, now, http));
   },
 );
+
+test(
+  'Two archived one-offs: direct 5, rejected 0, pending 0, approved 5, identical replay 0',
+  { skip: process.env.TEST_PGLITE !== '1' },
+  async (t) => {
+    const { PGlite } = require('@electric-sql/pglite');
+    const { fetchHistorySnapshot, fetchSnapshot } = require('../dist/lib/donetick');
+    const { creditHistory } = require('../dist/lib/donetickHistory');
+    const db = new PGlite();
+    t.after(() => db.close());
+    await db.exec(
+      "CREATE TABLE users(id text primary key, role text);INSERT INTO users VALUES ('a','child');CREATE TABLE point_events(id serial primary key,user_id text,points integer,reason text)",
+    );
+    await db.exec(
+      require('fs').readFileSync(require('path').join(__dirname, '../sql/donetick-cutover.sql'), 'utf8'),
+    );
+    const mock = async (url) =>
+      Response.json({
+        res: url.endsWith('/members')
+          ? members.map((m) => ({ userId: m.id, displayName: m.name }))
+          : url.endsWith('/archived')
+            ? [1, 2, 3].map((id) => ({
+                ...raw,
+                id,
+                points: 5,
+                frequencyType: id === 3 ? 'daily' : 'once',
+                isActive: false,
+                nextDueDate: null,
+              }))
+            : [],
+      });
+    const opts = ['https://example.org', 'test', mock];
+    assert.equal((await fetchSnapshot(...opts)).tasks.length, 0);
+    const snapshot = await fetchHistorySnapshot(...opts);
+    assert.deepEqual(
+      snapshot.tasks.map((x) => x.id),
+      [1, 2],
+    );
+    const direct = { ...event, id: 1, choreId: 1, points: 5 };
+    const rejected = { ...event, id: 2, choreId: 2, points: 5, status: 4 };
+    const pending = { ...event, id: 3, choreId: 2, points: 5, status: 3 };
+    const run = (rows) =>
+      creditHistory(db, { res: rows }, snapshot, links, 'test', new Date('2026-12-17T12:00Z'), now);
+    const total = async () => Number((await db.query('SELECT SUM(points) AS n FROM point_events')).rows[0].n);
+    assert.equal((await run([direct, rejected, pending])).credited, 1);
+    assert.equal(await total(), 5);
+    const done = [direct, rejected, { ...pending, status: 1 }];
+    assert.deepEqual(previewHistory({ res: done }, snapshot, links, now).children[0], {
+      remote: 2,
+      name: children[0].name,
+      completed: 2,
+      pending: 0,
+      rejected: 1,
+      points: 10,
+    });
+    assert.equal((await run(done)).credited, 1);
+    assert.deepEqual(await run(done), { credited: 0, review: [] });
+    assert.equal(await total(), 10);
+  },
+);

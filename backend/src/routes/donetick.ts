@@ -1,6 +1,6 @@
 import { pilotRouter } from './donetickPilot';
 import { previewHistory } from '../lib/donetickHistory';
-import { fetchHistory } from '../lib/donetick';
+import { fetchHistory, fetchHistorySnapshot } from '../lib/donetick';
 import { Router } from 'express';
 import { pool } from '../db/pool';
 import { requireParentAuth } from '../middleware/auth';
@@ -94,7 +94,7 @@ donetickRouter.get('/history-preview', requireParentAuth, async (_req, res) => {
     const url = process.env.DONETICK_URL ?? '';
     const token = process.env.DONETICK_API_TOKEN ?? '';
     const [current, history, children] = await Promise.all([
-      fetchSnapshot(url, token),
+      fetchHistorySnapshot(url, token),
       fetchHistory(url, token),
       pool.query<Child>("SELECT id, name FROM users WHERE role='child' ORDER BY name"),
     ]);
