@@ -88,7 +88,7 @@ export function parseTasks(payload: unknown): Chore[] {
 }
 
 // Fixed paths only. Never forward a credential across a redirect.
-function reader(origin: string, token: string, request: typeof fetch) {
+export function checkedOrigin(origin: string, token: string) {
   const base = origin.replace(/\/$/, '');
   if (
     !/^https:\/\/[a-z\d.-]+(?::\d+)?$/i.test(base) &&
@@ -96,6 +96,10 @@ function reader(origin: string, token: string, request: typeof fetch) {
   )
     throw new SyncError('Donetick-URL prüfen. Bitte nur den Ursprung ohne Pfad angeben.');
   if (!token.trim()) throw new SyncError('Donetick-Token fehlt.');
+  return base;
+}
+function reader(origin: string, token: string, request: typeof fetch) {
+  const base = checkedOrigin(origin, token);
   const signal = AbortSignal.timeout(10000);
   return async (path: string) => {
     const response = await request(base + path, {
@@ -109,10 +113,20 @@ function reader(origin: string, token: string, request: typeof fetch) {
     return response.json();
   };
 }
-export async function fetchHistory(origin: string, token: string, request = fetch): Promise<unknown> {
-  return reader(origin, token, request)('/api/v1/chores/history?members=true&limit=8');
+export async function fetchChoreHistory(origin: string, token: string, id: number) {
+  if (!positive(id)) invalid();
+  return list(await reader(origin, token, fetch)('/api/v1/chores/' + id + '/history'));
 }
-export async function fetchSnapshot(origin: string, token: string, request = fetch): Promise<Snapshot> {
+export async function fetchHistory(
+  origin: string,
+  token: string,
+  request = fetch,
+  days = 8,
+): Promise<unknown> {
+  if (!positive(days)) invalid();
+  return reader(origin, token, request)('/api/v1/chores/history?members=true&limit=' + days);
+}
+export async function fetchTaskData(origin: string, token: string, request = fetch) {
   const read = reader(origin, token, request);
   const [users, chores] = await Promise.all([read('/api/v1/circles/members'), read('/api/v1/chores/')]);
   const members = list(users).map((row) => {
@@ -121,7 +135,11 @@ export async function fetchSnapshot(origin: string, token: string, request = fet
     return { id: row.userId, name: name.trim() };
   });
   if (!members.length || new Set(members.map((m) => m.id)).size !== members.length) invalid();
-  return { at: new Date().toISOString(), members, tasks: parseTasks(chores) };
+  const snapshot = { at: new Date().toISOString(), members, tasks: parseTasks(chores) };
+  return { snapshot, raw: list(chores).filter((row) => row.isActive !== false) };
+}
+export async function fetchSnapshot(origin: string, token: string, request = fetch): Promise<Snapshot> {
+  return (await fetchTaskData(origin, token, request)).snapshot;
 }
 
 const norm = (s: string) => s.trim().toLocaleLowerCase('de-DE').replace(/\s+/g, ' ');

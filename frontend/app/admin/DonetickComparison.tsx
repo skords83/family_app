@@ -1,4 +1,5 @@
 'use client';
+import { DonetickPilot } from '@/components/DonetickPilot';
 
 import { useCallback, useEffect, useState } from 'react';
 
@@ -121,6 +122,7 @@ export default function DonetickComparison({ authFetch }: Props) {
       {report && (
         <>
           <div className={card} style={{ background: 'var(--family-surface)' }}>
+            <DonetickPilot authFetch={authFetch} />
             <HistoryPreview key={report.at} authFetch={authFetch} />
             <h3 className="font-bold text-base">Offen am {dayLabel(report.day)}</h3>
             <p>

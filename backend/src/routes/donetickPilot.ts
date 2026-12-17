@@ -1,0 +1,197 @@
+import { Router, Request, Response, RequestHandler } from 'express';
+import { pool } from '../db/pool';
+import { requireParentAuth } from '../middleware/auth';
+import {
+  checkedOrigin,
+  fetchChoreHistory,
+  fetchTaskData,
+  linkChildren,
+  SyncError,
+  Child,
+} from '../lib/donetick';
+import { planAction } from '../lib/donetickActions';
+import { currentGrant, pair, paired, release, revokeKiosk } from '../lib/donetickKiosk';
+
+export const pilotRouter = Router();
+function pilotIds() {
+  const ids = process.env.DONETICK_TEST_IDS ?? '';
+  if (
+    process.env.DONETICK_ENABLED !== 'true' ||
+    !process.env.DONETICK_WRITE_TOKEN?.trim() ||
+    !/^[1-9]\d*(,[1-9]\d*)*$/.test(ids)
+  )
+    return [];
+  return ids.split(',').map(Number).filter(Number.isSafeInteger);
+}
+pilotRouter.use((req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  if (!pilotIds().length) return res.sendStatus(req.method === 'GET' ? 204 : 404);
+  if (
+    req.method !== 'GET' &&
+    (!req.is('application/json') ||
+      req.get('X-Family-Action') !== '1' ||
+      req.get('Sec-Fetch-Site') === 'cross-site')
+  )
+    return res.sendStatus(403);
+  next();
+});
+pilotRouter.post('/pair', requireParentAuth, (req, res) => res.sendStatus(pair(req, res) ? 204 : 401));
+pilotRouter.post('/unpair', requireParentAuth, (req, res) => {
+  revokeKiosk(req);
+  res.sendStatus(204);
+});
+pilotRouter.post('/lock', (req, res) => {
+  release(req);
+  res.sendStatus(204);
+});
+
+// Durable exclusion on the observed version, including competing approve/reject.
+// A timeout may already have advanced the rotation. Never blindly repeat a POST.
+export const journalSQL = `CREATE TABLE IF NOT EXISTS donetick_pilot_requests(
+ origin text NOT NULL, chore bigint NOT NULL, version bigint NOT NULL,
+ action text NOT NULL, state text NOT NULL DEFAULT 'unknown', created_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(origin,chore,version))`;
+let ready: Promise<unknown> | undefined;
+async function journal() {
+  if (!ready)
+    ready = pool.query(journalSQL).catch((err) => {
+      ready = undefined;
+      throw err;
+    });
+  await ready;
+}
+async function run(req: Request, res: Response, parent: boolean) {
+  const grant = parent ? undefined : currentGrant(req);
+  if (!parent && (!grant || req.get('X-Profile') !== grant.child)) return res.sendStatus(403);
+  const action = req.body?.action;
+  const write = req.method === 'POST';
+  if (
+    write &&
+    (!Number.isSafeInteger(req.body?.id) ||
+      !Number.isSafeInteger(req.body?.version) ||
+      (parent ? !['approve', 'reject'].includes(action) : action !== 'do' || req.body?.grant !== grant?.id))
+  )
+    return res.sendStatus(400);
+  const token = process.env.DONETICK_WRITE_TOKEN!;
+  const origin = checkedOrigin(process.env.DONETICK_URL ?? '', token);
+  const [{ snapshot, raw }, children] = await Promise.all([
+    fetchTaskData(origin, process.env.DONETICK_API_TOKEN ?? ''),
+    pool.query<Child>("SELECT id,name FROM users WHERE role='child'"),
+    journal(),
+  ]);
+  const links = linkChildren(children.rows, snapshot.members, process.env.DONETICK_USER_MAP ?? '');
+  const actor = grant ? { kind: 'child' as const, sessionUserId: grant.child } : { kind: 'parent' as const };
+  const allowed = pilotIds();
+  const tasks = snapshot.tasks.flatMap((task, i) => {
+    const row = raw[i];
+    const owner = links.find((c) => c.remote !== null && c.remote === task.owner);
+    if (
+      !owner ||
+      !allowed.includes(task.id) ||
+      !Number.isSafeInteger(row.syncVersion) ||
+      (!parent && owner.id !== grant?.child)
+    )
+      return [];
+    return [{ task, row, owner }];
+  });
+  const stillActive = () => parent || (!!grant && currentGrant(req) === grant);
+  if (!stillActive()) return res.sendStatus(403);
+  if (parent) {
+    // Pending work can be submitted by someone other than the current assignee.
+    for (const { task, owner } of tasks) {
+      if (!task.pending || (write && task.id !== req.body.id)) continue;
+      const rows = await fetchChoreHistory(origin, process.env.DONETICK_API_TOKEN ?? '', task.id);
+      const pending = rows.filter((r) => r.choreId === task.id && r.status === 3);
+      if (!pending.length || pending.some((r) => r.id !== pending[0].id || r.completedBy !== owner.remote))
+        throw new SyncError('Erlediger unklar. Bitte direkt in Donetick prüfen.');
+    }
+  }
+  if (!write) {
+    const blocked = await pool.query(
+      'SELECT chore,version FROM donetick_pilot_requests WHERE origin=$1 AND chore=ANY($2::bigint[]) AND version=ANY($3::bigint[])',
+      [origin, allowed, tasks.map((t) => t.row.syncVersion)],
+    );
+    if (!stillActive()) return res.sendStatus(403);
+    return res.json({
+      paired: paired(req),
+      grant: grant?.id,
+      ttl: grant ? grant.expires - Date.now() : undefined,
+      tasks: tasks.map(({ task, row, owner }) => {
+        const version = Number(row.syncVersion);
+        const prior = blocked.rows.find((r) => Number(r.chore) === task.id && Number(r.version) === version);
+        let available = false;
+        try {
+          planAction(row, links, actor, parent ? 'approve' : 'do', version, new Date());
+          available = !prior;
+        } catch {}
+        return {
+          id: task.id,
+          title: task.title,
+          owner: owner.name,
+          pending: task.pending,
+          available,
+          version,
+          blocked: !!prior,
+          date: task.date,
+          due: task.due,
+        };
+      }),
+    });
+  }
+  const selected = tasks.find((t) => t.task.id === req.body.id);
+  if (!selected) return res.sendStatus(403);
+  const { id, version } = req.body;
+  const plan = planAction(selected.row, links, actor, action, version, new Date());
+  const args = [origin, id, version];
+  const reserved = await pool.query(
+    'INSERT INTO donetick_pilot_requests(origin,chore,version,action) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING chore',
+    [...args, action],
+  );
+  if (!reserved.rows.length)
+    return res.status(409).json({ error: 'Bereits übermittelt oder unklar. Bitte Verlauf prüfen.' });
+  if (!stillActive()) {
+    await pool.query(
+      "DELETE FROM donetick_pilot_requests WHERE origin=$1 AND chore=$2 AND version=$3 AND state='unknown'",
+      args,
+    );
+    return res.sendStatus(403);
+  }
+  const response = await fetch(origin + plan.path, {
+    method: 'POST',
+    headers: { secretkey: token, 'Content-Type': 'application/json' },
+    redirect: 'error',
+    signal: AbortSignal.timeout(10000),
+    body: JSON.stringify(plan.body),
+  });
+  await response.body?.cancel();
+  if (!response.ok) {
+    if ([400, 401, 403, 409, 422].includes(response.status)) {
+      await pool.query(
+        "DELETE FROM donetick_pilot_requests WHERE origin=$1 AND chore=$2 AND version=$3 AND state='unknown'",
+        args,
+      );
+    }
+    return res
+      .status(409)
+      .json({ error: 'Donetick meldet HTTP ' + response.status + '. Bitte Verlauf prüfen.' });
+  }
+  await pool.query(
+    "UPDATE donetick_pilot_requests SET state='accepted' WHERE origin=$1 AND chore=$2 AND version=$3",
+    args,
+  );
+  return res.sendStatus(204);
+}
+const handle =
+  (parent: boolean): RequestHandler =>
+  (req, res) => {
+    void run(req, res, parent).catch((err) =>
+      res.status(err instanceof SyncError ? 409 : 503).json({
+        error:
+          err instanceof SyncError ? err.message : 'Status unklar. Bitte neu laden und den Verlauf prüfen.',
+      }),
+    );
+  };
+pilotRouter.get('/child', handle(false));
+pilotRouter.post('/child', handle(false));
+pilotRouter.get('/parent', requireParentAuth, handle(true));
+pilotRouter.post('/parent', requireParentAuth, handle(true));

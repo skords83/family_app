@@ -205,3 +205,57 @@ test(
     );
   },
 );
+
+test(
+  'Recovery spans outages longer than the preview and replays partial batches safely',
+  { skip: process.env.TEST_PGLITE !== '1' },
+  async (t) => {
+    const { PGlite } = require('@electric-sql/pglite');
+    const { catchUp } = require('../dist/lib/donetickRecovery');
+    const db = new PGlite();
+    t.after(() => db.close());
+    await db.exec(
+      "CREATE TABLE users(id text primary key,name text,role text);INSERT INTO users VALUES ('a','Alex','child'),('b','Kim','child');CREATE TABLE point_events(id serial primary key,user_id text,points integer,reason text)",
+    );
+    await db.exec(
+      require('fs').readFileSync(require('path').join(__dirname, '../sql/donetick-cutover.sql'), 'utf8'),
+    );
+    const source = {
+      origin: 'https://example.org',
+      instance: 'home',
+      token: 'fake',
+      map: '2=a,3=b',
+      cutover: new Date('2026-12-01T12:00Z'),
+    };
+    const cursor = async () =>
+      (await db.query('SELECT checked_until FROM donetick_sync_progress')).rows[0]?.checked_until;
+    let rows = [],
+      fail = false,
+      days;
+    const http = async (url) => {
+      if (url.includes('history?')) {
+        days = Number(new URL(url).searchParams.get('limit'));
+        if (fail) return new Response('error', { status: 503 });
+        return Response.json({ res: rows });
+      }
+      return Response.json({
+        res: url.endsWith('members') ? members.map((m) => ({ userId: m.id, displayName: m.name })) : [raw],
+      });
+    };
+    const first = new Date('2026-12-02T12:00Z');
+    await catchUp(db, source, first, http);
+    fail = true;
+    await assert.rejects(catchUp(db, source, now, http));
+    assert.deepEqual(await cursor(), first);
+    fail = false;
+    rows = [event, { ...event, id: 12, completedBy: 9 }];
+    assert.deepEqual(await catchUp(db, source, now, http), { credited: 1, review: [12] });
+    assert.ok(days >= 17);
+    assert.deepEqual(await cursor(), first);
+    rows[1].completedBy = 3;
+    assert.deepEqual(await catchUp(db, source, now, http), { credited: 1, review: [] });
+    assert.deepEqual(await cursor(), now);
+    assert.equal((await db.query('SELECT * FROM point_events')).rows.length, 2);
+    await assert.rejects(catchUp(db, { ...source, cutover: first }, now, http));
+  },
+);

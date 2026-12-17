@@ -1,4 +1,3 @@
-// Preparation only. No HTTP write endpoint is mounted in parallel mode.
 import { SyncError, parseTasks, linkChildren } from './donetick';
 import { APP_TZ, formatDateInAppTz } from '../utils/date';
 

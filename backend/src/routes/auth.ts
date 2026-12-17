@@ -1,3 +1,4 @@
+import { beginScan, revokeKiosk } from '../lib/donetickKiosk';
 import { timingSafeEqual } from 'crypto';
 import { Router, Request, Response } from 'express';
 import rateLimit from 'express-rate-limit';
@@ -108,6 +109,7 @@ authRouter.post('/nfc-login', authRateLimiter, async (req: Request, res: Respons
       return res.status(401).json({ error: 'Ungültiger Device-Key' });
     }
 
+    const authorizeScan = beginScan();
     const { nfc_uid } = req.body as { nfc_uid?: string };
     if (!nfc_uid) {
       return res.status(400).json({ error: 'nfc_uid ist erforderlich' });
@@ -126,6 +128,7 @@ authRouter.post('/nfc-login', authRateLimiter, async (req: Request, res: Respons
     }
 
     const user = result.rows[0];
+    if (user.role === 'child') authorizeScan(user.id);
     emitSSE({ type: 'nfc_scan', data: { user } });
 
     if (user.role === 'parent' || user.role === 'admin') {
@@ -216,6 +219,7 @@ authRouter.post('/login', authRateLimiter, async (req: Request, res: Response) =
  * POST /api/auth/logout
  */
 authRouter.post('/logout', (_req: Request, res: Response) => {
+  revokeKiosk(_req);
   res.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
   res.status(204).end();
 });

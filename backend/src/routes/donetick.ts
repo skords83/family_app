@@ -1,3 +1,4 @@
+import { pilotRouter } from './donetickPilot';
 import { previewHistory } from '../lib/donetickHistory';
 import { fetchHistory } from '../lib/donetick';
 import { Router } from 'express';
@@ -104,3 +105,4 @@ donetickRouter.get('/history-preview', requireParentAuth, async (_req, res) => {
     return res.status(503).json({ error: message(err) });
   }
 });
+donetickRouter.use('/pilot', pilotRouter);

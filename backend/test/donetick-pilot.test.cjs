@@ -1,0 +1,155 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const express = require('express');
+const { pool } = require('../dist/db/pool');
+const { authRouter } = require('../dist/routes/auth');
+const { generateSiteSessionToken, generateParentToken } = require('../dist/middleware/auth');
+const { donetickRouter } = require('../dist/routes/donetick');
+
+test(
+  'Paired kiosk and simulated Donetick over HTTP with durable journal',
+  { skip: process.env.TEST_PGLITE !== '1' },
+  async (t) => {
+    const { PGlite } = require('@electric-sql/pglite');
+    const db = new PGlite();
+    t.after(() => db.close());
+    await db.exec(
+      "CREATE TABLE users(id text,name text,role text,nfc_uid text,avatar text,photo text,color text,birthdate date);INSERT INTO users(id,name,role,nfc_uid) VALUES('a','Alex','child','tag-a'),('b','Kim','child','tag-b')",
+    );
+    t.mock.method(pool, 'query', (sql, args) => db.query(sql, args));
+    const serve = async (app) => {
+      const server = app.listen(0, '127.0.0.1');
+      await new Promise((resolve) => server.once('listening', resolve));
+      t.after(() => server.close());
+      return 'http://127.0.0.1:' + server.address().port;
+    };
+    const now = new Date('2026-12-17T14:00:00Z');
+    t.mock.timers.enable({ apis: ['Date'], now: now.getTime() });
+    const task = {
+      id: 44,
+      name: 'Probe',
+      status: 0,
+      syncVersion: 11,
+      assignedTo: 2,
+      points: 5,
+      requireApproval: true,
+      isActive: true,
+      nextDueDate: '2026-12-17T17:00:00Z',
+    };
+    const posts = [];
+    let drop = false;
+    const mock = express().use(express.json());
+    mock.get('/api/v1/circles/members', (req, res) =>
+      res.json({
+        res: [
+          { userId: 2, displayName: 'Alex' },
+          { userId: 3, displayName: 'Kim' },
+        ],
+      }),
+    );
+    mock.get('/api/v1/chores/', (req, res) => res.json({ res: [task, { ...task, id: 45 }] }));
+    let performer = 2;
+    mock.get('/api/v1/chores/44/history', (req, res) =>
+      res.json({ res: [{ id: 21, choreId: 44, status: 3, completedBy: performer }] }),
+    );
+    mock.post('/api/v1/chores/:id/:action', (req, res) => {
+      posts.push({ action: req.params.action, body: req.body, token: req.get('secretkey') });
+      if (drop) return req.socket.destroy();
+      task.syncVersion++;
+      task.status = req.params.action === 'do' ? 3 : 0;
+      res.json({ res: task });
+    });
+    const origin = await serve(mock);
+    const base = await serve(
+      express().use(express.json()).use('/auth', authRouter).use('/dt', donetickRouter),
+    );
+    Object.assign(process.env, {
+      DONETICK_ENABLED: 'true',
+      DONETICK_API_TOKEN: 'read',
+      DONETICK_WRITE_TOKEN: 'write',
+      DONETICK_USER_MAP: '2=a,3=b',
+      DONETICK_URL: origin,
+      DONETICK_TEST_IDS: '',
+      JWT_SECRET: 'fixture',
+      ESP32_DEVICE_KEY: 'reader',
+    });
+    const parent = { Authorization: 'Bearer ' + generateParentToken('parent') };
+    const session = 'family_session=' + generateSiteSessionToken('parent');
+    let cookie = session;
+    const call = (path, body, h = {}) =>
+      fetch(base + '/dt/pilot/' + path, {
+        method: body ? 'POST' : 'GET',
+        headers: {
+          cookie,
+          'X-Profile': 'a',
+          'X-Family-Action': '1',
+          'Content-Type': 'application/json',
+          ...h,
+        },
+        body: body && JSON.stringify(body),
+      });
+    const scan = (uid = 'tag-a', key = 'reader', path = 'nfc-login') =>
+      fetch(base + '/auth/' + path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Device-Key': key },
+        body: JSON.stringify({ nfc_uid: uid }),
+      });
+    assert.equal((await call('parent', null, parent)).status, 204);
+    process.env.DONETICK_TEST_IDS = '44';
+    assert.equal((await call('pair', {})).status, 401);
+    const pair = await call('pair', {}, parent);
+    assert.equal(pair.status, 204);
+    cookie += '; ' + pair.headers.get('set-cookie').split(';')[0];
+    assert.equal((await scan('tag-a', 'wrong')).status, 401);
+    await scan('tag-a', 'reader', 'nfc');
+    assert.equal((await call('child')).status, 403);
+    assert.equal((await scan()).status, 200);
+    assert.equal((await call('child', null, { cookie: session })).status, 403);
+    assert.equal((await call('child', null, { 'X-Profile': 'b' })).status, 403);
+    const list = await (await call('child')).json();
+    assert.deepEqual(
+      list.tasks.map((x) => x.id),
+      [44],
+    );
+    const data = { id: 44, action: 'do', version: 11, grant: list.grant, completedBy: 3, user_id: 'b' };
+    assert.equal((await call('child', { ...data, id: 45 })).status, 403);
+    assert.equal((await call('child', { ...data, version: 10 })).status, 409);
+    assert.equal((await call('child', { ...data, action: 'approve' })).status, 400);
+    assert.equal((await call('child', data, { 'Sec-Fetch-Site': 'cross-site' })).status, 403);
+    const clicks = await Promise.all([call('child', data), call('child', data)]);
+    assert.deepEqual(clicks.map((x) => x.status).sort(), [204, 409]);
+    assert.equal(posts.length, 1);
+    assert.equal(posts[0].body.completedBy, 2);
+    assert.equal(posts[0].token, 'write');
+    const decide = (action, version) => call('parent', { id: 44, version, action }, parent);
+    assert.equal((await call('parent', { id: 44, version: 12, action: 'approve' })).status, 401);
+    performer = 3;
+    assert.equal((await decide('approve', 12)).status, 409);
+    performer = 2;
+    assert.equal((await decide('reject', 12)).status, 204);
+    assert.equal((await call('child', { ...data, version: 13 })).status, 204);
+    assert.equal((await decide('approve', 14)).status, 204);
+    assert.deepEqual(
+      posts.map((p) => p.action),
+      ['do', 'reject', 'do', 'approve'],
+    );
+    drop = true;
+    assert.equal((await call('child', { ...data, version: 15 })).status, 503);
+    assert.equal((await call('child', { ...data, version: 15 })).status, 409);
+    assert.equal(posts.length, 5);
+    assert.equal((await (await call('child')).json()).tasks[0].blocked, true);
+    await scan('tag-b');
+    assert.equal((await call('child', data)).status, 403);
+    await scan();
+    assert.equal((await call('child', data)).status, 400);
+    t.mock.timers.tick(31000);
+    assert.equal((await call('child')).status, 403);
+    await scan();
+    const { grant } = await (await call('child')).json();
+    await call('lock', { grant });
+    assert.equal((await call('child')).status, 403);
+    await call('unpair', {}, parent);
+    await scan();
+    assert.equal((await call('child')).status, 403);
+  },
+);

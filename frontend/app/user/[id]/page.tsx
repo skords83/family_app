@@ -1,4 +1,5 @@
 'use client';
+import { DonetickPilot } from '@/components/DonetickPilot';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter, useParams } from 'next/navigation';
@@ -498,6 +499,7 @@ export default function UserPage() {
         {/* LEFT — Aufgaben + Kalender */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
 
+          {isNfcUnlocked && !isParentNfcUnlocked && <DonetickPilot key={userId} profile={userId} />}
           {/* Aufgaben */}
           <div className="rounded-2xl p-5" style={{ background: '#fff', border: '0.5px solid rgba(0,0,0,0.07)' }}>
             <p className="text-[10px] font-sans font-semibold uppercase tracking-wider mb-3" style={{ color: '#a09d99' }}>
