@@ -1,3 +1,5 @@
+import { previewHistory } from '../lib/donetickHistory';
+import { fetchHistory } from '../lib/donetick';
 import { Router } from 'express';
 import { pool } from '../db/pool';
 import { requireParentAuth } from '../middleware/auth';
@@ -78,6 +80,26 @@ donetickRouter.get('/comparison', requireParentAuth, async (req, res) => {
       unlinked: unlinked.length,
       children: compare(day, local.rows, current.tasks, links),
     });
+  } catch (err) {
+    return res.status(503).json({ error: message(err) });
+  }
+});
+
+// On demand, isolated from the comparison cache. No changes to either system.
+donetickRouter.get('/history-preview', requireParentAuth, async (_req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  if (!enabled()) return res.status(404).json({ error: 'Donetick ist deaktiviert.' });
+  try {
+    const url = process.env.DONETICK_URL ?? '';
+    const token = process.env.DONETICK_API_TOKEN ?? '';
+    const [current, history, children] = await Promise.all([
+      fetchSnapshot(url, token),
+      fetchHistory(url, token),
+      pool.query<Child>("SELECT id, name FROM users WHERE role='child' ORDER BY name"),
+    ]);
+    const links = linkChildren(children.rows, current.members, process.env.DONETICK_USER_MAP ?? '');
+    if (!links.some((c) => c.remote !== null)) throw new SyncError('Zuerst Kinder in Dockhand zuordnen.');
+    return res.json(previewHistory(history, current, links));
   } catch (err) {
     return res.status(503).json({ error: message(err) });
   }

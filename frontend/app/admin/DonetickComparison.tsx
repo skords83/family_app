@@ -121,6 +121,7 @@ export default function DonetickComparison({ authFetch }: Props) {
       {report && (
         <>
           <div className={card} style={{ background: 'var(--family-surface)' }}>
+            <HistoryPreview key={report.at} authFetch={authFetch} />
             <h3 className="font-bold text-base">Offen am {dayLabel(report.day)}</h3>
             <p>
               Nur heutige Termine, einschließlich ausstehender Bestätigungen. Frühere und bereits erledigte
@@ -206,5 +207,89 @@ export default function DonetickComparison({ authFetch }: Props) {
         </>
       )}
     </section>
+  );
+}
+
+type Preview = {
+  day: string;
+  at: string;
+  review: number;
+  children: Array<{
+    remote: number;
+    name: string;
+    completed: number;
+    pending: number;
+    rejected: number;
+    points: number;
+  }>;
+};
+function HistoryPreview({ authFetch }: Props) {
+  const [state, setState] = useState<Preview>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function check() {
+    setBusy(true);
+    setError('');
+    setState(undefined);
+    try {
+      const response = await authFetch(
+        (process.env.NEXT_PUBLIC_API_URL ?? '') + '/api/donetick/history-preview',
+        { cache: 'no-store' },
+      );
+      const data = await response.json();
+      if (response.ok) setState(data);
+      else setError(data.error || 'Verlauf nicht verfügbar.');
+    } catch {
+      setError('Verlauf nicht erreichbar. Bitte erneut versuchen.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="border-b pb-4 space-y-2">
+      <div className="flex flex-wrap gap-2 items-center justify-between">
+        <h3 className="font-bold text-base">Punktevorschau</h3>
+        <button
+          type="button"
+          className="rounded-xl border px-3 py-2 font-semibold disabled:opacity-60"
+          disabled={busy}
+          onClick={check}
+        >
+          {busy ? 'Lade …' : state ? 'Erneut prüfen' : 'Heutigen Verlauf prüfen'}
+        </button>
+      </div>
+      <p>Nur in Donetick erledigte Aufgaben der zugeordneten Kinder. Es werden keine Punkte gebucht.</p>
+      {error && <p role="alert">{error}</p>}
+      <div aria-live="polite">
+        {state && (
+          <>
+            <p className="text-sm">
+              Erledigt am {dayLabel(state.day)} · Stand{' '}
+              {new Date(state.at).toLocaleTimeString('de-DE', { timeZone: 'Europe/Berlin' })} Uhr
+            </p>
+            {state.children.map((c) => (
+              <div key={c.remote} className="border-t py-2">
+                <div className="flex flex-wrap justify-between gap-2">
+                  <strong>{c.name}</strong>
+                  <strong>{c.points} Pkt.</strong>
+                </div>
+                <p className="text-sm">
+                  {c.completed} abgeschlossen · {c.pending} in Prüfung · {c.rejected} abgelehnt
+                </p>
+              </div>
+            ))}
+            {state.review > 0 && (
+              <p role="alert" className="bg-amber-100 text-amber-950 p-2 rounded-lg">
+                Unklare Einträge im abgerufenen Verlauf ohne Punktewertung: {state.review}
+              </p>
+            )}
+            <p className="text-sm">
+              Bei späterer Freigabe zählt der Tag der Erledigung. Verschobene und übersprungene Aufgaben
+              zählen nicht.
+            </p>
+          </>
+        )}
+      </div>
+    </div>
   );
 }

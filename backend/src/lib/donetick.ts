@@ -88,7 +88,7 @@ export function parseTasks(payload: unknown): Chore[] {
 }
 
 // Fixed paths only. Never forward a credential across a redirect.
-export async function fetchSnapshot(origin: string, token: string, request = fetch): Promise<Snapshot> {
+function reader(origin: string, token: string, request: typeof fetch) {
   const base = origin.replace(/\/$/, '');
   if (
     !/^https:\/\/[a-z\d.-]+(?::\d+)?$/i.test(base) &&
@@ -97,7 +97,7 @@ export async function fetchSnapshot(origin: string, token: string, request = fet
     throw new SyncError('Donetick-URL prüfen. Bitte nur den Ursprung ohne Pfad angeben.');
   if (!token.trim()) throw new SyncError('Donetick-Token fehlt.');
   const signal = AbortSignal.timeout(10000);
-  const read = async (path: string) => {
+  return async (path: string) => {
     const response = await request(base + path, {
       method: 'GET',
       redirect: 'error',
@@ -108,6 +108,12 @@ export async function fetchSnapshot(origin: string, token: string, request = fet
       throw new SyncError('Donetick meldet HTTP ' + response.status + '. Zugang und URL prüfen.');
     return response.json();
   };
+}
+export async function fetchHistory(origin: string, token: string, request = fetch): Promise<unknown> {
+  return reader(origin, token, request)('/api/v1/chores/history?members=true&limit=8');
+}
+export async function fetchSnapshot(origin: string, token: string, request = fetch): Promise<Snapshot> {
+  const read = reader(origin, token, request);
   const [users, chores] = await Promise.all([read('/api/v1/circles/members'), read('/api/v1/chores/')]);
   const members = list(users).map((row) => {
     const name = row.displayName || row.username;
