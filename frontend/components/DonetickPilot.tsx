@@ -1,4 +1,5 @@
 'use client';
+import { useDonetickRefresh } from '@/hooks/useDonetickRefresh';
 import { useState, useEffect, useRef, useCallback } from 'react';
 type Row = {
   id: number;
@@ -22,13 +23,18 @@ export function DonetickPilot({ profile, authFetch }: Props) {
   const [message, setMessage] = useState('');
   const current = useRef<string | undefined>(undefined);
   const active = useRef(false);
+  const [retryRead, setRetryRead] = useState(false);
+  const background = useRef<AbortController | undefined>(undefined);
   const execute = useCallback(
-    async (action?: string, row?: Row, signal?: AbortSignal) => {
+    async (action?: string, row?: Row, signal?: AbortSignal, silent = false) => {
       const request = authFetch ?? fetch;
       const url = base + (authFetch ? 'parent' : 'child');
       const options = { ...headers, ...(profile ? { 'X-Profile': profile } : {}) };
-      setBusy(true);
-      setMessage('');
+      if (!silent) {
+        background.current?.abort();
+        setBusy(true);
+        setMessage('');
+      }
       try {
         if (action) {
           const response = await request(row ? url : base + action, {
@@ -44,6 +50,7 @@ export function DonetickPilot({ profile, authFetch }: Props) {
         }
         const response = await request(url, { cache: 'no-store', headers: options, signal });
         if (!active.current || signal?.aborted) return;
+        setRetryRead(false);
         if (response.status === 204 || response.status === 404 || (!authFetch && response.status === 403)) {
           setReport(undefined);
           setMessage('');
@@ -53,10 +60,17 @@ export function DonetickPilot({ profile, authFetch }: Props) {
         const next: Report = await response.json();
         if (!active.current || signal?.aborted) return;
         current.current = next.grant;
+        if (silent)
+          setMessage((previous) => (previous.startsWith('Aktualisierung fehlgeschlagen') ? '' : previous));
         setReport(next);
       } catch (e) {
         if (active.current && !signal?.aborted) {
           setReport(undefined);
+          if (silent && authFetch) {
+            setRetryRead(true);
+            setMessage('Aktualisierung fehlgeschlagen. Neuer Versuch folgt.');
+            return;
+          }
           setMessage(
             e instanceof Error && !(e instanceof TypeError)
               ? e.message
@@ -85,6 +99,7 @@ export function DonetickPilot({ profile, authFetch }: Props) {
     };
     window.addEventListener('pagehide', lock);
     return () => {
+      background.current?.abort();
       active.current = false;
       controller.abort();
       window.removeEventListener('pagehide', lock);
@@ -95,6 +110,7 @@ export function DonetickPilot({ profile, authFetch }: Props) {
     if (!report?.grant) return;
     const timer = setTimeout(
       () => {
+        background.current?.abort();
         setReport(undefined);
         setMessage('');
       },
@@ -102,6 +118,18 @@ export function DonetickPilot({ profile, authFetch }: Props) {
     );
     return () => clearTimeout(timer);
   }, [report]);
+  useDonetickRefresh(
+    !!report || retryRead,
+    () => {
+      if (busy || background.current) return;
+      const controller = new AbortController();
+      background.current = controller;
+      void execute(undefined, undefined, controller.signal, true).finally(() => {
+        if (background.current === controller) background.current = undefined;
+      });
+    },
+    profile ? 8000 : 30000,
+  );
   if (!report && !message) return null;
   return (
     <section className="rounded-2xl bg-white border p-4 space-y-3">

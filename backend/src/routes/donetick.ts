@@ -1,3 +1,4 @@
+import { sseEmitter, SSEEvent } from '../sse';
 import { pilotRouter } from './donetickPilot';
 import { previewHistory } from '../lib/donetickHistory';
 import { fetchHistory, fetchHistorySnapshot } from '../lib/donetick';
@@ -14,24 +15,34 @@ let snapshot: Snapshot | undefined;
 let error: string | null = null;
 let running: Promise<void> | undefined;
 let lastAttempt = 0;
+let revision = 0;
+sseEmitter.on('event', (event: SSEEvent) => {
+  if (event.type !== 'donetick_updated') return;
+  revision++;
+  lastAttempt = 0;
+  snapshot = undefined;
+});
 
 // One read at a time, with a short cooldown for repeated clicks. Never persist
 // remote data or call the old task generator from this comparison path.
-export function refresh() {
+export function refresh(): Promise<void> {
   if (!enabled()) return Promise.resolve();
   if (running) return running;
   if (Date.now() - lastAttempt < 10000) return Promise.resolve();
+  const started = revision;
   lastAttempt = Date.now();
   running = fetchSnapshot(process.env.DONETICK_URL ?? '', process.env.DONETICK_API_TOKEN ?? '')
     .then((next) => {
+      if (started !== revision) return;
       snapshot = next;
       error = null;
     })
     .catch((err) => {
       error = message(err);
     })
-    .finally(() => {
+    .then((): Promise<void> | void => {
       running = undefined;
+      if (started !== revision) return refresh();
     });
   return running;
 }

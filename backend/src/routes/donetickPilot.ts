@@ -1,3 +1,4 @@
+import { emitSSE } from '../sse';
 import { Router, Request, Response, RequestHandler } from 'express';
 import { pool } from '../db/pool';
 import { requireParentAuth } from '../middleware/auth';
@@ -179,6 +180,8 @@ async function run(req: Request, res: Response, parent: boolean) {
     "UPDATE donetick_pilot_requests SET state='accepted' WHERE origin=$1 AND chore=$2 AND version=$3",
     args,
   );
+  // The shared stream must never carry task details, identities or grants.
+  emitSSE({ type: 'donetick_updated' });
   return res.sendStatus(204);
 }
 const handle =

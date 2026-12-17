@@ -12,6 +12,7 @@ export type SSEEventType =
   | 'config_updated'
   | 'nfc_scan'
   | 'appliance_done'
+  | 'donetick_updated'
   | 'ping';
 
 export interface SSEEvent {
@@ -41,6 +42,8 @@ export function useSSE(handlers: Partial<Record<SSEEventType, SSEHandler>>): voi
   const retryDelay = useRef(1_000);
   const esRef = useRef<EventSource | null>(null);
 
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const reconnecting = useRef(false);
   const connect = useCallback(() => {
     const apiBase = process.env.NEXT_PUBLIC_API_URL ?? '';
     const url = `${apiBase}/api/events`;
@@ -56,6 +59,10 @@ export function useSSE(handlers: Partial<Record<SSEEventType, SSEHandler>>): voi
           return;
         }
 
+        if (event.type === 'donetick_updated') {
+          window.dispatchEvent(new Event('family:donetick'));
+          return;
+        }
         const handler = handlersRef.current[event.type];
         handler?.(event);
       } catch {
@@ -64,6 +71,8 @@ export function useSSE(handlers: Partial<Record<SSEEventType, SSEHandler>>): voi
     };
 
     es.onopen = () => {
+      if (reconnecting.current) window.dispatchEvent(new Event('family:donetick'));
+      reconnecting.current = false;
       retryDelay.current = 1_000;
     };
 
@@ -75,13 +84,15 @@ export function useSSE(handlers: Partial<Record<SSEEventType, SSEHandler>>): voi
       const delay = Math.min(retryDelay.current, 30_000);
       retryDelay.current = Math.min(delay * 2, 30_000);
 
-      setTimeout(connect, delay);
+      reconnecting.current = true;
+      retryTimer.current = setTimeout(connect, delay);
     };
   }, []);
 
   useEffect(() => {
     connect();
     return () => {
+      clearTimeout(retryTimer.current);
       esRef.current?.close();
     };
   }, [connect]);

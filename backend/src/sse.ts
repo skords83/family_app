@@ -13,6 +13,7 @@ export type SSEEventType =
   | 'config_updated'      // Widget-Konfiguration geändert
   | 'nfc_scan'            // NFC-Tag erkannt — Frontend navigiert zu User-Seite
   | 'appliance_done'      // Waschmaschine / Trockner fertig (Shelly via HA)
+  | 'donetick_updated'
   | 'ping';               // Heartbeat (kein Reload nötig)
 
 export interface SSEEvent {

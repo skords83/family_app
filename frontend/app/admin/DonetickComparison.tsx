@@ -1,7 +1,8 @@
 'use client';
 import { DonetickPilot } from '@/components/DonetickPilot';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useDonetickRefresh } from '@/hooks/useDonetickRefresh';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 type Member = { id: number; name: string };
 type Child = {
@@ -44,27 +45,28 @@ export default function DonetickComparison({ authFetch }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('');
+  const sequence = useRef(0);
   const load = useCallback(
     async (refresh: boolean, signal?: AbortSignal) => {
+      const id = ++sequence.current;
       setBusy(true);
       setError('');
       try {
         const url = (process.env.NEXT_PUBLIC_API_URL ?? '') + '/api/donetick/comparison';
         const response = await authFetch(url + (refresh ? '?refresh=1' : ''), { cache: 'no-store', signal });
         const json = await response.json();
-        if (signal?.aborted) return;
+        if (signal?.aborted || id !== sequence.current) return;
         if (response.ok) setData(json);
         else {
-          setData(undefined);
+          if (response.status < 500) setData(undefined);
           setError(json.error || 'Vergleich nicht verfügbar.');
         }
       } catch {
-        if (!signal?.aborted) {
-          setData(undefined);
-          setError('Der Server ist nicht erreichbar.');
+        if (!signal?.aborted && id === sequence.current) {
+          setError('Der Server ist nicht erreichbar. Letzter Stand wird angezeigt.');
         }
       } finally {
-        if (!signal?.aborted) setBusy(false);
+        if (!signal?.aborted && id === sequence.current) setBusy(false);
       }
     },
     [authFetch],
@@ -75,6 +77,7 @@ export default function DonetickComparison({ authFetch }: Props) {
     return () => controller.abort();
   }, [load]);
   const report = data?.enabled ? data : null;
+  useDonetickRefresh(!!report, () => void load(true));
   const member = (id: number | null) =>
     id === null ? 'Offen' : (report?.members.find((m) => m.id === id)?.name ?? 'ID ' + id);
   const tasks = report?.tasks.filter((t) => !filter || String(t.owner) === filter) ?? [];
@@ -123,7 +126,7 @@ export default function DonetickComparison({ authFetch }: Props) {
         <>
           <div className={card} style={{ background: 'var(--family-surface)' }}>
             <DonetickPilot authFetch={authFetch} />
-            <HistoryPreview key={report.at} authFetch={authFetch} />
+            <HistoryPreview authFetch={authFetch} />
             <h3 className="font-bold text-base">Offen am {dayLabel(report.day)}</h3>
             <p>
               Nur heutige Termine, einschließlich ausstehender Bestätigungen. Frühere und bereits erledigte
@@ -229,22 +232,26 @@ function HistoryPreview({ authFetch }: Props) {
   const [state, setState] = useState<Preview>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const sequence = useRef(0);
+  useDonetickRefresh(!!state, () => void check());
   async function check() {
+    const id = ++sequence.current;
     setBusy(true);
     setError('');
-    setState(undefined);
     try {
       const response = await authFetch(
         (process.env.NEXT_PUBLIC_API_URL ?? '') + '/api/donetick/history-preview',
         { cache: 'no-store' },
       );
       const data = await response.json();
+      if (id !== sequence.current) return;
       if (response.ok) setState(data);
       else setError(data.error || 'Verlauf nicht verfügbar.');
     } catch {
+      if (id !== sequence.current) return;
       setError('Verlauf nicht erreichbar. Bitte erneut versuchen.');
     } finally {
-      setBusy(false);
+      if (id === sequence.current) setBusy(false);
     }
   }
   return (
@@ -263,7 +270,7 @@ function HistoryPreview({ authFetch }: Props) {
       <p>Nur in Donetick erledigte Aufgaben der zugeordneten Kinder. Es werden keine Punkte gebucht.</p>
       {error && <p role="alert">{error}</p>}
       <div aria-live="polite">
-        {state && (
+        {state && !error && (
           <>
             <p className="text-sm">
               Erledigt am {dayLabel(state.day)} · Stand{' '}

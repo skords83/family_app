@@ -116,6 +116,11 @@ test(
     assert.equal((await call('child', { ...data, version: 10 })).status, 409);
     assert.equal((await call('child', { ...data, action: 'approve' })).status, 400);
     assert.equal((await call('child', data, { 'Sec-Fetch-Site': 'cross-site' })).status, 403);
+    const { sseEmitter } = require('../dist/sse');
+    const events = [];
+    const capture = (event) => events.push(event);
+    sseEmitter.on('event', capture);
+    t.after(() => sseEmitter.off('event', capture));
     const clicks = await Promise.all([call('child', data), call('child', data)]);
     assert.deepEqual(clicks.map((x) => x.status).sort(), [204, 409]);
     assert.equal(posts.length, 1);
@@ -137,6 +142,10 @@ test(
     assert.equal((await call('child', { ...data, version: 15 })).status, 503);
     assert.equal((await call('child', { ...data, version: 15 })).status, 409);
     assert.equal(posts.length, 5);
+    assert.deepEqual(
+      events,
+      Array.from({ length: 4 }, () => ({ type: 'donetick_updated' })),
+    );
     assert.equal((await (await call('child')).json()).tasks[0].blocked, true);
     await scan('tag-b');
     assert.equal((await call('child', data)).status, 403);
