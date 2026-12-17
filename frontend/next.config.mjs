@@ -9,6 +9,11 @@ const pwa = withPWA({
   workboxOptions: {
     clientsClaim: true,
     runtimeCaching: [
+      // NFC grants and parent-only Donetick data must never be replayed from Cache Storage.
+      {
+        urlPattern: /\/api\/donetick(?:\/|\?|$)/,
+        handler: 'NetworkOnly',
+      },
       // SSE-Endpoint und events-Route niemals cachen
       {
         urlPattern: /\/api\/events/,

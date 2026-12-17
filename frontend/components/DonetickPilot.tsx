@@ -21,6 +21,20 @@ type Props = {
 const base = (process.env.NEXT_PUBLIC_API_URL ?? '') + '/api/donetick/pilot/';
 const headers = { 'Content-Type': 'application/json', 'X-Family-Action': '1' };
 const button = 'border rounded-xl px-3 py-2 font-semibold disabled:opacity-50';
+// Remove only old Donetick entries written by the previous PWA worker.
+async function clearLegacyEntries() {
+  if (!('caches' in window) || !(await caches.has('api-cache'))) return;
+  const cache = await caches.open('api-cache');
+  await Promise.all(
+    (await cache.keys())
+      .filter((key) => {
+        const url = new URL(key.url);
+        return url.origin === location.origin && url.pathname.startsWith('/api/donetick/');
+      })
+      .map((key) => cache.delete(key)),
+  );
+}
+
 export function DonetickPilot({ profile, authFetch, scanRevision = 0 }: Props) {
   const [report, setReport] = useState<Report>();
   const [busy, setBusy] = useState(false);
@@ -40,6 +54,7 @@ export function DonetickPilot({ profile, authFetch, scanRevision = 0 }: Props) {
         setMessage('');
       }
       try {
+        let stale = false;
         if (action) {
           const response = await request(row ? url : base + action, {
             method: 'POST',
@@ -48,16 +63,22 @@ export function DonetickPilot({ profile, authFetch, scanRevision = 0 }: Props) {
           });
           if (!response.ok) {
             const info = await response.json().catch(() => ({}));
-            throw new Error(
-              info.error ||
-                (response.status === 401
-                  ? 'Anmeldung abgelaufen. Bitte erneut anmelden.'
-                  : 'Aktion fehlgeschlagen (HTTP ' + response.status + '). Bitte den Verlauf prüfen.'),
-            );
+            stale = !!profile && response.status === 400 && info.code === 'STALE_GRANT';
+            if (!stale)
+              throw new Error(
+                info.error ||
+                  (response.status === 401
+                    ? 'Anmeldung abgelaufen. Bitte erneut anmelden.'
+                    : 'Aktion fehlgeschlagen (HTTP ' + response.status + '). Bitte den Verlauf prüfen.'),
+              );
           }
-          if (active.current) setMessage(row ? 'In Donetick gespeichert.' : 'Gerätestatus aktualisiert.');
+          if (active.current && !stale)
+            setMessage(row ? 'In Donetick gespeichert.' : 'Gerätestatus aktualisiert.');
         }
-        const response = await request(url, { cache: 'no-store', headers: options, signal });
+        // A previous worker may still control this tab until it is reloaded.
+        // On a stale grant read fresh state only. Never replay a write.
+        const readUrl = url + '?read=' + crypto.randomUUID();
+        const response = await request(readUrl, { cache: 'no-store', headers: options, signal });
         if (!active.current || signal?.aborted) return;
         setRetryRead(false);
         if (response.status === 204 || response.status === 404) {
@@ -77,6 +98,7 @@ export function DonetickPilot({ profile, authFetch, scanRevision = 0 }: Props) {
         const next: Report = await response.json();
         if (!active.current || signal?.aborted) return;
         current.current = next.grant;
+        if (stale) setMessage('NFC-Freigabe aktualisiert. Bitte erneut auf Erledigt tippen.');
         if (silent)
           setMessage((previous) => (previous.startsWith('Aktualisierung fehlgeschlagen') ? '' : previous));
         setReport(next);
@@ -102,6 +124,7 @@ export function DonetickPilot({ profile, authFetch, scanRevision = 0 }: Props) {
   );
   useEffect(() => {
     active.current = true;
+    void clearLegacyEntries().catch(() => {});
     const controller = new AbortController();
     void execute(undefined, undefined, controller.signal);
     const lock = () => {

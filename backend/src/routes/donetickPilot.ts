@@ -64,13 +64,11 @@ async function journal() {
   await ready;
 }
 function scanError(req: Request, res: Response) {
-  return res
-    .status(403)
-    .json({
-      error: paired(req)
-        ? 'NFC-Freigabe fehlt oder ist abgelaufen. Bitte die Figur erneut auflegen.'
-        : 'Dieses Gerät ist nicht gekoppelt. Bitte im Elternbereich den Wandbildschirm koppeln.',
-    });
+  return res.status(403).json({
+    error: paired(req)
+      ? 'NFC-Freigabe fehlt oder ist abgelaufen. Bitte die Figur erneut auflegen.'
+      : 'Dieses Gerät ist nicht gekoppelt. Bitte im Elternbereich den Wandbildschirm koppeln.',
+  });
 }
 async function run(req: Request, res: Response, parent: boolean) {
   const grant = parent ? undefined : currentGrant(req);
@@ -82,7 +80,7 @@ async function run(req: Request, res: Response, parent: boolean) {
   if (write && grant && req.body?.grant !== grant.id)
     return res
       .status(400)
-      .json({ error: 'Die NFC-Freigabe hat sich geändert. Bitte die Figur erneut auflegen.' });
+      .json({ code: 'STALE_GRANT', error: 'NFC-Freigabe wurde erneuert. Bitte erneut auf Erledigt tippen.' });
   if (
     write &&
     (!Number.isSafeInteger(req.body?.id) ||

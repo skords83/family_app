@@ -140,7 +140,8 @@ test(
     await scan();
     const stale = await call('child', { ...data, version: 13 });
     assert.equal(stale.status, 400);
-    assert.match((await stale.json()).error, /Freigabe/);
+    assert.equal((await stale.json()).code, 'STALE_GRANT');
+    assert.equal(posts.length, 2);
     data.grant = (await (await call('child')).json()).grant;
     assert.equal((await call('child', { ...data, version: 13 })).status, 204);
     assert.equal((await decide('approve', 14)).status, 204);
