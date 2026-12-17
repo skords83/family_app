@@ -147,6 +147,7 @@ export default function UserPage() {
   const params = useParams();
   const userId = params?.id as string;
 
+  const [scanRevision, setScanRevision] = useState(0);
   const [isNfcUnlocked, setIsNfcUnlocked] = useState(false);
   const [isParentNfcUnlocked, setIsParentNfcUnlocked] = useState(false);
 
@@ -291,6 +292,11 @@ export default function UserPage() {
   }, [userId]);
 
   useSSE({
+    // A scan only triggers a fresh server check. Never trust the SSE user as authorization.
+    nfc_scan: (event) => {
+      const scanned = event.data?.user as { id?: string } | undefined;
+      if (scanned?.id === userId) setScanRevision(n => n + 1);
+    },
     task_updated: fetchTasks,
     points_updated: fetchUser,
     reward_claimed: () => { fetchRewards(); fetchClaims(); fetchUser(); },
@@ -499,7 +505,7 @@ export default function UserPage() {
         {/* LEFT — Aufgaben + Kalender */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
 
-          {isNfcUnlocked && !isParentNfcUnlocked && <DonetickPilot key={userId} profile={userId} />}
+          {isNfcUnlocked && !isParentNfcUnlocked && <DonetickPilot key={userId} profile={userId} scanRevision={scanRevision} />}
           {/* Aufgaben */}
           <div className="rounded-2xl p-5" style={{ background: '#fff', border: '0.5px solid rgba(0,0,0,0.07)' }}>
             <p className="text-[10px] font-sans font-semibold uppercase tracking-wider mb-3" style={{ color: '#a09d99' }}>

@@ -13,11 +13,15 @@ type Row = {
   due: string;
 };
 type Report = { tasks: Row[]; paired: boolean; grant?: string; ttl?: number };
-type Props = { profile?: string; authFetch?: (url: string, init?: RequestInit) => Promise<Response> };
+type Props = {
+  scanRevision?: number;
+  profile?: string;
+  authFetch?: (url: string, init?: RequestInit) => Promise<Response>;
+};
 const base = (process.env.NEXT_PUBLIC_API_URL ?? '') + '/api/donetick/pilot/';
 const headers = { 'Content-Type': 'application/json', 'X-Family-Action': '1' };
 const button = 'border rounded-xl px-3 py-2 font-semibold disabled:opacity-50';
-export function DonetickPilot({ profile, authFetch }: Props) {
+export function DonetickPilot({ profile, authFetch, scanRevision = 0 }: Props) {
   const [report, setReport] = useState<Report>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -44,16 +48,29 @@ export function DonetickPilot({ profile, authFetch }: Props) {
           });
           if (!response.ok) {
             const info = await response.json().catch(() => ({}));
-            throw new Error(info.error || 'Nicht möglich. Bitte Anmeldung und Freigabe prüfen.');
+            throw new Error(
+              info.error ||
+                (response.status === 401
+                  ? 'Anmeldung abgelaufen. Bitte erneut anmelden.'
+                  : 'Aktion fehlgeschlagen (HTTP ' + response.status + '). Bitte den Verlauf prüfen.'),
+            );
           }
           if (active.current) setMessage(row ? 'In Donetick gespeichert.' : 'Gerätestatus aktualisiert.');
         }
         const response = await request(url, { cache: 'no-store', headers: options, signal });
         if (!active.current || signal?.aborted) return;
         setRetryRead(false);
-        if (response.status === 204 || response.status === 404 || (!authFetch && response.status === 403)) {
+        if (response.status === 204 || response.status === 404) {
           setReport(undefined);
           setMessage('');
+          return;
+        }
+        if (!authFetch && response.status === 403) {
+          const info = await response.json().catch(() => ({}));
+          if (!active.current || signal?.aborted) return;
+          current.current = undefined;
+          setReport(undefined);
+          setMessage(info.error || 'Bitte die Figur erneut auflegen.');
           return;
         }
         if (!response.ok) throw new Error('Donetick nicht erreichbar oder Zugriff fehlt.');
@@ -106,13 +123,21 @@ export function DonetickPilot({ profile, authFetch }: Props) {
       lock();
     };
   }, [execute]);
+  const lastScan = useRef(scanRevision);
+  useEffect(() => {
+    if (!profile || lastScan.current === scanRevision || busy) return;
+    lastScan.current = scanRevision;
+    setReport(undefined);
+    void execute();
+  }, [scanRevision, profile, busy, execute]);
   useEffect(() => {
     if (!report?.grant) return;
     const timer = setTimeout(
       () => {
         background.current?.abort();
+        current.current = undefined;
         setReport(undefined);
-        setMessage('');
+        setMessage('NFC-Freigabe abgelaufen. Bitte die Figur erneut auflegen.');
       },
       Math.max(0, report.ttl ?? 0),
     );

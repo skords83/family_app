@@ -33,7 +33,9 @@ pilotRouter.use((req, res, next) => {
       req.get('X-Family-Action') !== '1' ||
       req.get('Sec-Fetch-Site') === 'cross-site')
   )
-    return res.sendStatus(403);
+    return res
+      .status(403)
+      .json({ error: 'Aktion blockiert. Bitte die Familien-App direkt öffnen und neu laden.' });
   next();
 });
 pilotRouter.post('/pair', requireParentAuth, (req, res) => res.sendStatus(pair(req, res) ? 204 : 401));
@@ -61,18 +63,33 @@ async function journal() {
     });
   await ready;
 }
+function scanError(req: Request, res: Response) {
+  return res
+    .status(403)
+    .json({
+      error: paired(req)
+        ? 'NFC-Freigabe fehlt oder ist abgelaufen. Bitte die Figur erneut auflegen.'
+        : 'Dieses Gerät ist nicht gekoppelt. Bitte im Elternbereich den Wandbildschirm koppeln.',
+    });
+}
 async function run(req: Request, res: Response, parent: boolean) {
   const grant = parent ? undefined : currentGrant(req);
-  if (!parent && (!grant || req.get('X-Profile') !== grant.child)) return res.sendStatus(403);
+  if (!parent && !grant) return scanError(req, res);
+  if (grant && req.get('X-Profile') !== grant.child)
+    return res.status(403).json({ error: 'Andere Figur erkannt. Bitte das passende Profil öffnen.' });
   const action = req.body?.action;
   const write = req.method === 'POST';
+  if (write && grant && req.body?.grant !== grant.id)
+    return res
+      .status(400)
+      .json({ error: 'Die NFC-Freigabe hat sich geändert. Bitte die Figur erneut auflegen.' });
   if (
     write &&
     (!Number.isSafeInteger(req.body?.id) ||
       !Number.isSafeInteger(req.body?.version) ||
-      (parent ? !['approve', 'reject'].includes(action) : action !== 'do' || req.body?.grant !== grant?.id))
+      (parent ? !['approve', 'reject'].includes(action) : action !== 'do'))
   )
-    return res.sendStatus(400);
+    return res.status(400).json({ error: 'Ungültige Aktion. Bitte die Aufgaben neu laden.' });
   const token = process.env.DONETICK_WRITE_TOKEN!;
   const origin = checkedOrigin(process.env.DONETICK_URL ?? '', token);
   const [{ snapshot, raw }, children] = await Promise.all([
@@ -96,7 +113,7 @@ async function run(req: Request, res: Response, parent: boolean) {
     return [{ task, row, owner }];
   });
   const stillActive = () => parent || (!!grant && currentGrant(req) === grant);
-  if (!stillActive()) return res.sendStatus(403);
+  if (!stillActive()) return scanError(req, res);
   if (parent) {
     // Pending work can be submitted by someone other than the current assignee.
     for (const { task, owner } of tasks) {
@@ -112,7 +129,7 @@ async function run(req: Request, res: Response, parent: boolean) {
       'SELECT chore,version FROM donetick_pilot_requests WHERE origin=$1 AND chore=ANY($2::bigint[]) AND version=ANY($3::bigint[])',
       [origin, allowed, tasks.map((t) => t.row.syncVersion)],
     );
-    if (!stillActive()) return res.sendStatus(403);
+    if (!stillActive()) return scanError(req, res);
     return res.json({
       paired: paired(req),
       grant: grant?.id,
@@ -140,7 +157,8 @@ async function run(req: Request, res: Response, parent: boolean) {
     });
   }
   const selected = tasks.find((t) => t.task.id === req.body.id);
-  if (!selected) return res.sendStatus(403);
+  if (!selected)
+    return res.status(403).json({ error: 'Aufgabe nicht mehr verfügbar. Bitte den aktuellen Stand prüfen.' });
   const { id, version } = req.body;
   const plan = planAction(selected.row, links, actor, action, version, new Date());
   const args = [origin, id, version];
@@ -155,7 +173,7 @@ async function run(req: Request, res: Response, parent: boolean) {
       "DELETE FROM donetick_pilot_requests WHERE origin=$1 AND chore=$2 AND version=$3 AND state='unknown'",
       args,
     );
-    return res.sendStatus(403);
+    return scanError(req, res);
   }
   const response = await fetch(origin + plan.path, {
     method: 'POST',

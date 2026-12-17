@@ -132,6 +132,16 @@ test(
     assert.equal((await decide('approve', 12)).status, 409);
     performer = 2;
     assert.equal((await decide('reject', 12)).status, 204);
+    // A rejection may arrive after the initial grant expires.
+    t.mock.timers.tick(61000);
+    const expired = await call('child', { ...data, version: 13 });
+    assert.equal(expired.status, 403);
+    assert.match((await expired.json()).error, /Figur erneut/);
+    await scan();
+    const stale = await call('child', { ...data, version: 13 });
+    assert.equal(stale.status, 400);
+    assert.match((await stale.json()).error, /Freigabe/);
+    data.grant = (await (await call('child')).json()).grant;
     assert.equal((await call('child', { ...data, version: 13 })).status, 204);
     assert.equal((await decide('approve', 14)).status, 204);
     assert.deepEqual(
@@ -143,7 +153,7 @@ test(
     assert.equal((await call('child', { ...data, version: 15 })).status, 409);
     assert.equal(posts.length, 5);
     assert.deepEqual(
-      events,
+      events.filter(event=>event.type!=="nfc_scan"),
       Array.from({ length: 4 }, () => ({ type: 'donetick_updated' })),
     );
     assert.equal((await (await call('child')).json()).tasks[0].blocked, true);
