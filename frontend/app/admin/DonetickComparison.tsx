@@ -37,11 +37,11 @@ type Report = {
   tasks: Task[];
   unlinked: number;
 };
-type Props = { authFetch: (url: string, init?: RequestInit) => Promise<Response> };
+type Props = { daily?: boolean; authFetch: (url: string, init?: RequestInit) => Promise<Response> };
 const card = 'rounded-2xl border border-stone-200 p-4 space-y-3';
 const dayLabel = (day: string) => day.split('-').reverse().join('.');
 
-export default function DonetickComparison({ authFetch }: Props) {
+export default function DonetickComparison({ authFetch, daily }: Props) {
   const [data, setData] = useState<Report | { enabled: false }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -127,7 +127,7 @@ export default function DonetickComparison({ authFetch }: Props) {
         <>
           <div className={card} style={{ background: 'var(--family-surface)' }}>
             <DonetickRollover authFetch={authFetch} />
-            <DonetickPilot authFetch={authFetch} />
+            {!daily && <DonetickPilot authFetch={authFetch} />}
             <HistoryPreview authFetch={authFetch} />
             <h3 className="font-bold text-base">Offen am {dayLabel(report.day)}</h3>
             <p>

@@ -1,3 +1,7 @@
+import { boardEnabled, readBoard, regularId, setBoard } from '../lib/donetickBoard';
+import { parse } from 'cookie';
+import { verifySiteSessionToken } from '../middleware/auth';
+import { getTodayInAppTz } from '../utils/date';
 import { emitSSE } from '../sse';
 import { Router, Request, Response, RequestHandler } from 'express';
 import { pool } from '../db/pool';
@@ -24,11 +28,35 @@ function pilotIds() {
     return [];
   return ids.split(',').map(Number).filter(Number.isSafeInteger);
 }
+pilotRouter.get('/board', async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    if (process.env.DONETICK_ENABLED !== 'true') return res.json({ enabled: false, configured: false });
+    const enabled = await boardEnabled();
+    if (!enabled) return res.json({ enabled: false, configured: true });
+    if (!verifySiteSessionToken(parse(req.headers.cookie ?? '').family_session ?? ''))
+      return res.sendStatus(401);
+    try {
+      return res.json({ enabled: true, configured: true, ...(await readBoard()) });
+    } catch {
+      return res.json({
+        enabled: true,
+        configured: true,
+        error: 'Donetick nicht erreichbar. Bitte Verbindung und Zuordnung prüfen.',
+      });
+    }
+  } catch {
+    return res.sendStatus(503);
+  }
+});
 pilotRouter.use((req, res, next) => {
   res.set('Cache-Control', 'private, no-store');
   if (
     !pilotIds().length &&
-    !(process.env.DONETICK_ENABLED === 'true' && ['/pair', '/unpair'].includes(req.path))
+    !(
+      process.env.DONETICK_ENABLED === 'true' &&
+      ['/mode', '/daily-child', '/daily-parent', '/lock', '/pair', '/unpair'].includes(req.path)
+    )
   )
     return res.sendStatus(req.method === 'GET' ? 204 : 404);
   if (
@@ -41,6 +69,19 @@ pilotRouter.use((req, res, next) => {
       .status(403)
       .json({ error: 'Aktion blockiert. Bitte die Familien-App direkt öffnen und neu laden.' });
   next();
+});
+pilotRouter.post('/mode', requireParentAuth, async (req, res) => {
+  if (typeof req.body?.enabled !== 'boolean') return res.sendStatus(400);
+  try {
+    await setBoard(req.body.enabled);
+    return res.sendStatus(204);
+  } catch (e) {
+    return res
+      .status(503)
+      .json({
+        error: e instanceof SyncError ? e.message : 'Aufgabenquelle nicht geändert. Verbindung prüfen.',
+      });
+  }
 });
 pilotRouter.post(['/pair', '/unpair'], requireParentAuth, async (req, res) => {
   try {
@@ -79,6 +120,8 @@ function scanError(req: Request, res: Response) {
   });
 }
 async function run(req: Request, res: Response, parent: boolean) {
+  const daily = req.path.startsWith('/daily-');
+  if (daily !== (await boardEnabled())) return res.sendStatus(req.method === 'GET' ? 204 : 409);
   const grant = parent ? undefined : currentGrant(req);
   if (!parent && !grant) return scanError(req, res);
   if (grant && req.get('X-Profile') !== grant.child)
@@ -105,7 +148,13 @@ async function run(req: Request, res: Response, parent: boolean) {
   ]);
   const links = linkChildren(children.rows, snapshot.members, process.env.DONETICK_USER_MAP ?? '');
   const actor = grant ? { kind: 'child' as const, sessionUserId: grant.child } : { kind: 'parent' as const };
-  const allowed = pilotIds();
+  const today = getTodayInAppTz();
+  const allowed = daily
+    ? snapshot.tasks
+        .filter((t) => regularId(t.id) && (parent ? t.pending : t.pending || (!!t.date && t.date <= today)))
+        .map((t) => t.id)
+    : pilotIds();
+  const uncertain = new Set<number>();
   const tasks = snapshot.tasks.flatMap((task, i) => {
     const row = raw[i];
     const owner = links.find((c) => c.remote !== null && c.remote === task.owner);
@@ -124,10 +173,15 @@ async function run(req: Request, res: Response, parent: boolean) {
     // Pending work can be submitted by someone other than the current assignee.
     for (const { task, owner } of tasks) {
       if (!task.pending || (write && task.id !== req.body.id)) continue;
-      const rows = await fetchChoreHistory(origin, process.env.DONETICK_API_TOKEN ?? '', task.id);
-      const pending = rows.filter((r) => r.choreId === task.id && r.status === 3);
-      if (!pending.length || pending.some((r) => r.id !== pending[0].id || r.completedBy !== owner.remote))
-        throw new SyncError('Erlediger unklar. Bitte direkt in Donetick prüfen.');
+      try {
+        const rows = await fetchChoreHistory(origin, process.env.DONETICK_API_TOKEN ?? '', task.id);
+        const pending = rows.filter((r) => r.choreId === task.id && r.status === 3);
+        if (!pending.length || pending.some((r) => r.id !== pending[0].id || r.completedBy !== owner.remote))
+          throw new SyncError('Erlediger unklar. Bitte direkt in Donetick prüfen.');
+      } catch (e) {
+        if (write || !daily) throw e;
+        uncertain.add(task.id);
+      }
     }
   }
   if (!write) {
@@ -137,6 +191,7 @@ async function run(req: Request, res: Response, parent: boolean) {
     );
     if (!stillActive()) return scanError(req, res);
     return res.json({
+      today,
       paired: paired(req),
       grant: grant?.id,
       ttl: grant ? grant.expires - Date.now() : undefined,
@@ -146,7 +201,7 @@ async function run(req: Request, res: Response, parent: boolean) {
         let available = false;
         try {
           planAction(row, links, actor, parent ? 'approve' : 'do', version, new Date());
-          available = !prior;
+          available = !prior && !uncertain.has(task.id);
         } catch {}
         return {
           id: task.id,
@@ -155,7 +210,9 @@ async function run(req: Request, res: Response, parent: boolean) {
           pending: task.pending,
           available,
           version,
-          blocked: !!prior,
+          blocked: !!prior || uncertain.has(task.id),
+          start: task.start,
+          approval: task.approval,
           date: task.date,
           due: task.due,
         };
@@ -167,6 +224,7 @@ async function run(req: Request, res: Response, parent: boolean) {
     return res.status(403).json({ error: 'Aufgabe nicht mehr verfügbar. Bitte den aktuellen Stand prüfen.' });
   const { id, version } = req.body;
   const plan = planAction(selected.row, links, actor, action, version, new Date());
+  if (daily !== (await boardEnabled())) return res.sendStatus(409);
   const args = [origin, id, version];
   const reserved = await pool.query(
     'INSERT INTO donetick_pilot_requests(origin,chore,version,action) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING chore',
@@ -218,7 +276,7 @@ const handle =
       }),
     );
   };
-pilotRouter.get('/child', handle(false));
-pilotRouter.post('/child', handle(false));
-pilotRouter.get('/parent', requireParentAuth, handle(true));
-pilotRouter.post('/parent', requireParentAuth, handle(true));
+pilotRouter.get(['/child', '/daily-child'], handle(false));
+pilotRouter.post(['/child', '/daily-child'], handle(false));
+pilotRouter.get(['/parent', '/daily-parent'], requireParentAuth, handle(true));
+pilotRouter.post(['/parent', '/daily-parent'], requireParentAuth, handle(true));

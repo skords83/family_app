@@ -1,4 +1,5 @@
 'use client';
+import type { BoardTask } from '@/hooks/useDonetickBoard';
 import { useDonetickRefresh } from '@/hooks/useDonetickRefresh';
 import { useState, useEffect, useRef, useCallback } from 'react';
 type Row = {
@@ -11,9 +12,13 @@ type Row = {
   version: number;
   date: string;
   due: string;
+  start?: string | null;
+  approval?: boolean;
 };
-type Report = { tasks: Row[]; paired: boolean; grant?: string; ttl?: number };
+type Report = { today?: string; tasks: Row[]; paired: boolean; grant?: string; ttl?: number };
 type Props = {
+  daily?: boolean;
+  rows?: BoardTask[];
   scanRevision?: number;
   profile?: string;
   authFetch?: (url: string, init?: RequestInit) => Promise<Response>;
@@ -35,7 +40,7 @@ async function clearLegacyEntries() {
   );
 }
 
-export function DonetickPilot({ profile, authFetch, scanRevision = 0 }: Props) {
+export function DonetickPilot({ daily = false, rows = [], profile, authFetch, scanRevision = 0 }: Props) {
   const [report, setReport] = useState<Report>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -46,7 +51,7 @@ export function DonetickPilot({ profile, authFetch, scanRevision = 0 }: Props) {
   const execute = useCallback(
     async (action?: string, row?: Row, signal?: AbortSignal, silent = false) => {
       const request = authFetch ?? fetch;
-      const url = base + (authFetch ? 'parent' : 'child');
+      const url = base + (daily ? 'daily-' : '') + (authFetch ? 'parent' : 'child');
       const options = { ...headers, ...(profile ? { 'X-Profile': profile } : {}) };
       if (!silent) {
         background.current?.abort();
@@ -72,8 +77,19 @@ export function DonetickPilot({ profile, authFetch, scanRevision = 0 }: Props) {
                     : 'Aktion fehlgeschlagen (HTTP ' + response.status + '). Bitte den Verlauf prüfen.'),
               );
           }
+          if (daily && !stale) window.dispatchEvent(new Event('family:donetick'));
           if (active.current && !stale)
-            setMessage(row ? 'In Donetick gespeichert.' : 'Gerätestatus aktualisiert.');
+            setMessage(
+              daily && row
+                ? action === 'do'
+                  ? row.approval
+                    ? 'Zur Bestätigung eingereicht.'
+                    : 'Erledigt!'
+                  : action === 'reject'
+                    ? 'Zurückgegeben.'
+                    : 'Bestätigt.'
+                : 'In Donetick gespeichert.',
+            );
         }
         // A previous worker may still control this tab until it is reloaded.
         // On a stale grant read fresh state only. Never replay a write.
@@ -120,7 +136,7 @@ export function DonetickPilot({ profile, authFetch, scanRevision = 0 }: Props) {
         if (active.current && !signal?.aborted) setBusy(false);
       }
     },
-    [profile, authFetch],
+    [profile, authFetch, daily],
   );
   useEffect(() => {
     active.current = true;
@@ -178,6 +194,135 @@ export function DonetickPilot({ profile, authFetch, scanRevision = 0 }: Props) {
     },
     profile ? 8000 : 30000,
   );
+  if (daily) {
+    const done = rows.filter((t) => t.completed_at);
+    const list =
+      report?.tasks ??
+      rows
+        .filter((t) => !t.completed_at)
+        .map((t): Row => ({
+          id: Number(t.id.slice(3)),
+          title: t.title,
+          start: t.available_from,
+          due: t.due_time ?? '',
+          date: t.date,
+          approval: t.approval,
+          pending: t.pending,
+          owner: '',
+          available: false,
+          blocked: false,
+          version: 0,
+        }));
+    const sorted = [...list].sort(
+      (a, b) =>
+        Number(b.available) - Number(a.available) ||
+        Number(a.pending) - Number(b.pending) ||
+        (a.due ?? '').localeCompare(b.due ?? ''),
+    );
+    const now = new Intl.DateTimeFormat('de-DE', {
+      timeZone: 'Europe/Berlin',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).format(new Date());
+    return (
+      <section className="rounded-2xl bg-white border p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-bold">
+            {authFetch ? 'Offene Bestätigungen' : 'Deine Aufgaben'} · {list.length}
+          </h3>
+          <button type="button" className={button} disabled={busy} onClick={() => execute()}>
+            Aktualisieren
+          </button>
+        </div>
+        {!authFetch && !report && !busy && !message && <p>Lege deine Figur auf, um Aufgaben abzuhaken.</p>}
+        <p role="status" className="text-sm">
+          {busy ? 'Lade …' : message}
+        </p>
+        {report && !list.length && (
+          <p>{authFetch ? 'Keine offenen Bestätigungen.' : 'Keine offenen Aufgaben.'}</p>
+        )}
+        {sorted.map((row) => {
+          const old =
+            row.date <
+            (report?.today ??
+              new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date()));
+          const expired = !row.available && !row.pending && !old && row.due && now > row.due;
+          const label = row.blocked
+            ? 'Verlauf in Donetick prüfen'
+            : row.pending
+              ? 'Wartet auf Bestätigung'
+              : old
+                ? 'Offen vom ' + row.date.split('-').reverse().join('.')
+                : expired
+                  ? 'Zeitfenster vorbei'
+                  : [row.start ? 'ab ' + row.start : '', row.due ? 'bis ' + row.due : '']
+                      .filter(Boolean)
+                      .join(' · ');
+          return (
+            <div
+              key={row.id}
+              className={
+                'rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 ' +
+                (row.pending ? 'bg-amber-50' : row.available ? 'bg-emerald-50' : 'bg-stone-50')
+              }
+            >
+              <div>
+                <strong>
+                  {authFetch && row.owner + ' · '}
+                  {row.title}
+                </strong>
+                <p className="text-sm text-stone-600">
+                  {label}
+                  {row.approval && !row.pending ? ' · Eltern bestätigen' : ''}
+                </p>
+              </div>
+              {row.available &&
+                (authFetch ? (
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      className={button}
+                      disabled={busy}
+                      onClick={() => execute('reject', row)}
+                    >
+                      Zurückgeben
+                    </button>
+                    <button
+                      type="button"
+                      className={button + ' bg-emerald-700 text-white'}
+                      disabled={busy}
+                      onClick={() => execute('approve', row)}
+                    >
+                      Bestätigen
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className={button + ' bg-emerald-700 text-white min-h-[48px]'}
+                    disabled={busy}
+                    onClick={() => execute('do', row)}
+                  >
+                    ✓ Erledigt
+                  </button>
+                ))}
+            </div>
+          );
+        })}
+        {done.length > 0 && (
+          <div className="border-t pt-3 space-y-2">
+            <strong>Heute erledigt · {done.length}</strong>
+            {done.map((t) => (
+              <p key={t.id} className="text-emerald-800">
+                ✓ {t.title}
+              </p>
+            ))}
+          </div>
+        )}
+      </section>
+    );
+  }
   if ((!report && !message) || (authFetch && report && !report.tasks.length && !message)) return null;
   return (
     <section className="rounded-2xl bg-white border p-4 space-y-3">

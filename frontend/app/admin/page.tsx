@@ -2,6 +2,9 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
+import { DonetickSwitch } from '@/components/DonetickSwitch';
+import { DonetickPilot } from '@/components/DonetickPilot';
+import { useDonetickBoard } from '@/hooks/useDonetickBoard';
 import DonetickComparison from './DonetickComparison';
 import PinModal from '@/components/ui/PinModal';
 import { useSSE } from '@/hooks/useSSE';
@@ -160,6 +163,7 @@ export default function AdminPage() {
   const [authenticated, setAuthenticated] = useState(false);
   const [adminPin, setAdminPin] = useState('');
   const { verifyPin, authFetch, pinModal } = useParentAuth();
+  const board = useDonetickBoard();
   const [tab, setTab] = useState<AdminTab>('tasks');
   const [users, setUsers] = useState<User[]>([]);
   const [templates, setTemplates] = useState<TaskTemplate[]>([]);
@@ -804,8 +808,13 @@ export default function AdminPage() {
       <div className="max-w-2xl mx-auto">
 
         {/* ── Tasks Tab ── */}
-        {tab === 'donetick' && <DonetickComparison authFetch={authFetch} />}
-        {tab === 'tasks' && (
+        {tab === 'donetick' && <>
+          <DonetickSwitch authFetch={authFetch} board={board} />
+          <DonetickComparison authFetch={authFetch} daily={board.enabled} />
+        </>}
+        {tab === 'tasks' && board.enabled && <DonetickPilot daily authFetch={authFetch} />}
+        {tab === 'tasks' && board.enabled === undefined && <p>{board.error || 'Aufgaben werden geladen …'}</p>}
+        {tab === 'tasks' && board.enabled === false && (
           <div className="space-y-4">
             {/* Create task form */}
             <div
@@ -1552,7 +1561,7 @@ export default function AdminPage() {
         {tab === 'users' && (
           <div className="space-y-4">
             {/* Pending approvals */}
-            {pendingApprovals.length > 0 && (
+            {board.enabled === false && pendingApprovals.length > 0 && (
               <div
                 className="rounded-2xl border p-4"
                 style={{ background: '#fffbeb', borderColor: '#fbbf24' }}
@@ -1600,7 +1609,7 @@ export default function AdminPage() {
             )}
 
             {/* Heutige erledigte Aufgaben — Rückgängig */}
-            {completedToday.length > 0 && (
+            {board.enabled === false && completedToday.length > 0 && (
               <div
                 className="rounded-2xl border p-4"
                 style={{ background: 'var(--family-surface)', borderColor: '#d8d4cf' }}

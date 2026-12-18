@@ -319,3 +319,11 @@ test(
     assert.equal(await total(), 10);
   },
 );
+
+test('overdue household work can be caught up, routines and future appointments cannot',()=>{
+ const attempt=(name,date)=>planAction({...raw,name,nextDueDate:date+'T12:00:00Z'},links,{kind:'child',sessionUserId:'b'},'do',11,now);
+ assert.equal(attempt('Zimmer aufräumen','2026-12-16').body.completedBy,3);
+ assert.throws(()=>attempt('Bett richten','2026-12-16'));
+ assert.throws(()=>attempt('Zimmer aufräumen','2026-12-18'));
+ assert.throws(()=>attempt('Zimmer aufräumen','2026-12-17'));
+});

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import { useDonetickBoard } from '@/hooks/useDonetickBoard';
 import { useSSE } from '@/hooks/useSSE';
 import type { SSEEvent } from '@/hooks/useSSE';
 import CalendarWidget from '@/components/widgets/CalendarWidget';
@@ -95,6 +96,7 @@ function nowHHMM(): string {
 export default function HomePage() {
   const router = useRouter();
   const [users, setUsers] = useState<User[]>([]);
+  const board = useDonetickBoard();
   const [tasks, setTasks] = useState<TaskInstance[]>([]);
   const [calendar, setCalendar] = useState<{ events?: CalendarEvent[]; fetched_at?: string }>({});
   const [meals, setMeals] = useState<{ byDate?: Record<string, any>; fetched_at?: string }>({});
@@ -227,16 +229,17 @@ export default function HomePage() {
               }}
             >
               {users.map(user => {
-                const userTasks = tasks.filter(t => t.assigned_to === user.id);
+                const userTasks: (TaskInstance & {pending?: boolean; date?: string})[] =
+                  (board.enabled === false ? tasks : board.tasks).filter(t => t.assigned_to === user.id);
                 const done = userTasks.filter(t => t.completed_at);
                 const pending = userTasks.filter(t => !t.completed_at);
                 // Split pending into unlocked, locked, and expired
                 const expired = pending.filter(t => !!t.due_time && currentTime > t.due_time);
-                const active = pending.filter(t => !t.due_time || currentTime <= t.due_time);
+                const active = board.enabled ? pending : pending.filter(t => !t.due_time || currentTime <= t.due_time);
                 const unlocked = active.filter(t => !t.available_from || currentTime >= t.available_from);
                 const locked = active.filter(t => !!t.available_from && currentTime < t.available_from);
                 // Expired tasks are hidden — only show what's still doable
-                const sortedPending = [...unlocked, ...locked];
+                const sortedPending = board.enabled ? [...unlocked, ...locked].sort((a,b) => Number(a.pending) - Number(b.pending)) : [...unlocked, ...locked];
                 const visibleTotal = active.length + done.length;
                 const pct = visibleTotal ? Math.round(done.length / visibleTotal * 100) : 0;
                 const bg = PASTELS[user.color] ?? `${user.color}18`;
@@ -270,7 +273,7 @@ export default function HomePage() {
                     <div className="flex-1 min-h-0 flex flex-col overflow-hidden" style={{ gap: 3 }}>
                       {userTasks.length === 0 && (
                         <p className="font-sans" style={{ fontSize: 13, color: '#a09d99' }}>
-                          Keine Aufgaben heute
+                          {board.error || (board.enabled === undefined ? 'Aufgaben werden geladen …' : 'Keine Aufgaben heute')}
                         </p>
                       )}
 
@@ -288,7 +291,7 @@ export default function HomePage() {
                       )}
 
                       {sortedPending.slice(0, MAX_VISIBLE_TASKS).map(task => {
-                        const isLocked = !!task.available_from && currentTime < task.available_from;
+                        const isLocked = !task.pending && !!task.available_from && currentTime < task.available_from;
                         return (
                           <div key={task.id} className="flex items-center gap-2.5 py-1" style={{ opacity: isLocked ? 0.4 : 1 }}>
                             {isLocked ? (
@@ -307,6 +310,9 @@ export default function HomePage() {
                               style={{ fontSize: 14, color: isLocked ? '#a09d99' : '#1a1814' }}
                             >
                               {task.title}
+                              {task.pending && ' · Wartet auf Eltern'}
+                              {!task.pending && board.today && task.date && task.date < board.today && ' · Nachholen'}
+                              {!task.pending && board.today && task.date === board.today && task.due_time && task.due_time < currentTime && ' · Abgelaufen'}
                               {isLocked && (
                                 <span className="font-sans ml-1.5" style={{ fontSize: 11, color: '#c0bcb8' }}>
                                   ab {task.available_from}
@@ -317,8 +323,8 @@ export default function HomePage() {
                               className="font-sans flex-shrink-0 flex items-center gap-0.5"
                               style={{ fontSize: 12, color: '#a09d99' }}
                             >
-                              <i className="ti ti-star" style={{ fontSize: 10, color: isLocked ? '#d8d4ce' : '#c9a020' }} aria-hidden="true" />
-                              {task.points}
+                              {board.enabled ? (task.pending ? '⏳' : task.due_time) : <><i className="ti ti-star" style={{ fontSize: 10, color: isLocked ? '#d8d4ce' : '#c9a020' }} aria-hidden="true" />
+                              {task.points}</>}
                             </span>
                           </div>
                         );

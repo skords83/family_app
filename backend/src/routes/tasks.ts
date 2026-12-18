@@ -1,3 +1,4 @@
+import { boardEnabled } from '../lib/donetickBoard';
 import { Router, Request, Response } from 'express';
 import { pool } from '../db/pool';
 import { v4 as uuidv4 } from 'uuid';
@@ -316,6 +317,9 @@ tasksRouter.post('/verify-parent-pin', pinAttemptLimiter, async (req: Request, r
 // POST /api/tasks/:id/complete - mark task as completed (or pending if requires_approval)
 tasksRouter.post('/:id/complete', async (req: Request, res: Response) => {
   try {
+    if (await boardEnabled()) {
+      return res.status(409).json({ error: 'Donetick ist aktiv. Bitte die Aufgaben neu laden.' });
+    }
     const { id } = req.params;
     const { user_id } = req.body;
 

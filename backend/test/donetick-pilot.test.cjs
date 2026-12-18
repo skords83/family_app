@@ -61,9 +61,15 @@ test(
       task.status = req.params.action === 'do' ? 3 : 0;
       res.json({ res: task });
     });
+    const eventsToday = [];
+    mock.get('/api/v1/chores/history', (_req, res) => res.json({ res: eventsToday }));
     const origin = await serve(mock);
     const base = await serve(
-      express().use(express.json()).use('/auth', authRouter).use('/dt', donetickRouter),
+      express()
+        .use(express.json())
+        .use('/tasks', require('../dist/routes/tasks').tasksRouter)
+        .use('/auth', authRouter)
+        .use('/dt', donetickRouter),
     );
     Object.assign(process.env, {
       DONETICK_ENABLED: 'true',
@@ -178,6 +184,54 @@ test(
     const { grant } = await (await call('child')).json();
     await call('lock', { grant });
     assert.equal((await call('child')).status, 403);
+    // Switch to the actual daily view with the original pilot id excluded.
+    drop = false;
+    task.syncVersion = 20;
+    process.env.DONETICK_TEST_IDS = '45';
+    assert.equal((await call('mode', { enabled: true })).status, 401);
+    assert.equal((await call('mode', { enabled: true }, parent)).status, 204);
+    assert.equal((await call('board', null, { cookie: '' })).status, 401);
+    const board = async () => await (await call('board')).json();
+    assert.deepEqual(
+      (await board()).tasks.map((t) => t.id),
+      ['dt-44'],
+    );
+    assert.equal((await call('child')).status, 204);
+    assert.equal((await call('daily-child')).status, 403);
+    const old = await fetch(base + '/tasks/123/complete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user_id: 'a' }),
+    });
+    assert.equal(old.status, 409);
+    await scan();
+    const daily = await (await call('daily-child')).json();
+    assert.deepEqual(
+      daily.tasks.map((t) => t.id),
+      [44],
+    );
+    assert.equal((await call('daily-child', { ...data, grant: daily.grant, version: 20 })).status, 204);
+    assert.equal((await board()).tasks[0].pending, true);
+    assert.equal((await call('daily-parent')).status, 401);
+    assert.equal((await (await call('daily-parent', null, parent)).json()).tasks.length, 1);
+    assert.equal(
+      (await call('daily-parent', { id: 44, version: 21, action: 'approve' }, parent)).status,
+      204,
+    );
+    task.nextDueDate = '2026-12-18T17:00:00Z';
+    const entry = { id: 100, choreId: 44, status: 1, performedAt: new Date().toISOString(), completedBy: 2 };
+    eventsToday.push(entry, entry, { ...entry, status: 2, id: 101 }, { ...entry, status: 4, id: 102 });
+    assert.deepEqual(
+      (await board()).tasks.map((t) => t.id),
+      ['done-100'],
+    );
+    assert.equal((await (await call('daily-child')).json()).tasks.length, 0);
+    process.env.DONETICK_TEST_IDS = '';
+    assert.equal((await call('daily-child')).status, 200);
+    assert.equal((await call('mode', { enabled: false }, parent)).status, 204);
+    assert.equal((await board()).enabled, false);
+    assert.equal((await call('daily-child', { ...data, grant: daily.grant, version: 22 })).status, 409);
+    process.env.DONETICK_TEST_IDS = '44';
     await call('unpair', {}, parent);
     await restoreKiosk();
     assert.equal((await db.query('SELECT * FROM donetick_kiosk')).rows.length, 0);

@@ -37,13 +37,20 @@ export function planAction(
   if (action === 'do') {
     const remote = actor.kind === 'child' ? links.find((c) => c.id === actor.sessionUserId)?.remote : null;
     const time = clock.format(now);
+    const today = formatDateInAppTz(now);
+    const carry =
+      task.date &&
+      task.date < today &&
+      ['Zimmer aufräumen', 'Bett ab- und beziehen', 'Geige üben', 'Harfe üben', 'Zimmermüll leeren'].includes(
+        task.title,
+      );
     if (
       !remote ||
       remote !== task.owner ||
       raw.status !== 0 ||
-      task.date !== formatDateInAppTz(now) ||
+      (!carry && task.date !== today) ||
       !task.due ||
-      time > task.due ||
+      (!carry && time > task.due) ||
       (task.start && time < task.start)
     )
       throw new SyncError('Aufgabe ist für dieses Kind gerade nicht verfügbar.');

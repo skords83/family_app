@@ -1,4 +1,5 @@
 'use client';
+import { useDonetickBoard } from '@/hooks/useDonetickBoard';
 import { DonetickPilot } from '@/components/DonetickPilot';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
@@ -147,6 +148,7 @@ export default function UserPage() {
   const params = useParams();
   const userId = params?.id as string;
 
+  const board = useDonetickBoard();
   const [scanRevision, setScanRevision] = useState(0);
   const [isNfcUnlocked, setIsNfcUnlocked] = useState(false);
   const [isParentNfcUnlocked, setIsParentNfcUnlocked] = useState(false);
@@ -382,7 +384,10 @@ export default function UserPage() {
   const pendingApproval = tasks.filter(t => t.completed_at && t.requires_approval && !t.approved_at);
   const doneTasks       = tasks.filter(t => t.completed_at && (!t.requires_approval || t.approved_at));
 
-  const pct = tasks.length ? Math.round((doneTasks.length + pendingApproval.length) / tasks.length * 100) : 0;
+  const dailyTasks = board.tasks.filter(t => t.assigned_to === userId);
+  const completed = board.enabled === false ? doneTasks.length : dailyTasks.filter(t => t.completed_at).length;
+  const total = board.enabled === false ? tasks.length : dailyTasks.length;
+  const pct = board.enabled !== false ? (total ? Math.round(completed / total * 100) : 0) : tasks.length ? Math.round((doneTasks.length + pendingApproval.length) / tasks.length * 100) : 0;
 
   // ── Claim buckets ──
   const todayStr = toLocalDateStr(new Date());
@@ -488,10 +493,10 @@ export default function UserPage() {
               <i className="ti ti-star" style={{ fontSize: 12, color: '#c9a020' }} aria-hidden="true" /> {user.points} Punkte
             </div>
             <div className="text-sm font-sans" style={{ color: '#a09d99' }}>
-              {doneTasks.length}/{tasks.length} erledigt · {pct}%
+              {!board.error && total > 0 && <>{completed}/{total} erledigt · {pct}%</>}
             </div>
           </div>
-          {tasks.length > 0 && (
+          {total > 0 && (
             <div className="mt-3 h-1.5 rounded-full overflow-hidden" style={{ background: '#f0ede8' }}>
               <div className="h-full rounded-full transition-all duration-700" style={{ width: `${pct}%`, background: user.color }} />
             </div>
@@ -500,11 +505,17 @@ export default function UserPage() {
       </div>
 
       {/* Two-column grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 420px', gap: 14, alignItems: 'start' }}>
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_420px]" style={{ gap: 14, alignItems: 'start' }}>
 
         {/* LEFT — Aufgaben + Kalender */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
 
+          {board.error && <p role="alert">{board.error}</p>}
+          {board.enabled === undefined && !board.error && <p>Aufgaben werden geladen …</p>}
+          {board.enabled && user.role === 'child' && (
+            <DonetickPilot daily key={userId} profile={userId} scanRevision={scanRevision} rows={dailyTasks} />
+          )}
+          {board.enabled === false && <>
           {isNfcUnlocked && !isParentNfcUnlocked && <DonetickPilot key={userId} profile={userId} scanRevision={scanRevision} />}
           {/* Aufgaben */}
           <div className="rounded-2xl p-5" style={{ background: '#fff', border: '0.5px solid rgba(0,0,0,0.07)' }}>
@@ -657,6 +668,7 @@ export default function UserPage() {
             </div>
           </div>
 
+          </>}
           {/* Kalender */}
           {Object.keys(eventsByDate).length > 0 && (
             <div className="rounded-2xl p-5" style={{ background: '#fff', border: '0.5px solid rgba(0,0,0,0.07)' }}>
@@ -699,7 +711,7 @@ export default function UserPage() {
             </p>
             <p className="text-4xl font-[Georgia]" style={{ color: user.color }}>{user.points}</p>
             <p className="text-xs font-sans mt-1" style={{ color: '#a09d99' }}>
-              {openTasks.length > 0 ? (
+              {board.enabled !== false ? null : openTasks.length > 0 ? (
                 <>Noch {openTasks.reduce((s, t) => s + t.points, 0)} Punkte heute möglich</>
               ) : tasks.length > 0 ? (
                 <>Alle Aufgaben erledigt!</>
@@ -707,6 +719,7 @@ export default function UserPage() {
             </p>
           </div>
 
+          {board.enabled === false && <>
           {/* Streak */}
           <div className="rounded-2xl p-5" style={{ background: '#fff', border: '0.5px solid rgba(0,0,0,0.07)' }}>
             <p className="text-[10px] font-sans font-semibold uppercase tracking-wider mb-3" style={{ color: '#a09d99' }}>
@@ -716,6 +729,7 @@ export default function UserPage() {
             <WeekStreak color={user.color} tasksDone={doneTasks.length} tasksTotal={tasks.length} weekData={weekData} />
           </div>
 
+          </>}
           {/* Belohnungen */}
           <div className="rounded-2xl p-5" style={{ background: '#fff', border: '0.5px solid rgba(0,0,0,0.07)' }}>
             <p className="text-[10px] font-sans font-semibold uppercase tracking-wider mb-3" style={{ color: '#a09d99' }}>

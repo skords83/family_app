@@ -1,0 +1,96 @@
+import { pool } from '../db/pool';
+import { Child, checkedOrigin, fetchTaskData, fetchHistory, linkChildren, SyncError } from './donetick';
+import { formatDateInAppTz, getTodayInAppTz } from '../utils/date';
+import { emitSSE } from '../sse';
+
+const url = () => checkedOrigin(process.env.DONETICK_URL ?? '', process.env.DONETICK_API_TOKEN ?? '');
+let ready: Promise<unknown> | undefined;
+async function setup() {
+  if (!ready)
+    ready = pool.query('CREATE TABLE IF NOT EXISTS donetick_board (origin text PRIMARY KEY)').catch((e) => {
+      ready = undefined;
+      throw e;
+    });
+  await ready;
+}
+export async function boardEnabled() {
+  if (process.env.DONETICK_ENABLED !== 'true') return false;
+  await setup();
+  return (await pool.query('SELECT origin FROM donetick_board WHERE origin=$1', [url()])).rows.length > 0;
+}
+export function regularId(id: number) {
+  return !(process.env.DONETICK_TEST_IDS ?? '').split(',').map(Number).includes(id);
+}
+export async function readBoard() {
+  const origin = url();
+  const token = process.env.DONETICK_API_TOKEN!;
+  const [{ snapshot }, children, history] = await Promise.all([
+    fetchTaskData(origin, token),
+    pool.query<Child>("SELECT id,name FROM users WHERE role='child'"),
+    fetchHistory(origin, token, fetch, 2),
+  ]);
+  const links = linkChildren(children.rows, snapshot.members, process.env.DONETICK_USER_MAP ?? '');
+  if (!links.length || links.some((c) => !c.remote))
+    throw new SyncError('Bitte zuerst alle Kinder zuordnen.');
+  const today = getTodayInAppTz();
+  const tasks = snapshot.tasks.flatMap((t) => {
+    const owner = links.find((c) => c.remote === t.owner);
+    if (!owner || !regularId(t.id) || !t.date || (!t.pending && t.date > today)) return [];
+    return [
+      {
+        id: 'dt-' + t.id,
+        assigned_to: owner.id,
+        title: t.title,
+        available_from: t.start,
+        due_time: t.due,
+        date: t.date,
+        approval: t.approval,
+        pending: t.pending,
+        completed_at: null as string | null,
+        points: 0,
+      },
+    ];
+  });
+  const events = (history as { res?: unknown[] })?.res;
+  if (!Array.isArray(events)) throw new SyncError('Verlauf nicht erreichbar.');
+  const seen = new Set<number>();
+  for (const e of events as Record<string, unknown>[]) {
+    if (
+      e?.status !== 1 ||
+      typeof e.performedAt !== 'string' ||
+      typeof e.id !== 'number' ||
+      seen.has(e.id) ||
+      !Number.isFinite(Date.parse(e.performedAt)) ||
+      formatDateInAppTz(new Date(e.performedAt)) !== today
+    )
+      continue;
+    const task = snapshot.tasks.find((t) => t.id === e.choreId);
+    const owner = links.find((c) => c.remote === e.completedBy);
+    if (!owner || !task || !regularId(task.id)) continue;
+    seen.add(e.id);
+    tasks.push({
+      id: 'done-' + e.id,
+      assigned_to: owner.id,
+      title: task.title,
+      available_from: null,
+      due_time: null,
+      date: today,
+      approval: false,
+      pending: false,
+      completed_at: e.performedAt,
+      points: 0,
+    });
+  }
+  tasks.sort((a, b) => a.date.localeCompare(b.date) || (a.due_time ?? '').localeCompare(b.due_time ?? ''));
+  return { today, tasks };
+}
+export async function setBoard(enabled: boolean) {
+  await setup();
+  const origin = url();
+  if (enabled) {
+    if (!process.env.DONETICK_WRITE_TOKEN?.trim()) throw new SyncError('Schreibschlüssel fehlt.');
+    await readBoard();
+    await pool.query('INSERT INTO donetick_board(origin) VALUES ($1) ON CONFLICT DO NOTHING', [origin]);
+  } else await pool.query('DELETE FROM donetick_board WHERE origin=$1', [origin]);
+  emitSSE({ type: 'donetick_updated' });
+}
