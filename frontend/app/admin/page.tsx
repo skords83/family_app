@@ -1,4 +1,5 @@
 'use client';
+import { BonusTasks } from '@/components/BonusTasks';
 import CalendarSettings from './CalendarSettings';
 import { FamilyShop } from '@/components/FamilyShop';
 
@@ -817,6 +818,7 @@ export default function AdminPage() {
           <DonetickComparison authFetch={authFetch} daily={board.enabled} />
         </>}
         {tab === 'tasks' && board.enabled && <DonetickPilot daily authFetch={authFetch} />}
+        {tab === 'tasks' && board.shop && <BonusTasks authFetch={authFetch} />}
         {tab === 'tasks' && board.enabled === undefined && <p>{board.error || 'Aufgaben werden geladen …'}</p>}
         {tab === 'tasks' && board.enabled === false && (
           <div className="space-y-4">

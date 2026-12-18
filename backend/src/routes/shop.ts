@@ -1,3 +1,4 @@
+import { bonusView, changeBonus } from '../lib/bonus';
 import { Router, RequestHandler } from 'express';
 import { pool } from '../db/pool';
 import { requireParentAuth } from '../middleware/auth';
@@ -54,7 +55,7 @@ shopRouter.use((req, res, next) => {
   next();
 });
 const handle =
-  (parent: boolean): RequestHandler =>
+  (parent: boolean, bonus = false): RequestHandler =>
   async (req, res) => {
     const grant = parent ? undefined : currentGrant(req);
     const valid = () =>
@@ -62,7 +63,7 @@ const handle =
     const write = req.method === 'POST';
     if (!valid() || (write && !parent && grant?.id !== req.body?.grant))
       return res.status(403).json({ error: 'Bitte die eigene Figur neu auflegen.' });
-    const activate = parent && write && req.body?.action === 'activate';
+    const activate = !bonus && parent && write && req.body?.action === 'activate';
     if (activate && (switching || legacy || shopActive()))
       return res.status(409).json({ error: 'Umstellung läuft oder alte Buchung offen. Bitte neu laden.' });
     if (activate) switching = true;
@@ -73,19 +74,34 @@ const handle =
         check(!board.tasks.some((t) => t.pending), 'Bitte offene Donetick-Aufgaben zuerst prüfen.');
         await fetchHistorySnapshot(process.env.DONETICK_URL ?? '', process.env.DONETICK_API_TOKEN ?? '');
       }
-      if (!parent && !shopActive()) return res.sendStatus(404);
-      if (parent && write && req.body?.action === 'sync') {
+      if ((bonus || !parent) && !shopActive()) return res.sendStatus(404);
+      if (!bonus && parent && write && req.body?.action === 'sync') {
         await syncShop();
         return res.sendStatus(204);
       }
+      // Never hold the database lock during a Donetick request.
+      const board = bonus && write && !parent && req.body?.action === 'take' ? await readBoard() : undefined;
       const db = await pool.connect();
       try {
         await db.query(write ? 'BEGIN' : 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
         const v = await loadShop(db, write);
         check(valid(), 'Bitte die Figur neu auflegen.');
+        if (bonus) {
+          check(v.state.started && (parent || v.accounts.some((a) => a.id === grant?.child)));
+          if (write) await changeBonus(db, v.accounts, req.body, grant?.child, board);
+          const items = write ? undefined : await bonusView(db, v.accounts, grant?.child);
+          check(valid(), 'Bitte die Figur neu auflegen.');
+          await db.query('COMMIT');
+          if (write) {
+            notifyShop();
+            return res.sendStatus(204);
+          }
+          return res.json({ items, grant: grant?.id, ttl: grant ? grant.expires - Date.now() : undefined });
+        }
         if (write) {
           if (activate) {
-            const older = await db.query(`SELECT 1 FROM task_instances i JOIN task_templates t ON i.template_id=t.id
+            const older =
+              await db.query(`SELECT 1 FROM task_instances i JOIN task_templates t ON i.template_id=t.id
               WHERE i.completed_at IS NOT NULL AND i.approved_at IS NULL AND t.requires_approval LIMIT 1`);
             check(!older.rows.length, 'Bitte unter „Nutzer“ die alten offenen Aufgaben abschließen.');
           }
@@ -118,3 +134,8 @@ shopRouter.get('/parent', requireParentAuth, handle(true));
 shopRouter.post('/parent', requireParentAuth, handle(true));
 shopRouter.get('/child', handle(false));
 shopRouter.post('/child', handle(false));
+
+shopRouter.get('/bonus/parent', requireParentAuth, handle(true, true));
+shopRouter.post('/bonus/parent', requireParentAuth, handle(true, true));
+shopRouter.get('/bonus/child', handle(false, true));
+shopRouter.post('/bonus/child', handle(false, true));

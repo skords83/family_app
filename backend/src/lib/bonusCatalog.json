@@ -1,0 +1,254 @@
+[
+  {
+    "id": "extra-1",
+    "title": "Schuhe im Flur ordnen",
+    "points": 2,
+    "frequency": "täglich",
+    "individual": false
+  },
+  {
+    "id": "extra-2",
+    "title": "Esstisch abwischen",
+    "points": 2,
+    "frequency": "täglich",
+    "individual": false
+  },
+  {
+    "id": "extra-3",
+    "title": "Tisch decken",
+    "points": 3,
+    "frequency": "täglich",
+    "individual": false
+  },
+  {
+    "id": "extra-4",
+    "title": "Tisch abräumen",
+    "points": 3,
+    "frequency": "täglich",
+    "individual": false
+  },
+  {
+    "id": "extra-5",
+    "title": "Wohnzimmer aufräumen",
+    "points": 5,
+    "frequency": "täglich",
+    "individual": false
+  },
+  {
+    "id": "extra-6",
+    "title": "Treppe saugen",
+    "points": 5,
+    "frequency": "wöchentlich",
+    "individual": false
+  },
+  {
+    "id": "extra-7",
+    "title": "Flur im Obergeschoss saugen",
+    "points": 3,
+    "frequency": "wöchentlich",
+    "individual": false
+  },
+  {
+    "id": "extra-8",
+    "title": "Schlafzimmer saugen",
+    "points": 5,
+    "frequency": "wöchentlich",
+    "individual": false
+  },
+  {
+    "id": "extra-9",
+    "title": "Eigenes Kinderzimmer saugen",
+    "points": 5,
+    "frequency": "wöchentlich",
+    "individual": true
+  },
+  {
+    "id": "extra-10",
+    "title": "Staub im Wohnzimmer wischen",
+    "points": 5,
+    "frequency": "wöchentlich",
+    "individual": false
+  },
+  {
+    "id": "extra-11",
+    "title": "Spiegel putzen",
+    "points": 3,
+    "frequency": "wöchentlich",
+    "individual": false
+  },
+  {
+    "id": "extra-12",
+    "title": "Waschbecken putzen",
+    "points": 3,
+    "frequency": "wöchentlich",
+    "individual": false
+  },
+  {
+    "id": "extra-13",
+    "title": "Toilettenpapier auffüllen",
+    "points": 2,
+    "frequency": "bei Bedarf",
+    "individual": false
+  },
+  {
+    "id": "extra-14",
+    "title": "Bücherregal ordentlich einsortieren",
+    "points": 4,
+    "frequency": "wöchentlich",
+    "individual": false
+  },
+  {
+    "id": "extra-15",
+    "title": "Kuscheldecken zusammenlegen",
+    "points": 2,
+    "frequency": "täglich",
+    "individual": false
+  },
+  {
+    "id": "extra-16",
+    "title": "Stifte sortieren",
+    "points": 2,
+    "frequency": "bei Bedarf",
+    "individual": false
+  },
+  {
+    "id": "extra-17",
+    "title": "Mülleimer leeren und neuen Beutel einsetzen",
+    "points": 3,
+    "frequency": "bei Bedarf",
+    "individual": false
+  },
+  {
+    "id": "extra-18",
+    "title": "Socken sortieren",
+    "points": 3,
+    "frequency": "bei Bedarf",
+    "individual": false
+  },
+  {
+    "id": "extra-19",
+    "title": "Handtücher zusammenlegen",
+    "points": 3,
+    "frequency": "bei Bedarf",
+    "individual": false
+  },
+  {
+    "id": "extra-20",
+    "title": "Waschmaschine ausräumen",
+    "points": 3,
+    "frequency": "bei Bedarf",
+    "individual": false
+  },
+  {
+    "id": "extra-21",
+    "title": "Trockner ausräumen",
+    "points": 3,
+    "frequency": "bei Bedarf",
+    "individual": false
+  },
+  {
+    "id": "extra-22",
+    "title": "Zusammengelegte Wäsche verteilen",
+    "points": 5,
+    "frequency": "bei Bedarf",
+    "individual": false
+  },
+  {
+    "id": "extra-23",
+    "title": "Zusammengelegte Wäsche in die Schränke einsortieren",
+    "points": 5,
+    "frequency": "bei Bedarf",
+    "individual": false
+  },
+  {
+    "id": "extra-24",
+    "title": "Beim Kochen helfen",
+    "points": 5,
+    "frequency": "bei Bedarf",
+    "individual": false
+  },
+  {
+    "id": "extra-25",
+    "title": "Beim Backen helfen",
+    "points": 5,
+    "frequency": "bei Bedarf",
+    "individual": false
+  },
+  {
+    "id": "extra-26",
+    "title": "Küchenfronten abwischen",
+    "points": 5,
+    "frequency": "wöchentlich",
+    "individual": false
+  },
+  {
+    "id": "extra-27",
+    "title": "Altpapier wegbringen",
+    "points": 3,
+    "frequency": "bei Bedarf",
+    "individual": false
+  },
+  {
+    "id": "extra-28",
+    "title": "Besteck verteilen",
+    "points": 2,
+    "frequency": "bei Bedarf",
+    "individual": false
+  },
+  {
+    "id": "extra-29",
+    "title": "Blumen im Garten gießen",
+    "points": 5,
+    "frequency": "saisonal",
+    "individual": false
+  },
+  {
+    "id": "extra-30",
+    "title": "Terrasse fegen",
+    "points": 5,
+    "frequency": "saisonal",
+    "individual": false
+  },
+  {
+    "id": "extra-31",
+    "title": "Gartenspielzeug aufräumen",
+    "points": 5,
+    "frequency": "saisonal",
+    "individual": false
+  },
+  {
+    "id": "extra-32",
+    "title": "Laub zusammenharken",
+    "points": 10,
+    "frequency": "saisonal",
+    "individual": false
+  },
+  {
+    "id": "extra-33",
+    "title": "Unkraut entfernen",
+    "points": 8,
+    "frequency": "saisonal",
+    "individual": false
+  },
+  {
+    "id": "extra-34",
+    "title": "Fahrräder putzen",
+    "points": 8,
+    "frequency": "bei Bedarf",
+    "individual": false
+  },
+  {
+    "id": "extra-35",
+    "title": "Auto innen aufräumen",
+    "points": 5,
+    "frequency": "bei Bedarf",
+    "individual": false
+  },
+  {
+    "id": "extra-36",
+    "title": "Auto aussaugen",
+    "points": 15,
+    "frequency": "bei Bedarf",
+    "individual": false
+  }
+]

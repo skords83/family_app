@@ -1,4 +1,5 @@
 'use client';
+import { BonusTasks } from '@/components/BonusTasks';
 import { FamilyShop } from '@/components/FamilyShop';
 import { useDonetickBoard } from '@/hooks/useDonetickBoard';
 import { DonetickPilot } from '@/components/DonetickPilot';
@@ -432,10 +433,13 @@ export default function UserPage() {
   }, {});
 
   // ── Helper: is a task locked (before available_from) or expired (after due_time)? ──
-  const isTaskLocked = (t: TaskInstance) =>
+  const isTaskLocked = (t: Pick<TaskInstance, 'completed_at' | 'available_from'>) =>
     !t.completed_at && !!t.available_from && currentTime < t.available_from;
-  const isTaskExpired = (t: TaskInstance) =>
+  const isTaskExpired = (t: Pick<TaskInstance, 'completed_at' | 'due_time'>) =>
     !t.completed_at && !!t.due_time && currentTime > t.due_time;
+
+  const dueForBonus = dailyTasks.filter(t => !t.completed_at && !t.pending && board.today &&
+    (t.date < board.today || (t.date === board.today && !isTaskLocked(t) && !isTaskExpired(t))));
 
   return (
     <div className="p-4" style={{ minHeight: '100vh', background: '#f5f2ee' }}>
@@ -517,6 +521,10 @@ export default function UserPage() {
           {board.enabled && user.role === 'child' && (
             <DonetickPilot daily birthdate={user.birthdate} key={userId} profile={userId} scanRevision={scanRevision} rows={dailyTasks} />
           )}
+          {board.shop && user.role === 'child' && <BonusTasks
+            key={userId} profile={userId} birthdate={user.birthdate} scan={scanRevision}
+            due={dueForBonus.map(t => t.title)} unavailable={!!board.error || !board.today}
+          />}
           {board.enabled === false && <>
           {isNfcUnlocked && !isParentNfcUnlocked && <DonetickPilot key={userId} profile={userId} scanRevision={scanRevision} />}
           {/* Aufgaben */}

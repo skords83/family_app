@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS family_shop(
  started timestamptz, source text, opening jsonb, wishes jsonb NOT NULL DEFAULT '[]',
  cinema text, checked timestamptz, problem text);
 ALTER TABLE family_shop ADD COLUMN IF NOT EXISTS selection jsonb;
+ALTER TABLE family_shop ADD COLUMN IF NOT EXISTS bonus jsonb NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE family_shop ADD COLUMN IF NOT EXISTS last_turn text;
 INSERT INTO family_shop(singleton) VALUES(true) ON CONFLICT DO NOTHING;`;
 export type DB = Pick<PoolClient, 'query'>;
