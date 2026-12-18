@@ -1,3 +1,4 @@
+import { changePractice, practiceView } from '../lib/practice';
 import { bonusView, changeBonus } from '../lib/bonus';
 import { Router, RequestHandler } from 'express';
 import { pool } from '../db/pool';
@@ -55,7 +56,7 @@ shopRouter.use((req, res, next) => {
   next();
 });
 const handle =
-  (parent: boolean, bonus = false): RequestHandler =>
+  (parent: boolean, mode: 'shop' | 'bonus' | 'practice' = 'shop'): RequestHandler =>
   async (req, res) => {
     const grant = parent ? undefined : currentGrant(req);
     const valid = () =>
@@ -63,7 +64,7 @@ const handle =
     const write = req.method === 'POST';
     if (!valid() || (write && !parent && grant?.id !== req.body?.grant))
       return res.status(403).json({ error: 'Bitte die eigene Figur neu auflegen.' });
-    const activate = !bonus && parent && write && req.body?.action === 'activate';
+    const activate = mode === 'shop' && parent && write && req.body?.action === 'activate';
     if (activate && (switching || legacy || shopActive()))
       return res.status(409).json({ error: 'Umstellung läuft oder alte Buchung offen. Bitte neu laden.' });
     if (activate) switching = true;
@@ -74,19 +75,33 @@ const handle =
         check(!board.tasks.some((t) => t.pending), 'Bitte offene Donetick-Aufgaben zuerst prüfen.');
         await fetchHistorySnapshot(process.env.DONETICK_URL ?? '', process.env.DONETICK_API_TOKEN ?? '');
       }
-      if ((bonus || !parent) && !shopActive()) return res.sendStatus(404);
-      if (!bonus && parent && write && req.body?.action === 'sync') {
+      if ((mode !== 'shop' || !parent) && !shopActive()) return res.sendStatus(404);
+      if (mode === 'shop' && parent && write && req.body?.action === 'sync') {
         await syncShop();
         return res.sendStatus(204);
       }
       // Never hold the database lock during a Donetick request.
-      const board = bonus && write && !parent && req.body?.action === 'take' ? await readBoard() : undefined;
+      const board =
+        mode === 'bonus' && write && !parent && req.body?.action === 'take' ? await readBoard() : undefined;
       const db = await pool.connect();
       try {
         await db.query(write ? 'BEGIN' : 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
         const v = await loadShop(db, write);
         check(valid(), 'Bitte die Figur neu auflegen.');
-        if (bonus) {
+        if (mode === 'practice') {
+          check(v.state.started);
+          if (write) await changePractice(db, v.accounts, req.body, grant?.child);
+          const data = write ? undefined : await practiceView(db, v.accounts, grant?.child);
+          check(valid(), 'Bitte deine Figur neu auflegen.');
+          await db.query('COMMIT');
+          if (write) {
+            if (req.body.action === 'confirm') notifyShop();
+            return res.sendStatus(204);
+          }
+          check(valid());
+          return res.json({ ...data, grant: grant?.id, ttl: grant ? grant.expires - Date.now() : undefined });
+        }
+        if (mode === 'bonus') {
           check(v.state.started && (parent || v.accounts.some((a) => a.id === grant?.child)));
           if (write) await changeBonus(db, v.accounts, req.body, grant?.child, board);
           const items = write ? undefined : await bonusView(db, v.accounts, grant?.child);
@@ -135,7 +150,12 @@ shopRouter.post('/parent', requireParentAuth, handle(true));
 shopRouter.get('/child', handle(false));
 shopRouter.post('/child', handle(false));
 
-shopRouter.get('/bonus/parent', requireParentAuth, handle(true, true));
-shopRouter.post('/bonus/parent', requireParentAuth, handle(true, true));
-shopRouter.get('/bonus/child', handle(false, true));
-shopRouter.post('/bonus/child', handle(false, true));
+shopRouter.get('/bonus/parent', requireParentAuth, handle(true, 'bonus'));
+shopRouter.post('/bonus/parent', requireParentAuth, handle(true, 'bonus'));
+shopRouter.get('/bonus/child', handle(false, 'bonus'));
+shopRouter.post('/bonus/child', handle(false, 'bonus'));
+
+shopRouter.get('/practice/parent', requireParentAuth, handle(true, 'practice'));
+shopRouter.post('/practice/parent', requireParentAuth, handle(true, 'practice'));
+shopRouter.get('/practice/child', handle(false, 'practice'));
+shopRouter.post('/practice/child', handle(false, 'practice'));

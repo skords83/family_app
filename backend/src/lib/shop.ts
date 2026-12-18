@@ -1,3 +1,4 @@
+import { cleanPractice, practiceSchema } from './practice';
 import { randomUUID, createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import catalog from './catalog.json';
@@ -7,6 +8,7 @@ import { checkedOrigin, SyncError } from './donetick';
 import { emitSSE } from '../sse';
 
 export const shopSchema = `
+${practiceSchema}
 ALTER TABLE point_events ADD COLUMN IF NOT EXISTS external_ref TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS point_events_external_ref_unique ON point_events(external_ref);
 CREATE TABLE IF NOT EXISTS donetick_sync_progress(instance text PRIMARY KEY,cutover timestamptz NOT NULL,checked_until timestamptz NOT NULL);
@@ -76,6 +78,7 @@ let active = false;
 export const shopActive = () => active;
 export async function initializeShop() {
   await pool.query(shopSchema);
+  await cleanPractice(pool);
   active = !!(await pool.query('SELECT started FROM family_shop')).rows[0].started;
 }
 export async function loadShop(db: DB, lock = false) {
@@ -437,6 +440,7 @@ export async function syncShop() {
   if (!active || busy) return;
   busy = true;
   try {
+    await cleanPractice(pool).catch(() => console.warn('Practice cleanup deferred.'));
     const s: State = (await pool.query('SELECT started,source FROM family_shop')).rows[0];
     const { origin, map, hash } = source();
     check(process.env.DONETICK_ENABLED === 'true' && hash === s.source, 'Quelle oder Zuordnung geändert.');

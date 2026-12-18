@@ -1,4 +1,5 @@
 'use client';
+import { Practice } from '@/components/Practice';
 import { BonusTasks } from '@/components/BonusTasks';
 import CalendarSettings from './CalendarSettings';
 import { FamilyShop } from '@/components/FamilyShop';
@@ -116,7 +117,7 @@ interface CompletedTodayTask {
   user_color: string;
 }
 
-type AdminTab = 'calendar' | 'donetick' | 'tasks' | 'rewards' | 'users' | 'points';
+type AdminTab = 'practice' | 'calendar' | 'donetick' | 'tasks' | 'rewards' | 'users' | 'points';
 
 /** Small avatar: photo if available, otherwise emoji fallback */
 function UserAvatar({ user, size = 36 }: { user: { avatar: string; photo?: string; name: string; color: string }; size?: number }) {
@@ -761,6 +762,7 @@ export default function AdminPage() {
     { id: 'rewards', label: `Belohnungen${pendingClaims.length > 0 ? ` (${pendingClaims.length})` : ''}`, icon: 'gift' },
     { id: 'users', label: `Nutzer${pendingApprovals.length > 0 ? ` (${pendingApprovals.length})` : ''}`, icon: 'users' },
     { id: 'points', label: 'Punkte', icon: 'star' },
+    ...(board.shop ? [{ id: 'practice' as const, label: 'Ziele', icon: 'star' }] : []),
     { id: 'calendar', label: 'Kalender', icon: 'calendar-event' },
     { id: 'donetick', label: 'Donetick', icon: 'checklist' },
   ];
@@ -812,6 +814,7 @@ export default function AdminPage() {
       <div className="max-w-2xl mx-auto">
 
         {/* ── Tasks Tab ── */}
+        {tab === 'practice' && board.shop && <Practice authFetch={authFetch} />}
         {tab === 'calendar' && <CalendarSettings authFetch={authFetch} />}
         {tab === 'donetick' && <>
           <DonetickSwitch authFetch={authFetch} board={board} />

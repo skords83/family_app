@@ -1,4 +1,5 @@
 'use client';
+import { Practice } from '@/components/Practice';
 import { BonusTasks } from '@/components/BonusTasks';
 import { FamilyShop } from '@/components/FamilyShop';
 import { useDonetickBoard } from '@/hooks/useDonetickBoard';
@@ -152,6 +153,7 @@ export default function UserPage() {
   const userId = params?.id as string;
 
   const board = useDonetickBoard();
+  const [practiceScan, setPracticeScan] = useState(0);
   const [scanRevision, setScanRevision] = useState(0);
   const [isNfcUnlocked, setIsNfcUnlocked] = useState(false);
   const [isParentNfcUnlocked, setIsParentNfcUnlocked] = useState(false);
@@ -299,6 +301,7 @@ export default function UserPage() {
   useSSE({
     // A scan only triggers a fresh server check. Never trust the SSE user as authorization.
     nfc_scan: (event) => {
+      setPracticeScan(n => n + 1);
       const scanned = event.data?.user as { id?: string } | undefined;
       if (scanned?.id === userId) setScanRevision(n => n + 1);
     },
@@ -521,6 +524,7 @@ export default function UserPage() {
           {board.enabled && user.role === 'child' && (
             <DonetickPilot daily birthdate={user.birthdate} key={userId} profile={userId} scanRevision={scanRevision} rows={dailyTasks} />
           )}
+          {board.shop && user.role === 'child' && <Practice key={userId + '-' + practiceScan} profile={userId} birthdate={user.birthdate} />}
           {board.shop && user.role === 'child' && <BonusTasks
             key={userId} profile={userId} birthdate={user.birthdate} scan={scanRevision}
             due={dueForBonus.map(t => t.title)} unavailable={!!board.error || !board.today}
