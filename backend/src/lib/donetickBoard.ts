@@ -21,7 +21,7 @@ export async function boardEnabled() {
 export function regularId(id: number) {
   return !(process.env.DONETICK_TEST_IDS ?? '').split(',').map(Number).includes(id);
 }
-export async function readBoard() {
+export async function readBoard(includeCredits = false) {
   const origin = url();
   const token = process.env.DONETICK_API_TOKEN!;
   const [{ snapshot }, children, history] = await Promise.all([
@@ -54,6 +54,7 @@ export async function readBoard() {
   const events = (history as { res?: unknown[] })?.res;
   if (!Array.isArray(events)) throw new SyncError('Verlauf nicht erreichbar.');
   const seen = new Set<number>();
+  const refs = new Map<string, (typeof tasks)[number]>();
   for (const e of events as Record<string, unknown>[]) {
     if (
       e?.status !== 1 ||
@@ -68,7 +69,7 @@ export async function readBoard() {
     const owner = links.find((c) => c.remote === e.completedBy);
     if (!owner || !task || !regularId(task.id)) continue;
     seen.add(e.id);
-    tasks.push({
+    const done = {
       id: 'done-' + e.id,
       assigned_to: owner.id,
       title: task.title,
@@ -79,7 +80,20 @@ export async function readBoard() {
       pending: false,
       completed_at: e.performedAt,
       points: 0,
-    });
+    };
+    tasks.push(done);
+    refs.set('donetick:family:' + task.id + ':' + e.id, done);
+  }
+  if (includeCredits && refs.size) {
+    // A completed chore may still be awaiting the asynchronous shop sync.
+    const credits = await pool.query<{ external_ref: string; user_id: string; points: number }>(
+      'SELECT external_ref,user_id,points FROM point_events WHERE external_ref = ANY($1::text[]) AND points > 0',
+      [Array.from(refs.keys())],
+    );
+    for (const credit of credits.rows) {
+      const done = refs.get(credit.external_ref);
+      if (done && done.assigned_to === credit.user_id) done.points = credit.points;
+    }
   }
   tasks.sort((a, b) => a.date.localeCompare(b.date) || (a.due_time ?? '').localeCompare(b.due_time ?? ''));
   return { today, tasks };

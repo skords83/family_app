@@ -1,4 +1,5 @@
 'use client';
+import { TaskFeedback } from './TaskFeedback';
 import { ChildTaskCard } from './ChildTaskCard';
 import { chronological, TaskIcon } from '@/components/TaskPresentation';
 import type { BoardTask } from '@/hooks/useDonetickBoard';
@@ -20,6 +21,7 @@ type Row = {
 type Report = { today?: string; tasks: Row[]; paired: boolean; grant?: string; ttl?: number };
 type Props = {
   daily?: boolean;
+  birthdate?: string | null;
   rows?: BoardTask[];
   scanRevision?: number;
   profile?: string;
@@ -42,7 +44,15 @@ async function clearLegacyEntries() {
   );
 }
 
-export function DonetickPilot({ daily = false, rows = [], profile, authFetch, scanRevision = 0 }: Props) {
+export function DonetickPilot({
+  daily = false,
+  birthdate,
+  rows = [],
+  profile,
+  authFetch,
+  scanRevision = 0,
+}: Props) {
+  const [receipt, setReceipt] = useState<Pick<Row, 'title' | 'approval'>>();
   const [report, setReport] = useState<Report>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -80,16 +90,14 @@ export function DonetickPilot({ daily = false, rows = [], profile, authFetch, sc
               );
           }
           if (daily && !stale) window.dispatchEvent(new Event('family:donetick'));
-          if (active.current && !stale)
+          if (active.current && !stale && daily && action === 'do' && row) {
+            setReceipt({ title: row.title, approval: row.approval });
+          } else if (active.current && !stale)
             setMessage(
               daily && row
-                ? action === 'do'
-                  ? row.approval
-                    ? 'Zur Bestätigung eingereicht.'
-                    : 'Erledigt!'
-                  : action === 'reject'
-                    ? 'Zurückgegeben.'
-                    : 'Bestätigt.'
+                ? action === 'reject'
+                  ? 'Zurückgegeben.'
+                  : 'Bestätigt.'
                 : 'In Donetick gespeichert.',
             );
         }
@@ -226,6 +234,7 @@ export function DonetickPilot({ daily = false, rows = [], profile, authFetch, sc
     }).format(new Date());
     return (
       <section className="rounded-2xl bg-white border p-4 space-y-3">
+        {!authFetch && <TaskFeedback rows={rows} receipt={receipt} birthdate={birthdate} />}
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-bold">
             {authFetch ? 'Offene Bestätigungen' : 'Deine Aufgaben'} · {list.length}
@@ -317,6 +326,7 @@ export function DonetickPilot({ daily = false, rows = [], profile, authFetch, sc
             {done.map((t) => (
               <p key={t.id} className="text-emerald-800">
                 ✓ <TaskIcon title={t.title} /> {t.title}
+                {t.points > 0 && <strong> · +{t.points} Pkt.</strong>}
               </p>
             ))}
           </div>

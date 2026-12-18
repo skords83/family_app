@@ -38,7 +38,7 @@ pilotRouter.get('/board', async (req, res) => {
     if (!verifySiteSessionToken(parse(req.headers.cookie ?? '').family_session ?? ''))
       return res.sendStatus(401);
     try {
-      return res.json({ enabled: true, configured: true, shop:shopActive(), cinema:await publicCinema(), ...(await readBoard()) });
+      return res.json({ enabled: true, configured: true, shop:shopActive(), cinema:await publicCinema(), ...(await readBoard(shopActive())) });
     } catch {
       return res.json({
         enabled: true,

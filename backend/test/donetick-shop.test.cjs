@@ -168,3 +168,34 @@ test(
     assert.deepEqual(await free(), [36, 59, 30]);
   },
 );
+
+test('Board shows only posted credits matching both child and completion', {
+  skip: process.env.TEST_PGLITE !== '1',
+}, async (t) => {
+  const { PGlite } = require('@electric-sql/pglite');
+  const db = new PGlite();
+  t.after(() => db.close());
+  const { pool } = require('../dist/db/pool');
+  const source = require('../dist/lib/donetick');
+  const { readBoard } = require('../dist/lib/donetickBoard');
+  await db.exec(`CREATE TABLE users(id text,name text,role text);
+    INSERT INTO users VALUES('a','Alex','child');
+    CREATE TABLE point_events(user_id text,points int,external_ref text);
+    INSERT INTO point_events VALUES('b',7,'donetick:family:42:1'),('a',9,'donetick:family:43:2');`);
+  t.mock.method(pool, 'query', (sql, args) => db.query(sql, args));
+  t.mock.method(source, 'checkedOrigin', () => 'https://mock.test');
+  t.mock.method(source, 'linkChildren', () => [{ id: 'a', remote: 3 }]);
+  t.mock.method(source, 'fetchTaskData', async () => ({
+    snapshot: { tasks: [{ id: 42, title: 'Test', points: 10 }] },
+  }));
+  t.mock.method(source, 'fetchHistory', async () => ({
+    res: [1, 2, 2].map(id => ({
+      id, status: 1, choreId: 42, completedBy: 3, performedAt: new Date().toISOString(),
+    })),
+  }));
+  const points = async (enabled) => (await readBoard(enabled)).tasks.map(task => task.points);
+  assert.deepEqual(await points(true), [0, 0]);
+  await db.exec("INSERT INTO point_events VALUES('a',4,'donetick:family:42:2')");
+  assert.deepEqual(await points(true), [0, 4]);
+  assert.deepEqual(await points(false), [0, 0]);
+});

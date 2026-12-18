@@ -515,7 +515,7 @@ export default function UserPage() {
           {board.error && <p role="alert">{board.error}</p>}
           {board.enabled === undefined && !board.error && <p>Aufgaben werden geladen …</p>}
           {board.enabled && user.role === 'child' && (
-            <DonetickPilot daily key={userId} profile={userId} scanRevision={scanRevision} rows={dailyTasks} />
+            <DonetickPilot daily birthdate={user.birthdate} key={userId} profile={userId} scanRevision={scanRevision} rows={dailyTasks} />
           )}
           {board.enabled === false && <>
           {isNfcUnlocked && !isParentNfcUnlocked && <DonetickPilot key={userId} profile={userId} scanRevision={scanRevision} />}
