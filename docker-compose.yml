@@ -57,6 +57,8 @@ services:
       ESP32_DEVICE_KEY: ${ESP32_DEVICE_KEY}
       APPLIANCE_WEBHOOK_SECRET: ${APPLIANCE_WEBHOOK_SECRET}
       CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      HEATING_SOURCE: ${HEATING_SOURCE:-homeassistant}
+      FAMILY_TELEMETRY_TOKEN: ${FAMILY_TELEMETRY_TOKEN:-}
       HA_URL: ${HA_URL}
       HA_TOKEN: ${HA_TOKEN}
     # Keine Host-Ports: Zugriff nur über Traefik, sonst ließe sich die
@@ -73,6 +75,12 @@ services:
       # ForwardAuth ersetzt Basic-Auth site-weit. /api/auth/* (inkl. nfc-login,
       # poll, claim, login, verify selbst) ist über die Allowlist im verify-Handler
       # öffentlich erreichbar — kein separater Bypass-Router mehr nötig.
+      # Only the exact telemetry POST uses bearer authentication instead of the browser session.
+      - "traefik.http.routers.family-heating.rule=Host(`family.skords.de`) && Path(`/api/smarthome/v1/heating`) && Method(`POST`)"
+      - "traefik.http.routers.family-heating.priority=150"
+      - "traefik.http.routers.family-heating.entrypoints=websecure"
+      - "traefik.http.routers.family-heating.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.family-heating.service=family-backend"
       - "traefik.http.routers.family-backend.rule=Host(`family.skords.de`) && PathPrefix(`/api`)"
       - "traefik.http.routers.family-backend.entrypoints=websecure"
       - "traefik.http.routers.family-backend.tls.certresolver=letsencrypt"

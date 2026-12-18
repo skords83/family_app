@@ -5,6 +5,7 @@ import { startRollover } from './jobs/donetickRollover';
 import dotenv from 'dotenv';
 dotenv.config();
 
+import { heatingRouter, allowHA } from './routes/heating';
 import express from 'express';
 import cors from 'cors';
 import { pool } from './db/pool';
@@ -43,6 +44,7 @@ app.set('trust proxy', 1);
 
 const corsOrigin = process.env.CORS_ORIGIN ?? '*';
 app.use(cors({ origin: corsOrigin }));
+app.use('/api/smarthome/v1/heating', heatingRouter());
 app.use(express.json({ limit: '10mb' }));
 
 // SSE — vor compression und anderen Middlewares registrieren
@@ -66,7 +68,7 @@ app.use('/api/widgets/meals', norishRouter);
 app.use('/api/widgets/immich', immichRouter);
 app.use('/api/widgets/waste', wasteRouter);
 app.use('/api/widgets/birthdays', birthdaysWidgetRouter);
-app.use('/api/widgets/homeassistant', homeassistantRouter);
+app.use('/api/widgets/homeassistant', allowHA, homeassistantRouter);
 app.use('/api/widgets/appliances', appliancesRouter);
 
 app.get('/api/health', (_req, res) => {
