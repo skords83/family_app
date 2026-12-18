@@ -151,12 +151,12 @@ function symbol(title: string) {
   );
 }
 
-export function TaskIcon({ title }: { title: string }) {
+export function TaskIcon({ title, size = 22 }: { title: string; size?: number }) {
   return (
     <svg
       aria-hidden="true"
-      width="22"
-      height="22"
+      width={size}
+      height={size}
       viewBox="0 0 24 24"
       fill="none"
       stroke="#34384a"

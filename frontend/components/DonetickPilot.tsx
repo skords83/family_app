@@ -1,4 +1,5 @@
 'use client';
+import { ChildTaskCard } from './ChildTaskCard';
 import { chronological, TaskIcon } from '@/components/TaskPresentation';
 import type { BoardTask } from '@/hooks/useDonetickBoard';
 import { useDonetickRefresh } from '@/hooks/useDonetickRefresh';
@@ -234,7 +235,7 @@ export function DonetickPilot({ daily = false, rows = [], profile, authFetch, sc
           </button>
         </div>
         {!authFetch && !report && !busy && !message && <p>Lege deine Figur auf, um Aufgaben abzuhaken.</p>}
-        <p role="status" className="text-sm">
+        <p role="status" className="text-sm empty:hidden">
           {busy ? 'Lade …' : message}
         </p>
         {report && !list.length && (
@@ -245,6 +246,18 @@ export function DonetickPilot({ daily = false, rows = [], profile, authFetch, sc
             row.date <
             (report?.today ??
               new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date()));
+          if (!authFetch)
+            return (
+              <ChildTaskCard
+                key={row.id}
+                task={row}
+                old={old}
+                now={now}
+                unlocked={!!report}
+                busy={busy}
+                onDone={() => execute('do', row)}
+              />
+            );
           const expired = !row.available && !row.pending && !old && row.due && now > row.due;
           const label = row.blocked
             ? 'Verlauf in Donetick prüfen'
@@ -267,7 +280,7 @@ export function DonetickPilot({ daily = false, rows = [], profile, authFetch, sc
             >
               <div>
                 <strong>
-                  <TaskIcon title={row.title} /> {authFetch && row.owner + ' · '}
+                  <TaskIcon title={row.title} /> {row.owner + ' · '}
                   {row.title}
                 </strong>
                 <p className="text-sm text-stone-600">
@@ -275,36 +288,26 @@ export function DonetickPilot({ daily = false, rows = [], profile, authFetch, sc
                   {row.approval && !row.pending ? ' · Eltern bestätigen' : ''}
                 </p>
               </div>
-              {row.available &&
-                (authFetch ? (
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      className={button}
-                      disabled={busy}
-                      onClick={() => execute('reject', row)}
-                    >
-                      Zurückgeben
-                    </button>
-                    <button
-                      type="button"
-                      className={button + ' bg-emerald-700 text-white'}
-                      disabled={busy}
-                      onClick={() => execute('approve', row)}
-                    >
-                      Bestätigen
-                    </button>
-                  </div>
-                ) : (
+              {row.available && (
+                <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
-                    className={button + ' bg-emerald-700 text-white min-h-[48px]'}
+                    className={button}
                     disabled={busy}
-                    onClick={() => execute('do', row)}
+                    onClick={() => execute('reject', row)}
                   >
-                    ✓ Erledigt
+                    Zurückgeben
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    className={button + ' bg-emerald-700 text-white'}
+                    disabled={busy}
+                    onClick={() => execute('approve', row)}
+                  >
+                    Bestätigen
+                  </button>
+                </div>
+              )}
             </div>
           );
         })}
