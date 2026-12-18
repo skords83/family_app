@@ -1,4 +1,5 @@
 'use client';
+import CalendarSettings from './CalendarSettings';
 import { FamilyShop } from '@/components/FamilyShop';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
@@ -114,7 +115,7 @@ interface CompletedTodayTask {
   user_color: string;
 }
 
-type AdminTab = 'donetick' | 'tasks' | 'rewards' | 'users' | 'points';
+type AdminTab = 'calendar' | 'donetick' | 'tasks' | 'rewards' | 'users' | 'points';
 
 /** Small avatar: photo if available, otherwise emoji fallback */
 function UserAvatar({ user, size = 36 }: { user: { avatar: string; photo?: string; name: string; color: string }; size?: number }) {
@@ -759,6 +760,7 @@ export default function AdminPage() {
     { id: 'rewards', label: `Belohnungen${pendingClaims.length > 0 ? ` (${pendingClaims.length})` : ''}`, icon: 'gift' },
     { id: 'users', label: `Nutzer${pendingApprovals.length > 0 ? ` (${pendingApprovals.length})` : ''}`, icon: 'users' },
     { id: 'points', label: 'Punkte', icon: 'star' },
+    { id: 'calendar', label: 'Kalender', icon: 'calendar-event' },
     { id: 'donetick', label: 'Donetick', icon: 'checklist' },
   ];
 
@@ -788,7 +790,7 @@ export default function AdminPage() {
       <div className="px-4 pb-4 max-w-2xl mx-auto">
 
       {/* Tabs */}
-      <div className="flex gap-2 mb-6 max-w-2xl mx-auto overflow-x-auto pb-1">
+      <div className="flex flex-wrap gap-2 mb-6 max-w-2xl mx-auto pb-1">
         {tabConfig.map((t) => (
           <button
             key={t.id}
@@ -809,6 +811,7 @@ export default function AdminPage() {
       <div className="max-w-2xl mx-auto">
 
         {/* ── Tasks Tab ── */}
+        {tab === 'calendar' && <CalendarSettings authFetch={authFetch} />}
         {tab === 'donetick' && <>
           <DonetickSwitch authFetch={authFetch} board={board} />
           <DonetickComparison authFetch={authFetch} daily={board.enabled} />

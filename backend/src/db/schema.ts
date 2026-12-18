@@ -282,6 +282,11 @@ CREATE TABLE IF NOT EXISTS widget_config (
   id SERIAL PRIMARY KEY,
   widgets JSONB NOT NULL
 );
+CREATE TABLE IF NOT EXISTS calendar_visibility (
+  calendar_id TEXT PRIMARY KEY,
+  visible BOOLEAN NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS widget_cache (
   id SERIAL PRIMARY KEY,
   widget_type TEXT NOT NULL UNIQUE,

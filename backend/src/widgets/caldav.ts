@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { requireParentAuth } from '../middleware/auth';
+import { emitSSE } from '../sse';
 import { Router, Request, Response } from 'express';
 import { pool } from '../db/pool';
 import * as ical from 'node-ical';
@@ -371,7 +374,7 @@ async function fetchCalendarEvents(calendarUrl: string, auth: string): Promise<{
     signal: AbortSignal.timeout(15000),
   });
 
-  if (!response.ok && response.status !== 207) return { vevents: [], vtimezones: [] };
+  if (!response.ok && response.status !== 207) throw new Error(`REPORT failed: ${response.status}`);
 
   const xml = await response.text();
   const vevents: string[] = [];
@@ -405,7 +408,66 @@ async function getUserColorMap(): Promise<Map<string, string>> {
   return map;
 }
 
-async function fetchCalDAV(): Promise<CalendarEvent[]> {
+function calendarId(cal: CalendarMeta): string {
+  return createHash('sha256').update(cal.url.replace(/\/$/, '')).digest('hex');
+}
+
+async function getVisibility() {
+  const { rows } = await pool.query<{ calendar_id: string; visible: boolean }>(
+    'SELECT calendar_id, visible FROM calendar_visibility ORDER BY calendar_id'
+  );
+  const overrides = new Map(rows.map(row => [row.calendar_id, row.visible]));
+  return {
+    // Auch ein verspäteter Hintergrundabruf darf keine alte Auswahl zurückbringen.
+    cacheKey: createHash('sha256').update(JSON.stringify(rows)).digest('hex'),
+    includes: (cal: CalendarMeta) => overrides.get(calendarId(cal))
+      ?? (cal.name.trim().toLowerCase() !== 'oma+opa'),
+  };
+}
+
+async function listSources() {
+  const { CALDAV_URL, CALDAV_USER, CALDAV_PASS } = process.env;
+  if (!CALDAV_URL || !CALDAV_USER || !CALDAV_PASS) throw new Error('CalDAV configuration missing');
+  return discoverCalendars(CALDAV_URL, Buffer.from(CALDAV_USER + ':' + CALDAV_PASS).toString('base64'));
+}
+
+caldavRouter.get('/visibility', requireParentAuth, async (_req: Request, res: Response) => {
+  try {
+    const [sources, visibility] = await Promise.all([listSources(), getVisibility()]);
+    res.json({ calendars: sources.map(cal => ({
+      id: calendarId(cal), name: cal.name, color: cal.color, visible: visibility.includes(cal),
+    })) });
+  } catch (err) {
+    console.error('[caldav] Discovery failed', err);
+    res.status(503).json({ error: 'Kalender konnten nicht geladen werden.' });
+  }
+});
+
+caldavRouter.patch('/visibility', requireParentAuth, async (req: Request, res: Response) => {
+  const { id, visible } = req.body ?? {};
+  if (typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id) || typeof visible !== 'boolean') {
+    return res.status(400).json({ error: 'Ungültige Kalenderauswahl.' });
+  }
+  try {
+    if (!(await listSources()).some(cal => calendarId(cal) === id)) {
+      return res.status(404).json({ error: 'Kalender nicht gefunden.' });
+    }
+    await pool.query(`
+      WITH changed AS (
+        INSERT INTO calendar_visibility (calendar_id, visible) VALUES ($1, $2)
+        ON CONFLICT (calendar_id) DO UPDATE SET visible = EXCLUDED.visible
+      )
+      DELETE FROM widget_cache WHERE widget_type = 'calendar'
+    `, [id, visible]);
+    emitSSE({ type: 'config_updated', data: {} });
+    res.json({ id, visible });
+  } catch (err) {
+    console.error('[caldav] Visibility update failed', err);
+    res.status(503).json({ error: 'Kalenderauswahl konnte nicht gespeichert werden.' });
+  }
+});
+
+async function fetchCalDAV(visibility: Awaited<ReturnType<typeof getVisibility>>): Promise<CalendarEvent[]> {
   const caldavUrl = process.env.CALDAV_URL;
   const caldavUser = process.env.CALDAV_USER;
   const caldavPass = process.env.CALDAV_PASS;
@@ -427,13 +489,15 @@ async function fetchCalDAV(): Promise<CalendarEvent[]> {
     throw new Error('No calendars found via PROPFIND');
   }
 
+  const selected = calendars.filter(visibility.includes);
+  let successful = 0;
   const allEvents: CalendarEvent[] = [];
 
   await Promise.all(
-    calendars.map(async (cal) => {
+    selected.map(async (cal) => {
       try {
         const { vevents, vtimezones } = await fetchCalendarEvents(cal.url, auth);
-        if (vevents.length === 0) return;
+        if (vevents.length === 0) { successful++; return; }
 
         const userColor = userColors.get(cal.name.toLowerCase());
         const color = userColor ?? cal.color;
@@ -442,36 +506,37 @@ async function fetchCalDAV(): Promise<CalendarEvent[]> {
         const icsContent = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Family Organizer//EN\r\n${tzBlock}${vevents.join('\r\n')}\r\nEND:VCALENDAR`;
         const events = parseICSEvents(icsContent, color, cal.name);
         allEvents.push(...events);
+        successful++;
       } catch (err) {
         console.warn(`Failed to fetch calendar ${cal.url}:`, err);
       }
     })
   );
 
-  if (allEvents.length === 0) {
-    throw new Error('No events found in any calendar');
+  if (selected.length > 0 && successful === 0) {
+    throw new Error('All calendar requests failed');
   }
 
   allEvents.sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime());
   return allEvents;
 }
 
-async function getCachedCalendar(): Promise<{ data: CalendarEvent[]; fetched_at: string } | null> {
+async function getCachedCalendar(cacheKey: string): Promise<{ data: CalendarEvent[]; fetched_at: string } | null> {
   const result = await pool.query(`
     SELECT data, fetched_at FROM widget_cache WHERE widget_type = 'calendar'
   `);
-  if (result.rows.length === 0) return null;
-  return { data: result.rows[0].data, fetched_at: result.rows[0].fetched_at };
+  if (result.rows[0]?.data?.cacheKey !== cacheKey) return null;
+  return { data: result.rows[0].data.events, fetched_at: result.rows[0].fetched_at };
 }
 
-async function updateCalendarCache(data: CalendarEvent[]): Promise<string> {
+async function updateCalendarCache(data: CalendarEvent[], cacheKey: string): Promise<string> {
   const result = await pool.query(`
     INSERT INTO widget_cache (widget_type, data, fetched_at)
     VALUES ('calendar', $1, NOW())
     ON CONFLICT (widget_type)
     DO UPDATE SET data = $1, fetched_at = NOW()
     RETURNING fetched_at
-  `, [JSON.stringify(data)]);
+  `, [JSON.stringify({ cacheKey, events: data })]);
   return result.rows[0].fetched_at;
 }
 
@@ -487,11 +552,13 @@ caldavRouter.get('/calendars', async (_req: Request, res: Response) => {
       return res.status(503).json({ error: 'CalDAV configuration missing' });
     }
     const auth = Buffer.from(`${caldavUser}:${caldavPass}`).toString('base64');
-    const [calendars, userColors] = await Promise.all([
+    const [calendars, userColors, visibility] = await Promise.all([
       discoverCalendars(caldavUrl, auth),
       getUserColorMap(),
+      getVisibility(),
     ]);
     const filtered = calendars
+      .filter(visibility.includes)
       .filter(c => ALLOWED_CALENDARS.includes(c.name.toLowerCase()))
       .map(c => ({
         url: c.url,
@@ -522,6 +589,12 @@ caldavRouter.post('/events', async (req: Request, res: Response) => {
       return res.status(503).json({ error: 'CalDAV configuration missing' });
     }
     const auth = Buffer.from(`${caldavUser}:${caldavPass}`).toString('base64');
+
+    const [sources, visibility] = await Promise.all([listSources(), getVisibility()]);
+    const target = sources.find(cal => cal.url === calendarUrl);
+    if (!target || !visibility.includes(target) || !ALLOWED_CALENDARS.includes(target.name.toLowerCase())) {
+      return res.status(403).json({ error: 'Dieser Kalender steht nicht zur Verfügung.' });
+    }
 
     const uid = `${Date.now()}-${Math.random().toString(36).slice(2)}@family-organizer`;
     const filename = `${uid}.ics`;
@@ -584,7 +657,8 @@ caldavRouter.post('/events', async (req: Request, res: Response) => {
 // GET /api/widgets/calendar
 caldavRouter.get('/', async (_req: Request, res: Response) => {
   try {
-    const cached = await getCachedCalendar();
+    const visibility = await getVisibility();
+    const cached = await getCachedCalendar(visibility.cacheKey);
 
     if (cached) {
       const age = Date.now() - new Date(cached.fetched_at).getTime();
@@ -604,8 +678,8 @@ caldavRouter.get('/', async (_req: Request, res: Response) => {
         from_cache: true,
       }));
 
-      fetchCalDAV()
-        .then(data => updateCalendarCache(data))
+      fetchCalDAV(visibility)
+        .then(data => updateCalendarCache(data, visibility.cacheKey))
         .then(() => console.log('[caldav] Background refresh completed'))
         .catch(err => console.error('[caldav] Background refresh failed:', err));
 
@@ -615,8 +689,8 @@ caldavRouter.get('/', async (_req: Request, res: Response) => {
     // Kein Cache → muss warten
     console.log('[caldav] No cache found, fetching CalDAV...');
     try {
-      const data = await fetchCalDAV();
-      const fetched_at = await updateCalendarCache(data);
+      const data = await fetchCalDAV(visibility);
+      const fetched_at = await updateCalendarCache(data, visibility.cacheKey);
       return res.json(CalendarResponseSchema.parse({
         events: data,
         fetched_at: new Date(fetched_at).toISOString(),
