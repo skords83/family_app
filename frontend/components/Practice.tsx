@@ -18,7 +18,7 @@ type Person = {
   goal?: Goal;
   pending?: { id: string; label: string; day: string; points: number }[];
 };
-type View = {
+export type View = {
   today: string;
   choices?: Record<string, Choice>;
   people: Person[];

@@ -18,7 +18,7 @@ type Row = {
   start?: string | null;
   approval?: boolean;
 };
-type Report = { today?: string; tasks: Row[]; paired: boolean; grant?: string; ttl?: number };
+export type Report = { today?: string; tasks: Row[]; paired: boolean; grant?: string; ttl?: number };
 type Props = {
   daily?: boolean;
   birthdate?: string | null;

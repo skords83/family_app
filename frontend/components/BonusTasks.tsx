@@ -17,7 +17,7 @@ type Item = {
   remaining?: number;
   returned?: boolean;
 };
-type View = { items: Item[]; grant?: string; ttl?: number; loaded: number };
+export type View = { items: Item[]; grant?: string; ttl?: number; loaded: number };
 type Props = {
   due?: string[];
   unavailable?: boolean;

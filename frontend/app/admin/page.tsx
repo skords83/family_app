@@ -1,4 +1,5 @@
 'use client';
+import Overview from './Overview';
 import { Practice } from '@/components/Practice';
 import { BonusTasks } from '@/components/BonusTasks';
 import CalendarSettings from './CalendarSettings';
@@ -117,7 +118,7 @@ interface CompletedTodayTask {
   user_color: string;
 }
 
-type AdminTab = 'practice' | 'calendar' | 'donetick' | 'tasks' | 'rewards' | 'users' | 'points';
+type AdminTab = 'overview' | 'practice' | 'calendar' | 'donetick' | 'tasks' | 'rewards' | 'users' | 'points';
 
 /** Small avatar: photo if available, otherwise emoji fallback */
 function UserAvatar({ user, size = 36 }: { user: { avatar: string; photo?: string; name: string; color: string }; size?: number }) {
@@ -168,7 +169,9 @@ export default function AdminPage() {
   const [adminPin, setAdminPin] = useState('');
   const { verifyPin, authFetch, pinModal } = useParentAuth();
   const board = useDonetickBoard();
-  const [tab, setTab] = useState<AdminTab>('tasks');
+  const [selectedTab, setTab] = useState<AdminTab>('overview');
+  const [focusWish, setFocusWish] = useState<string>();
+  const tab = selectedTab === 'overview' && board.enabled === false ? 'tasks' : selectedTab;
   const [users, setUsers] = useState<User[]>([]);
   const [templates, setTemplates] = useState<TaskTemplate[]>([]);
   const [rewards, setRewards] = useState<Reward[]>([]);
@@ -758,6 +761,7 @@ export default function AdminPage() {
   const pendingClaims = claims.filter((c) => !c.approved_at && !c.rejected_at);
 
   const tabConfig: { id: AdminTab; label: string; icon: string }[] = [
+    ...(board.enabled !== false ? [{ id: 'overview' as const, label: 'Übersicht', icon: 'layout-dashboard' }] : []),
     { id: 'tasks', label: 'Aufgaben', icon: 'checklist' },
     { id: 'rewards', label: `Belohnungen${pendingClaims.length > 0 ? ` (${pendingClaims.length})` : ''}`, icon: 'gift' },
     { id: 'users', label: `Nutzer${pendingApprovals.length > 0 ? ` (${pendingApprovals.length})` : ''}`, icon: 'users' },
@@ -777,7 +781,7 @@ export default function AdminPage() {
   } as React.CSSProperties;
 
   return (
-    <main className="min-h-screen" style={{ background: 'var(--family-bg)' }}>
+    <main id="admin-top" className="min-h-screen" style={{ background: 'var(--family-bg)' }}>
       <PageHeader title="Einstellungen" variant="page" />
 
       {/* Notification */}
@@ -797,7 +801,7 @@ export default function AdminPage() {
         {tabConfig.map((t) => (
           <button
             key={t.id}
-            onClick={() => setTab(t.id)}
+            onClick={() => { setFocusWish(undefined); setTab(t.id); }}
             className="px-4 py-2.5 rounded-xl font-semibold text-sm whitespace-nowrap transition-all active:scale-95 flex items-center gap-1.5"
             style={
               tab === t.id
@@ -813,6 +817,19 @@ export default function AdminPage() {
 
       <div className="max-w-2xl mx-auto">
 
+        {tab === 'overview' && (
+          <Overview board={board} authFetch={authFetch}
+            users={users.filter(u => u.role === 'child')}
+            open={(destination, key) => {
+              setFocusWish(key);
+              setTab(destination);
+              requestAnimationFrame(() => {
+                const id = destination === 'calendar' ? 'absence-panel'
+                  : destination === 'tasks' && key === 'bonus' ? 'bonus-panel' : 'admin-top';
+                document.getElementById(id)?.scrollIntoView({ block: 'start', behavior: 'instant' });
+              });
+            }} />
+        )}
         {/* ── Tasks Tab ── */}
         {tab === 'practice' && board.shop && <Practice authFetch={authFetch} />}
         {tab === 'calendar' && <CalendarSettings authFetch={authFetch} />}
@@ -821,7 +838,7 @@ export default function AdminPage() {
           <DonetickComparison authFetch={authFetch} daily={board.enabled} />
         </>}
         {tab === 'tasks' && board.enabled && <DonetickPilot daily authFetch={authFetch} />}
-        {tab === 'tasks' && board.shop && <BonusTasks authFetch={authFetch} />}
+        {tab === 'tasks' && board.shop && <div id="bonus-panel"><BonusTasks authFetch={authFetch} /></div>}
         {tab === 'tasks' && board.enabled === undefined && <p>{board.error || 'Aufgaben werden geladen …'}</p>}
         {tab === 'tasks' && board.enabled === false && (
           <div className="space-y-4">
@@ -1362,7 +1379,7 @@ export default function AdminPage() {
         )}
 
         {/* ── Rewards Tab ── */}
-        {tab === 'rewards' && board.shop && <FamilyShop authFetch={authFetch} />}
+        {tab === 'rewards' && board.shop && <FamilyShop authFetch={authFetch} focusWish={focusWish} />}
         {tab === 'rewards' && board.enabled !== undefined && !board.shop && (
           <div className="space-y-4">
             {pendingClaims.length > 0 && (

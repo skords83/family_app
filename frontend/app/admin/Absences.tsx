@@ -1,7 +1,7 @@
 'use client';
 import { useState, useCallback, useEffect } from 'react';
 const url = (process.env.NEXT_PUBLIC_API_URL ?? '') + '/api/donetick/pilot/absences';
-const labels = {
+export const labels = {
   sick: 'Krank',
   grandparents: 'Bei Oma und Opa',
   away: 'Verreist',
@@ -14,7 +14,7 @@ const note = {
   away: 'Alle Pflichtaufgaben pausieren.',
   school: 'Nur die Schulaufgaben und die Brotdose pausieren. Für den Schulranzen zählt der nächste Tag.',
 };
-type Data = {
+export type Data = {
   today: string;
   children: { id: string; name: string }[];
   periods: { period: string; child: string; mode: Mode; start: string; end: string }[];
@@ -77,7 +77,7 @@ export default function Absences({
     return () => c.abort();
   }, [load]);
   return (
-    <section className="mt-4 border-t pt-4 text-sm">
+    <section id="absence-panel" className="mt-4 border-t pt-4 text-sm">
       <h2 className="text-lg font-semibold">Krankheit &amp; Abwesenheit</h2>
       <p className="my-2">
         Ohne Ausnahme gilt der normale Aufgabenplan. Nach dem letzten Tag endet die Ausnahme automatisch.

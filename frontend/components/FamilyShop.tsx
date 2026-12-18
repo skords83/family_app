@@ -24,7 +24,7 @@ type Wish = Offer & {
   paid: number;
   amounts?: Record<string, number>;
 };
-type View = {
+export type View = {
   selection?: {
     mode: string;
     title: string;
@@ -55,6 +55,7 @@ type Props = {
   profile?: string;
   scan?: number;
   points?: boolean;
+  focusWish?: string;
   authFetch?: (url: string, init?: RequestInit) => Promise<Response>;
 };
 const box = 'rounded-2xl bg-white border border-stone-200 p-4 space-y-3';
@@ -286,7 +287,16 @@ function Contribution({
     </details>
   );
 }
-export function FamilyShop({ authFetch, profile, scan, points, birthdate }: Props) {
+export function FamilyShop({ authFetch, focusWish, profile, scan, points, birthdate }: Props) {
+  const target = useRef<HTMLElement>(null);
+  const focused = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (focusWish && target.current && focused.current !== focusWish) {
+      focused.current = focusWish;
+      target.current.focus({ preventScroll: true });
+      target.current.scrollIntoView({ block: 'center' });
+    }
+  });
   const [manualCoins, setManualCoins] = useState<boolean>();
   const coins = manualCoins ?? coinsByAge(birthdate);
   const [mode, setMode] = useState('family');
@@ -390,7 +400,8 @@ export function FamilyShop({ authFetch, profile, scan, points, birthdate }: Prop
   const v = view;
   const live = v.wishes.filter((w) => ['open', 'approved'].includes(w.stage));
   const decision = (w: Wish) => (
-    <article key={w.key} className={box}>
+    <article key={w.key} ref={focusWish === w.key ? target : undefined} tabIndex={-1}
+      className={box + ' focus:ring-2 focus:ring-teal-700'}>
       <strong>
         <RewardIcon id={w.id} size={32} /> {w.title} · {w.paid}/{w.price} Pkt.
       </strong>
