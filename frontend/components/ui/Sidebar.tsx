@@ -1,5 +1,6 @@
 'use client';
 
+import { NightControl } from "../burn-in/NightControl";
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
@@ -51,6 +52,7 @@ export default function Sidebar() {
           active={href === '/' ? pathname === '/' : pathname.startsWith(href)} />
       ))}
       <div className="flex-1" />
+      <NightControl />
       {BOTTOM_NAV.map(({ href, icon, label }) => (
         <NavItem key={href} href={href} icon={icon} label={label}
           active={pathname.startsWith(href)} />

@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { shopSchema, applyShop, loadShop, present } = require('../dist/lib/shop');
+const { shopSchema, applyShop, loadShop, present, cinemaSummary } = require('../dist/lib/shop');
 test(
   '10:1, shared reserves, cinema, rollback, replay, refund, private views',
   { skip: process.env.TEST_PGLITE !== '1' },
@@ -53,12 +53,24 @@ test(
     await assert.rejects(pledge(film, 0));
     await pledge(corn, 10);
     await pledge(chips, 7);
+    const strip = cinemaSummary((await view()).state);
+    assert.deepEqual(
+      strip.items.map((x) => [x.title, x.saved, x.goal]),
+      [
+        ['Film aussuchen', 15, 15],
+        ['Süßes Popcorn', 10, 10],
+        ['Chips', 7, 10],
+      ],
+    );
+    assert.equal(strip.saved, 32);
+    assert.deepEqual(Object.keys(strip.items[0]).sort(), ['goal', 'id', 'saved', 'stage', 'title']);
     assert.deepEqual(await free(), [29, 49]);
     const own = present(await view(), 'a');
     assert.ok(!own.accounts && !own.wishes[0].amounts);
     await assert.rejects(run({ action: 'pay', key: film }));
     await assert.rejects(run({ action: 'approve', key: film }));
     await run({ action: 'propose', detail: 'Film' }, 'a');
+    assert.equal(cinemaSummary((await view()).state).title, '');
     await assert.rejects(run({ action: 'approveFilm' }));
     await run({ action: 'agree' }, 'b');
     await run({ action: 'returnFilm' });
@@ -121,6 +133,7 @@ test(
     await open('rotation', 22);
     await assert.rejects(run({ action: 'propose', detail: 'Film' }, 'b'));
     await run({ action: 'propose', detail: 'Film' }, 'a');
+    assert.equal(cinemaSummary((await view()).state).title, '');
     await run({ action: 'approveFilm' });
     await run({ action: 'end' });
     await open('rotation', 23);
@@ -140,6 +153,7 @@ test(
     await assert.rejects(run({ action: 'propose', detail: 'Film' }, 'b'));
     await pledge(await key('kino-03'), 3, 'b');
     await run({ action: 'cancel', key: choice });
+    assert.ok(!cinemaSummary((await view()).state).items.some((i) => i.id === 'kino-01'));
     assert.equal(present(await view()).selection.mode, 'family');
     assert.deepEqual(await free(), [36, 56, 30]);
     await run({ action: 'end' });

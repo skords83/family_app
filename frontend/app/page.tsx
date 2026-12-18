@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import { CinemaStrip } from '@/components/CinemaStrip';
 import { useDonetickBoard } from '@/hooks/useDonetickBoard';
 import { useSSE } from '@/hooks/useSSE';
 import type { SSEEvent } from '@/hooks/useSSE';
@@ -15,11 +16,49 @@ import Link from 'next/link';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? '';
 
-interface User { id: string; name: string; avatar: string; photo?: string; color: string; points: number; role: string; tasks_total?: number; tasks_done?: number; }
-interface TaskInstance { id: string; title: string; points: number; assigned_to: string; completed_at: string | null; due_time?: string | null; available_from?: string | null; }
-interface CalendarEvent { id: string; title: string; start: string; end: string; allDay: boolean; color?: string; calendarName?: string; }
+interface User {
+  id: string;
+  name: string;
+  avatar: string;
+  photo?: string;
+  color: string;
+  points: number;
+  role: string;
+  tasks_total?: number;
+  tasks_done?: number;
+}
+interface TaskInstance {
+  id: string;
+  title: string;
+  points: number;
+  assigned_to: string;
+  completed_at: string | null;
+  due_time?: string | null;
+  available_from?: string | null;
+}
+interface CalendarEvent {
+  id: string;
+  title: string;
+  start: string;
+  end: string;
+  allDay: boolean;
+  color?: string;
+  calendarName?: string;
+}
 type WasteType = 'bioabfall' | 'restmuell' | 'papier' | 'wertstoff';
-interface WasteTodayData { active: boolean; events: { id: string; source: string; type: WasteType; date: string; title: string; fetched_at: string; }[]; next: { id: string; source: string; type: WasteType; date: string; title: string; fetched_at: string; } | null; fetched_at: string; }
+interface WasteTodayData {
+  active: boolean;
+  events: { id: string; source: string; type: WasteType; date: string; title: string; fetched_at: string }[];
+  next: {
+    id: string;
+    source: string;
+    type: WasteType;
+    date: string;
+    title: string;
+    fetched_at: string;
+  } | null;
+  fetched_at: string;
+}
 interface BirthdaysData {
   today: { name: string; age: number | null } | null;
   upcoming: { name: string; age: number | null; daysUntil: number }[];
@@ -27,13 +66,111 @@ interface BirthdaysData {
 }
 
 const PASTELS: Record<string, string> = {
-  '#e85d3a':'#fff5f3','#4a9eed':'#f0f7ff','#5cb85c':'#f2fbf2',
-  '#9b59b6':'#f8f2fd','#f0a500':'#fffbf0','#00bcd4':'#f0fbfd',
-  '#f59e0b':'#fffbeb','#3b82f6':'#eff6ff','#10b981':'#f0fdf4',
-  '#ec4899':'#fdf2f8','#6366f1':'#eef2ff',
+  '#e85d3a': '#fff5f3',
+  '#4a9eed': '#f0f7ff',
+  '#5cb85c': '#f2fbf2',
+  '#9b59b6': '#f8f2fd',
+  '#f0a500': '#fffbf0',
+  '#00bcd4': '#f0fbfd',
+  '#f59e0b': '#fffbeb',
+  '#3b82f6': '#eff6ff',
+  '#10b981': '#f0fdf4',
+  '#ec4899': '#fdf2f8',
+  '#6366f1': '#eef2ff',
 };
 
-const MAX_VISIBLE_TASKS = 5;
+type DailyRow = TaskInstance & { pending?: boolean; date?: string };
+function TaskList({
+  rows,
+  clock,
+  today,
+  remote,
+  color,
+}: {
+  rows: DailyRow[];
+  clock: string;
+  today?: string;
+  remote: boolean;
+  color: string;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(180);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const observer = new ResizeObserver(([entry]) => setHeight(Math.floor(entry.contentRect.height)));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  const rowHeight = Math.min(36, Math.max(25, Math.floor(height / Math.max(1, rows.length))));
+  const limit =
+    rows.length * rowHeight <= height ? rows.length : Math.max(0, Math.floor((height - 21) / rowHeight));
+  const status = (t: DailyRow) =>
+    t.pending
+      ? 'Wartet auf Eltern'
+      : today && t.date && t.date < today
+        ? 'Nachholen'
+        : t.due_time && clock > t.due_time
+          ? 'Abgelaufen'
+          : t.available_from && clock < t.available_from
+            ? 'ab ' + t.available_from
+            : '';
+  const rank = (t: DailyRow) => {
+    const label = status(t);
+    return label === 'Abgelaufen' ? 3 : t.pending ? 1 : label.startsWith('ab ') ? 2 : 0;
+  };
+  const ordered = [...rows].sort((a, b) => rank(a) - rank(b));
+  return (
+    <div ref={ref} className="min-h-0 flex-1 overflow-hidden">
+      {ordered.slice(0, limit).map((t) => {
+        const label = status(t),
+          locked = label.startsWith('ab ');
+        return (
+          <div
+            key={t.id}
+            className="flex items-center gap-2"
+            style={{
+              height: rowHeight,
+              fontSize: 'clamp(14px,1.08vw,20px)',
+              color: locked ? '#545052' : '#242127',
+            }}
+          >
+            <span style={{ width: 16, flexShrink: 0, display: 'flex', justifyContent: 'center' }}>
+              {locked ? (
+                <svg
+                  aria-label="Gesperrt"
+                  width="15"
+                  height="16"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                >
+                  <rect x="2.5" y="7" width="11" height="8" rx="2" />
+                  <path d="M5 7V4a3 3 0 016 0v3" />
+                </svg>
+              ) : (
+                <span
+                  style={{ width: 5, height: 16, borderRadius: 4, background: t.pending ? '#ae641c' : color }}
+                />
+              )}
+            </span>
+            <span className="flex-1 truncate" title={t.title}>
+              {t.title}
+            </span>
+            <span
+              className="shrink-0"
+              style={{ fontSize: '0.88em', color: t.pending ? '#834b14' : '#545052' }}
+            >
+              {label || (remote ? t.due_time && 'bis ' + t.due_time : t.points + ' Pkt.')}
+            </span>
+          </div>
+        );
+      })}
+      {limit < rows.length && <div className="text-sm font-semibold">+ {rows.length - limit} weitere</div>}
+    </div>
+  );
+}
 
 // Avatar mit Fortschritts-Ring — das einzige Fortschritts-Signal pro Person
 function AvatarRing({ user, pct, size = 56 }: { user: User; pct: number; size?: number }) {
@@ -46,7 +183,14 @@ function AvatarRing({ user, pct, size = 56 }: { user: User; pct: number; size?: 
   return (
     <div style={{ position: 'relative', width: size, height: size, flexShrink: 0 }}>
       <svg width={size} height={size} style={{ transform: 'rotate(-90deg)', display: 'block' }}>
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(0,0,0,0.08)" strokeWidth={stroke} />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          stroke="rgba(0,0,0,0.08)"
+          strokeWidth={stroke}
+        />
         {pct > 0 && (
           <circle
             cx={size / 2}
@@ -77,9 +221,15 @@ function AvatarRing({ user, pct, size = 56 }: { user: User; pct: number; size?: 
           fontSize: Math.round(inner * 0.42),
         }}
       >
-        {user.photo
-          ? <img src={user.photo} alt={user.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-          : <span>{user.avatar}</span>}
+        {user.photo ? (
+          <img
+            src={user.photo}
+            alt={user.name}
+            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+          />
+        ) : (
+          <span>{user.avatar}</span>
+        )}
       </div>
     </div>
   );
@@ -88,8 +238,10 @@ function AvatarRing({ user, pct, size = 56 }: { user: User; pct: number; size?: 
 /** Current Berlin time as "HH:MM" string. */
 function nowHHMM(): string {
   return new Date().toLocaleTimeString('de-DE', {
-    hour: '2-digit', minute: '2-digit',
-    timeZone: 'Europe/Berlin', hour12: false,
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Europe/Berlin',
+    hour12: false,
   });
 }
 
@@ -110,21 +262,26 @@ export default function HomePage() {
   const fetchAll = useCallback(async () => {
     try {
       const [ur, tr, cr, mr, wasteR, birthdaysR] = await Promise.allSettled([
-        fetch(`${API_BASE}/api/users`).then(r => r.json()),
-        fetch(`${API_BASE}/api/tasks/today`).then(r => r.json()),
-        fetch(`${API_BASE}/api/widgets/calendar`).then(r => r.json()),
-        fetch(`${API_BASE}/api/widgets/meals?range=month`).then(r => r.json()),
-        fetch(`${API_BASE}/api/widgets/waste/today`).then(r => r.json()),
-        fetch(`${API_BASE}/api/widgets/birthdays`).then(r => r.json()),
+        fetch(`${API_BASE}/api/users`).then((r) => r.json()),
+        fetch(`${API_BASE}/api/tasks/today`).then((r) => r.json()),
+        fetch(`${API_BASE}/api/widgets/calendar`).then((r) => r.json()),
+        fetch(`${API_BASE}/api/widgets/meals?range=month`).then((r) => r.json()),
+        fetch(`${API_BASE}/api/widgets/waste/today`).then((r) => r.json()),
+        fetch(`${API_BASE}/api/widgets/birthdays`).then((r) => r.json()),
       ]);
       if (ur.status === 'fulfilled' && Array.isArray(ur.value)) setUsers(ur.value);
       if (tr.status === 'fulfilled' && Array.isArray(tr.value)) setTasks(tr.value);
-      if (cr.status === 'fulfilled' && cr.value?.events) setCalendar({ events: cr.value.events, fetched_at: cr.value.fetched_at });
-      if (mr.status === 'fulfilled' && mr.value?.byDate) setMeals({ byDate: mr.value.byDate, fetched_at: mr.value.fetched_at });
+      if (cr.status === 'fulfilled' && cr.value?.events)
+        setCalendar({ events: cr.value.events, fetched_at: cr.value.fetched_at });
+      if (mr.status === 'fulfilled' && mr.value?.byDate)
+        setMeals({ byDate: mr.value.byDate, fetched_at: mr.value.fetched_at });
       if (wasteR.status === 'fulfilled' && wasteR.value?.fetched_at) setWaste(wasteR.value);
       if (birthdaysR.status === 'fulfilled' && birthdaysR.value?.fetched_at) setBirthdays(birthdaysR.value);
-    } catch (e) { console.error(e); }
-    finally { setLoading(false); }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -140,12 +297,12 @@ export default function HomePage() {
   }, []);
 
   const fetchTasks = useCallback(async () => {
-    const res = await fetch(`${API_BASE}/api/tasks/today`).then(r => r.json());
+    const res = await fetch(`${API_BASE}/api/tasks/today`).then((r) => r.json());
     if (Array.isArray(res)) setTasks(res);
   }, []);
 
   const fetchUsers = useCallback(async () => {
-    const res = await fetch(`${API_BASE}/api/users`).then(r => r.json());
+    const res = await fetch(`${API_BASE}/api/users`).then((r) => r.json());
     if (Array.isArray(res)) setUsers(res);
   }, []);
 
@@ -155,22 +312,25 @@ export default function HomePage() {
     const appliance = event.data?.appliance as 'washer' | 'dryer' | undefined;
     if (appliance !== 'washer' && appliance !== 'dryer') return;
     const id = ++toastIdRef.current;
-    setApplianceToasts(prev => [...prev, { id, appliance }]);
+    setApplianceToasts((prev) => [...prev, { id, appliance }]);
   }, []);
 
   const dismissApplianceToast = useCallback((id: number) => {
-    setApplianceToasts(prev => prev.filter(t => t.id !== id));
+    setApplianceToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const handleNfcScan = useCallback((event: SSEEvent) => {
-    const scannedUser = event.data?.user as { id?: string; role?: string } | undefined;
-    const userId = scannedUser?.id;
-    if (userId) {
-      const key = scannedUser?.role === 'parent' ? 'parent' : String(userId);
-      sessionStorage.setItem('nfc_unlocked_for', key);
-      router.push(`/user/${userId}`);
-    }
-  }, [router]);
+  const handleNfcScan = useCallback(
+    (event: SSEEvent) => {
+      const scannedUser = event.data?.user as { id?: string; role?: string } | undefined;
+      const userId = scannedUser?.id;
+      if (userId) {
+        const key = scannedUser?.role === 'parent' ? 'parent' : String(userId);
+        sessionStorage.setItem('nfc_unlocked_for', key);
+        router.push(`/user/${userId}`);
+      }
+    },
+    [router],
+  );
 
   useSSE({
     task_updated: fetchTasks,
@@ -181,30 +341,27 @@ export default function HomePage() {
     appliance_done: handleApplianceDone,
   });
 
+  const source: DailyRow[] = board.enabled === false ? tasks : board.tasks;
+  const compact = users.filter((u) => u.role === 'parent' && !source.some((t) => t.assigned_to === u.id));
+  const cards = users.filter((u) => !compact.includes(u));
+  const columns = cards.length > 4 ? 3 : cards.length === 1 ? 1 : 2;
   return (
-    <div style={{ height: '100vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+    <div style={{ height: '100dvh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
       <ApplianceToastContainer notifications={applianceToasts} onDismiss={dismissApplianceToast} />
       <PageHeader variant="home" />
-      {board.cinema && <div className="mx-6 mb-2 px-4 py-2 rounded-xl bg-amber-50 flex items-center justify-between gap-3">
-        <strong className="truncate">{({ parents: 'Elternkino', rotation: 'Wunschkino', children: 'Kinderwahl' } as Record<string,string>)[board.cinema.mode ?? ''] ?? 'Familienkino'} · {board.cinema.date.split('-').reverse().join('.')}{board.cinema.title && ' · ' + board.cinema.title}</strong>
-        {board.cinema.goal > 0 && <>
-          <progress className="flex-1 accent-amber-600" value={board.cinema.saved} max={board.cinema.goal}/>
-          <span>Extras · {board.cinema.saved} von {board.cinema.goal} · noch {board.cinema.goal-board.cinema.saved} Pkt.</span>
-        </>}
-      </div>}
+      {board.cinema && <CinemaStrip cinema={board.cinema} />}
 
       <div
         style={{
           flex: 1,
           minHeight: 0,
           display: 'grid',
-          gridTemplateColumns: '440px 1fr',
+          gridTemplateColumns: 'clamp(290px, 28vw, 440px) minmax(0, 1fr)',
           gap: 16,
           padding: '0 24px 24px',
           overflow: 'hidden',
         }}
       >
-
         {/* ── LINKS: HEUTE (Kalender + Essensplan + Müll) ── */}
         <div style={{ minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <BirthdayWidget data={birthdays} loading={loading} />
@@ -222,138 +379,89 @@ export default function HomePage() {
           </div>
         </div>
 
-        {/* ── RECHTS: FAMILIE (3×2-Raster) ── */}
-        <div style={{ minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-          {!loading && users.length > 0 && (
+        <div className="min-h-0 flex flex-col gap-3">
+          {!loading && cards.length > 0 && (
             <div
+              className="grid flex-1 min-h-0 gap-3"
               style={{
-                flex: 1,
-                minHeight: 0,
-                display: 'grid',
-                gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-                gridAutoRows: '1fr',
-                gap: 14,
+                gridTemplateColumns: 'repeat(' + columns + ',minmax(0,1fr))',
+                gridAutoRows: 'minmax(0,1fr)',
               }}
             >
-              {users.map(user => {
-                const userTasks: (TaskInstance & {pending?: boolean; date?: string})[] =
-                  (board.enabled === false ? tasks : board.tasks).filter(t => t.assigned_to === user.id);
-                const done = userTasks.filter(t => t.completed_at);
-                const pending = userTasks.filter(t => !t.completed_at);
-                // Split pending into unlocked, locked, and expired
-                const expired = pending.filter(t => !!t.due_time && currentTime > t.due_time);
-                const active = board.enabled ? pending : pending.filter(t => !t.due_time || currentTime <= t.due_time);
-                const unlocked = active.filter(t => !t.available_from || currentTime >= t.available_from);
-                const locked = active.filter(t => !!t.available_from && currentTime < t.available_from);
-                // Expired tasks are hidden — only show what's still doable
-                const sortedPending = board.enabled ? [...unlocked, ...locked].sort((a,b) => Number(a.pending) - Number(b.pending)) : [...unlocked, ...locked];
-                const visibleTotal = active.length + done.length;
-                const pct = visibleTotal ? Math.round(done.length / visibleTotal * 100) : 0;
-                const bg = PASTELS[user.color] ?? `${user.color}18`;
-                const allDone = userTasks.length > 0 && active.length === 0;
-                const hint = allDone || userTasks.length === 0 ? 'Aufgaben ansehen' : 'Aufgaben abhaken';
-
+              {cards.map((user) => {
+                const own = source.filter((t) => t.assigned_to === user.id);
+                const done = own.filter((t) => t.completed_at).length;
+                const open = own.filter(
+                  (t) => !t.completed_at && (board.enabled || !t.due_time || currentTime <= t.due_time),
+                );
+                const count = done + open.length;
+                const pct = count ? Math.round((done / count) * 100) : 0;
                 return (
                   <Link
                     key={user.id}
-                    href={`/user/${user.id}`}
-                    className="rounded-2xl p-4 flex flex-col active:opacity-75 transition-opacity"
-                    style={{ background: bg, border: '0.5px solid var(--family-border)', minHeight: 0 }}
+                    href={'/user/' + user.id}
+                    className="rounded-2xl flex flex-col min-h-0 overflow-hidden border border-black/5 active:opacity-75"
+                    style={{
+                      padding: 'clamp(10px,1vw,20px)',
+                      background: PASTELS[user.color] ?? user.color + '18',
+                    }}
                   >
-                    {/* Kopf: Ring-Avatar + Name + Punkte */}
-                    <div className="flex items-center gap-3 mb-3 flex-shrink-0">
-                      <AvatarRing user={user} pct={pct} />
-                      <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-3 mb-2">
+                      <AvatarRing user={user} pct={pct} size={48} />
+                      <div className="flex-1 min-w-0">
                         <div
-                          className="font-sans font-medium truncate"
-                          style={{ fontSize: 16, color: '#1a1814', lineHeight: 1.2 }}
+                          className="truncate font-semibold"
+                          style={{ fontSize: 'clamp(18px,1.3vw,26px)' }}
                         >
                           {user.name}
                         </div>
-                        <div className="font-sans" style={{ fontSize: 12, color: '#a09d99' }}>
-                          {visibleTotal > 0 && `${done.length}/${visibleTotal} erledigt`}{board.enabled !== undefined && !board.shop && <> · {user.points} Pkt.</>}
+                        <div className="text-sm text-stone-700">
+                          {count > 0 && done + ' von ' + count + ' erledigt'}
+                          {board.enabled !== undefined &&
+                            !board.shop &&
+                            (count ? ' · ' : '') + user.points + ' Pkt.'}
                         </div>
                       </div>
-                    </div>
-
-                    {/* Offene Aufgaben — reine Liste, kein Abhaken hier */}
-                    <div className="flex-1 min-h-0 flex flex-col overflow-hidden" style={{ gap: 3 }}>
-                      {userTasks.length === 0 && (
-                        <p className="font-sans" style={{ fontSize: 13, color: '#a09d99' }}>
-                          {board.error || (board.enabled === undefined ? 'Aufgaben werden geladen …' : 'Keine Aufgaben heute')}
-                        </p>
-                      )}
-
-                      {allDone && (
-                        <div className="flex items-center gap-2 py-1">
-                          <i
-                            className="ti ti-circle-check"
-                            style={{ fontSize: 20, color: user.color }}
-                            aria-hidden="true"
-                          />
-                          <span className="font-sans font-medium" style={{ fontSize: 14, color: user.color }}>
-                            Alles erledigt!
-                          </span>
-                        </div>
-                      )}
-
-                      {sortedPending.slice(0, MAX_VISIBLE_TASKS).map(task => {
-                        const isLocked = !task.pending && !!task.available_from && currentTime < task.available_from;
-                        return (
-                          <div key={task.id} className="flex items-center gap-2.5 py-1" style={{ opacity: isLocked ? 0.4 : 1 }}>
-                            {isLocked ? (
-                              <i
-                                className="ti ti-lock"
-                                style={{ fontSize: 12, color: '#a09d99', flexShrink: 0, width: 4, marginLeft: 0 }}
-                                aria-hidden="true"
-                              />
-                            ) : (
-                              <span
-                                style={{ width: 4, height: 20, borderRadius: 2, background: user.color, flexShrink: 0 }}
-                              />
-                            )}
-                            <span
-                              className="font-sans flex-1 truncate"
-                              style={{ fontSize: 14, color: isLocked ? '#a09d99' : '#1a1814' }}
-                            >
-                              {task.title}
-                              {task.pending && ' · Wartet auf Eltern'}
-                              {!task.pending && board.today && task.date && task.date < board.today && ' · Nachholen'}
-                              {!task.pending && board.today && task.date === board.today && task.due_time && task.due_time < currentTime && ' · Abgelaufen'}
-                              {isLocked && (
-                                <span className="font-sans ml-1.5" style={{ fontSize: 11, color: '#c0bcb8' }}>
-                                  ab {task.available_from}
-                                </span>
-                              )}
-                            </span>
-                            <span
-                              className="font-sans flex-shrink-0 flex items-center gap-0.5"
-                              style={{ fontSize: 12, color: '#a09d99' }}
-                            >
-                              {board.enabled ? (task.pending ? '⏳' : task.due_time) : <><i className="ti ti-star" style={{ fontSize: 10, color: isLocked ? '#d8d4ce' : '#c9a020' }} aria-hidden="true" />
-                              {task.points}</>}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    {/* Fuß: links Überhang, rechts Hinweis auf Kind-Modus — eine Zeile, kein Überlapp */}
-                    <div
-                      className="flex items-center justify-between gap-2 mt-2 flex-shrink-0"
-                      style={{ fontSize: 12, color: '#a09d99' }}
-                    >
-                      <span className="font-sans truncate">
-                        {sortedPending.length > MAX_VISIBLE_TASKS ? `+ ${sortedPending.length - MAX_VISIBLE_TASKS} weitere` : ''}
-                      </span>
-                      <span className="font-sans flex items-center gap-1 flex-shrink-0">
-                        {hint}
-                        <i className="ti ti-chevron-right" style={{ fontSize: 13 }} aria-hidden="true" />
+                      <span className="text-sm font-semibold text-stone-700">
+                        {open.length ? 'Aufgaben öffnen' : 'Profil'} ›
                       </span>
                     </div>
+                    {open.length ? (
+                      <TaskList
+                        rows={open}
+                        clock={currentTime}
+                        today={board.today}
+                        remote={!!board.enabled}
+                        color={user.color}
+                      />
+                    ) : (
+                      <p className="m-auto text-stone-700">
+                        {board.error ||
+                          (board.enabled === undefined
+                            ? 'Aufgaben werden geladen …'
+                            : done
+                              ? '✓ Alles erledigt!'
+                              : 'Keine Aufgaben heute')}
+                      </p>
+                    )}
                   </Link>
                 );
               })}
+            </div>
+          )}
+          {!loading && compact.length > 0 && (
+            <div className="flex gap-3 shrink-0">
+              {compact.map((user) => (
+                <Link
+                  className="flex flex-1 items-center gap-3 rounded-xl px-3 py-1.5 bg-white border border-black/5"
+                  key={user.id}
+                  href={'/user/' + user.id}
+                >
+                  <AvatarRing user={user} pct={0} size={36} />
+                  <strong className="flex-1 truncate">{user.name}</strong>
+                  <span className="text-sm text-stone-700">Profil ›</span>
+                </Link>
+              ))}
             </div>
           )}
 
@@ -362,13 +470,12 @@ export default function HomePage() {
               className="grid gap-3.5 flex-1"
               style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gridAutoRows: '1fr' }}
             >
-              {[0, 1, 2, 3, 4, 5].map(i => (
+              {[0, 1, 2, 3, 4, 5].map((i) => (
                 <div key={i} className="rounded-2xl animate-pulse" style={{ background: '#e8e4de' }} />
               ))}
             </div>
           )}
         </div>
-
       </div>
     </div>
   );

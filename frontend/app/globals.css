@@ -61,3 +61,47 @@ body {
   --today-image-width: var(--today-thumb-size, 48px);
 }
 .today-recipes[data-layout='compact'] .today-highlighted > :last-child { flex: 1; }
+
+.cinema-strip {
+  margin: 0 24px 12px;
+  background: #ede3d5;
+  border-radius: 16px;
+  overflow: hidden;
+  display: flex;
+  flex: none;
+}
+.cinema-heading {
+  background: #382c38;
+  color: #fffaf0;
+  text-align: left;
+  padding: 8px 18px;
+  width: clamp(210px, 17vw, 320px);
+  flex: none;
+}
+.cinema-items {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 208px), 1fr));
+  padding: 6px;
+  gap: 6px;
+  max-height: 132px;
+  overflow: auto;
+  min-width: 0;
+}
+.cinema-items button {
+  min-width: 0;
+  min-height: 54px;
+  padding: 7px 12px;
+  border-radius: 11px;
+  font-size: clamp(14px, .95vw, 17px);
+}
+.cinema-strip button:hover { filter: brightness(.96); }
+.cinema-strip button:focus-visible { outline: 3px solid #e08c32; outline-offset: -3px; }
+@media (max-width: 1200px), (max-height: 770px) {
+  .cinema-items { display: flex; overflow-x: auto; }
+  .cinema-items button { flex: 1 0 212px; }
+}
+@media (max-width: 720px) {
+  .cinema-strip { flex-direction: column; margin: 0 12px 10px; }
+  .cinema-heading { width: 100%; }
+}

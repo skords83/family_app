@@ -14,9 +14,18 @@ export type BoardTask = {
   completed_at: string | null;
   points: number;
 };
+export type CinemaItem = { id: string; title: string; goal: number; saved: number; stage: string };
+export type Cinema = {
+  items?: CinemaItem[];
+  mode?: string;
+  title?: string;
+  date: string;
+  goal: number;
+  saved: number;
+};
 type State = {
   shop?: boolean;
-  cinema?: { mode?: string; title?: string; date: string; goal: number; saved: number };
+  cinema?: Cinema;
   enabled?: boolean;
   configured?: boolean;
   today?: string;

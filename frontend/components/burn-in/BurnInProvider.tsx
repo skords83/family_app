@@ -1,6 +1,7 @@
 "use client";
 
-import { ReactNode } from "react";
+import { useNightMode } from "./NightControl";
+import { ReactNode, useEffect } from "react";
 import { useBurnInProtection } from "../../hooks/useBurnInProtection";
 import { Screensaver } from "./Screensaver";
 import { BurnInConfig, DEFAULT_CONFIG } from "./config";
@@ -11,9 +12,13 @@ interface BurnInProviderProps {
 }
 
 export function BurnInProvider({ children, config }: BurnInProviderProps) {
+  const nightMode = useNightMode();
   const mergedConfig: BurnInConfig = { ...DEFAULT_CONFIG, ...config };
   const { shift, isNight, nightBrightness, showScreensaver, dismissScreensaver } =
     useBurnInProtection(mergedConfig);
+  useEffect(() => {
+    if (showScreensaver) window.dispatchEvent(new Event("family:screensaver"));
+  }, [showScreensaver]);
 
   return (
     <>
@@ -33,7 +38,7 @@ export function BurnInProvider({ children, config }: BurnInProviderProps) {
       </div>
 
       {/* Nacht-Dimm: dunkle Overlay-Ebene */}
-      {isNight && (
+      {isNight && nightMode === "auto" && (
         <div
           aria-hidden
           style={{

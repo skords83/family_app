@@ -107,7 +107,7 @@ function nextTurn(v: View) {
   );
   return order[(order.findIndex((a) => a.id === v.state.last_turn) + 1) % order.length];
 }
-function currentFilm(s: State) {
+function currentFilm(s: Pick<State, 'wishes' | 'cinema'>) {
   return s.wishes.find((w) => w.id === 'kino-01' && w.cinema === s.cinema && (held(w) || w.stage === 'paid'));
 }
 function chooserIds(s: State) {
@@ -172,10 +172,22 @@ export function present(v: View, child?: string) {
 export async function publicCinema() {
   if (!active) return;
   const s: State = (await pool.query('SELECT cinema,wishes,selection FROM family_shop')).rows[0];
+  return cinemaSummary(s);
+}
+export function cinemaSummary(s: Pick<State, 'cinema' | 'wishes' | 'selection'>) {
   if (!s.cinema) return;
   const items = s.wishes.filter((w) => w.cinema === s.cinema && (held(w) || w.stage === 'paid'));
   return {
     date: s.cinema,
+    items: items
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map((w) => ({
+        id: w.id,
+        title: w.title,
+        goal: w.price,
+        saved: total(w),
+        stage: w.stage,
+      })),
     mode: s.selection?.mode ?? (currentFilm(s) ? 'legacy' : 'family'),
     title: s.selection?.approved ? s.selection.title : '',
     goal: items.reduce((sum, w) => sum + w.price, 0),
