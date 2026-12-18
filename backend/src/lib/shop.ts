@@ -1,3 +1,4 @@
+import { getTodayInAppTz } from '../utils/date';
 import { cleanPractice, practiceSchema } from './practice';
 import { randomUUID, createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
@@ -27,6 +28,8 @@ type Wish = Offer & {
   detail: string;
   owner?: string;
   subsidy?: number;
+  paidDay?: string;
+  refundDay?: string;
   amounts: Record<string, number>;
   stage: 'open' | 'approved' | 'paid' | 'cancelled' | 'refunded';
   cinema?: string;
@@ -420,6 +423,11 @@ export async function applyShop(db: DB, v: View, b: Record<string, unknown>, chi
           (refund ? 'Erstattung · ' : 'Einlösung · ') + w.title,
           'wish:' + w.key + ':' + action + ':' + id,
         );
+      }
+      // A fully subsidised wish has no child ledger entry to date its redemption.
+      if (!Object.keys(w.amounts).length) {
+        if (refund) w.refundDay = getTodayInAppTz();
+        else w.paidDay = getTodayInAppTz();
       }
       w.stage = refund ? 'refunded' : 'paid';
     }

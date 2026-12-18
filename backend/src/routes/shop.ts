@@ -1,3 +1,4 @@
+import { pointReport } from '../lib/pointReport';
 import { changePractice, practiceView } from '../lib/practice';
 import { bonusView, changeBonus } from '../lib/bonus';
 import { Router, RequestHandler } from 'express';
@@ -128,9 +129,10 @@ const handle =
           return res.sendStatus(204);
         }
         const view = present(v, grant?.child);
+        const report = parent && req.query.report === '1' ? await pointReport(db, v) : undefined;
         await db.query('COMMIT');
         check(valid(), 'Bitte die Figur neu auflegen.');
-        return res.json({ ...view, grant: grant?.id, ttl: grant ? grant.expires - Date.now() : undefined });
+        return res.json({ ...view, report, grant: grant?.id, ttl: grant ? grant.expires - Date.now() : undefined });
       } catch (e) {
         await db.query('ROLLBACK');
         throw e;

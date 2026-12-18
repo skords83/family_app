@@ -1,4 +1,5 @@
 'use client';
+import { PointReport, type Report } from './PointReport';
 import { CoinPicker, Coins, coinsByAge } from './ShopPoints';
 import { RewardIcon } from './RewardIcon';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -25,6 +26,7 @@ type Wish = Offer & {
   amounts?: Record<string, number>;
 };
 export type View = {
+  report?: Report;
   selection?: {
     mode: string;
     title: string;
@@ -312,7 +314,7 @@ export function FamilyShop({ authFetch, focusWish, profile, scan, points, birthd
   const read = useCallback(async () => {
     const n = ++seq.current;
     try {
-      const r = await request(url, { cache: 'no-store', headers: profile ? { 'X-Profile': profile } : {} });
+      const r = await request(points && authFetch ? url + '?report=1' : url, { cache: 'no-store', headers: profile ? { 'X-Profile': profile } : {} });
       if (!r.ok)
         throw Error(
           r.status === 403
@@ -327,7 +329,7 @@ export function FamilyShop({ authFetch, focusWish, profile, scan, points, birthd
         tell(e instanceof Error ? e.message : 'Verbindung prüfen.');
       }
     }
-  }, [profile, url, request]);
+  }, [profile, url, request, points, authFetch]);
   useEffect(() => {
     tell('');
     void read();
@@ -471,6 +473,7 @@ export function FamilyShop({ authFetch, focusWish, profile, scan, points, birthd
   return (
     <fieldset disabled={busy} className="min-w-0 space-y-3">
       <p role="status">{busy ? 'Speichere …' : message}</p>
+      {points && authFetch && v.report && <PointReport report={v.report} />}
       {v.me ? (
         <>
           <div className={box}>
