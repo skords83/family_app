@@ -1,3 +1,4 @@
+import { allBreaks, pauseTask, hint, keepLunch } from './schoolDays';
 import { pool } from '../db/pool';
 import { Child, checkedOrigin, fetchTaskData, fetchHistory, linkChildren, SyncError } from './donetick';
 import { formatDateInAppTz, getTodayInAppTz } from '../utils/date';
@@ -33,9 +34,11 @@ export async function readBoard(includeCredits = false) {
   if (!links.length || links.some((c) => !c.remote))
     throw new SyncError('Bitte zuerst alle Kinder zuordnen.');
   const today = getTodayInAppTz();
+  const school = allBreaks();
   const tasks = snapshot.tasks.flatMap((t) => {
     const owner = links.find((c) => c.remote === t.owner);
     if (!owner || !regularId(t.id) || !t.date || (!t.pending && t.date > today)) return [];
+    if (pauseTask(t, school, keepLunch(owner.id))) return [];
     return [
       {
         id: 'dt-' + t.id,
@@ -96,7 +99,7 @@ export async function readBoard(includeCredits = false) {
     }
   }
   tasks.sort((a, b) => a.date.localeCompare(b.date) || (a.due_time ?? '').localeCompare(b.due_time ?? ''));
-  return { today, tasks };
+  return { today, tasks, schoolHint: hint(today, school) };
 }
 export async function setBoard(enabled: boolean) {
   await setup();

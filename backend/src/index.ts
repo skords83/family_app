@@ -19,7 +19,8 @@ import { configRouter } from './routes/config';
 import { birthdaysRouter } from './routes/birthdays';
 import { authRouter } from './routes/auth';
 import { weatherRouter } from './widgets/weather';
-import { caldavRouter } from './widgets/caldav';
+import { startSchoolDays } from './lib/schoolDays';
+import { caldavRouter, startSchoolCalendar } from './widgets/caldav';
 import { norishRouter } from './widgets/norish';
 import { immichRouter } from './widgets/immich';
 import { wasteRouter, fetchAndStoreWasteEvents } from './widgets/waste';
@@ -86,6 +87,8 @@ async function runMigrations(): Promise<void> {
 async function start(): Promise<void> {
   try {
     await runMigrations();
+    await startSchoolDays();
+    startSchoolCalendar();
     await initializeShop();
     void syncShop();
     setInterval(() => void syncShop(), 60000).unref();

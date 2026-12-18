@@ -1,5 +1,6 @@
 'use client';
 
+import SchoolDays from './SchoolDays';
 import { useEffect, useState } from 'react';
 
 const endpoint = (process.env.NEXT_PUBLIC_API_URL ?? '') + '/api/widgets/calendar/visibility';
@@ -77,6 +78,7 @@ export default function CalendarSettings({ authFetch }: Props) {
       {error && <p role="alert" className="text-red-700 text-sm">{error}</p>}
       <button type="button" className="text-sm font-semibold py-2 underline" disabled={busy}
         onClick={() => setReload(value => value + 1)}>Liste aktualisieren</button>
+      <SchoolDays authFetch={authFetch} />
     </section>
   );
 }

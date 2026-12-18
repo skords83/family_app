@@ -1,3 +1,5 @@
+import { formatDateInAppTz } from '../utils/date';
+import { saveFamily, familyUnavailable } from '../lib/schoolDays';
 import { createHash } from 'node:crypto';
 import { requireParentAuth } from '../middleware/auth';
 import { emitSSE } from '../sse';
@@ -133,12 +135,10 @@ export function parseICSEvents(icsData: string, color: string, calendarName: str
         ? new Date(event.end).getTime() - originalStart.getTime()
         : 0;
 
-    const allDay =
-      event.start instanceof Date &&
-      event.start.getHours() === 0 &&
-      event.start.getMinutes() === 0 &&
-      event.start.getSeconds() === 0 &&
-      (event as any).datetype === 'date';
+    const allDay = event.datetype === 'date';
+    // RRULE expands DATE at UTC midnight, whereas EXDATE/RECURRENCE-ID
+    // may use local midnight. Compare calendar days for date-only series.
+    const occurrenceKey = (d: Date) => allDay ? Date.parse(formatDateInAppTz(d)) : d.getTime();
 
     // node-ical löst DTSTART (und EXDATE/RECURRENCE-ID) korrekt DST-bewusst nach
     // UTC auf. Das eigentliche Problem sitzt in RRULE: rrule.between() wiederholt
@@ -180,7 +180,7 @@ export function parseICSEvents(icsData: string, color: string, calendarName: str
           // die per-Occurrence korrigierte startDate unten verglichen werden.
           const ex = (event as any).exdate;
           for (const d of Object.values(ex) as unknown[]) {
-            if (d instanceof Date) exdates.add(d.getTime());
+            if (d instanceof Date) exdates.add(occurrenceKey(d));
           }
         }
 
@@ -199,10 +199,10 @@ export function parseICSEvents(icsData: string, color: string, calendarName: str
             const recurrenceId: Date | undefined = override.recurrenceid;
             if (!(recurrenceId instanceof Date)) continue;
             if (override.status === 'CANCELLED') {
-              exdates.add(recurrenceId.getTime());
+              exdates.add(occurrenceKey(recurrenceId));
               continue;
             }
-            overridesByOriginalTime.set(recurrenceId.getTime(), override);
+            overridesByOriginalTime.set(occurrenceKey(recurrenceId), override);
           }
         }
         const handledOverrides = new Set<number>();
@@ -216,20 +216,22 @@ export function parseICSEvents(icsData: string, color: string, calendarName: str
           const startDate = new Date(occ.getTime() + tzOffsetMs - occOffsetMs);
           // Bei UTC-Serien kann die Ausnahme die ursprüngliche UTC-Zeit
           // oder die an die Berliner Sommerzeit angepasste Zeit verwenden.
-          if (exdates.has(startDate.getTime()) || exdates.has(occ.getTime())) {
-            handledOverrides.add(startDate.getTime());
+          const keyTime = occurrenceKey(startDate);
+          if (exdates.has(keyTime) || exdates.has(occ.getTime())) {
+            handledOverrides.add(keyTime);
             handledOverrides.add(occ.getTime());
             continue;
           }
 
-          const override = overridesByOriginalTime.get(startDate.getTime());
+          const override = overridesByOriginalTime.get(keyTime);
           if (override) {
-            handledOverrides.add(startDate.getTime());
+            handledOverrides.add(keyTime);
             events.push(buildOverrideCalendarEvent(override, event.uid ?? key, event.summary, allDay, color, calendarName));
             continue;
           }
 
-          const endDate = new Date(startDate.getTime() + duration);
+          const span = allDay ? Math.round(duration / 86400000) * 86400000 : duration;
+          const endDate = new Date(startDate.getTime() + span);
           events.push(CalendarEventSchema.parse({
             id: `${event.uid ?? key}-${startDate.toISOString()}`,
             title: decodeHtmlEntities(event.summary ?? '(no title)'),
@@ -470,6 +472,7 @@ caldavRouter.patch('/visibility', requireParentAuth, async (req: Request, res: R
       DELETE FROM widget_cache WHERE widget_type = 'calendar'
     `, [id, visible]);
     emitSSE({ type: 'config_updated', data: {} });
+    void syncFamilyCalendar();
     res.json({ id, visible });
   } catch (err) {
     console.error('[caldav] Visibility update failed', err);
@@ -500,6 +503,8 @@ async function fetchCalDAV(visibility: Awaited<ReturnType<typeof getVisibility>>
   }
 
   const selected = calendars.filter(visibility.includes);
+  const family = calendars.find(c => c.name.trim().toLowerCase() === 'familie');
+  let familyEvents: CalendarEvent[] | undefined;
   let successful = 0;
   const allEvents: CalendarEvent[] = [];
 
@@ -507,7 +512,11 @@ async function fetchCalDAV(visibility: Awaited<ReturnType<typeof getVisibility>>
     selected.map(async (cal) => {
       try {
         const { vevents, vtimezones } = await fetchCalendarEvents(cal.url, auth);
-        if (vevents.length === 0) { successful++; return; }
+        if (vevents.length === 0) {
+          if (cal === family) familyEvents = [];
+          successful++;
+          return;
+        }
 
         const userColor = userColors.get(cal.name.toLowerCase());
         const color = userColor ?? cal.color;
@@ -515,6 +524,7 @@ async function fetchCalDAV(visibility: Awaited<ReturnType<typeof getVisibility>>
         const tzBlock = vtimezones.length > 0 ? vtimezones.join('\r\n') + '\r\n' : '';
         const icsContent = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Family Organizer//EN\r\n${tzBlock}${vevents.join('\r\n')}\r\nEND:VCALENDAR`;
         const events = parseICSEvents(icsContent, color, cal.name);
+        if (cal === family) familyEvents = events;
         allEvents.push(...events);
         successful++;
       } catch (err) {
@@ -523,6 +533,11 @@ async function fetchCalDAV(visibility: Awaited<ReturnType<typeof getVisibility>>
     })
   );
 
+  if ((await getVisibility()).cacheKey === visibility.cacheKey) {
+    if (family && !selected.includes(family)) await saveFamily('', []).catch(familyUnavailable);
+    else if (family && familyEvents) await saveFamily(family.name, familyEvents).catch(familyUnavailable);
+    else familyUnavailable();
+  }
   if (selected.length > 0 && successful === 0) {
     throw new Error('All calendar requests failed');
   }
@@ -676,6 +691,19 @@ function refreshCalendar(visibility: Awaited<ReturnType<typeof getVisibility>>) 
     .finally(() => refreshes.delete(key));
   refreshes.set(key, request);
   return request;
+}
+
+export async function syncFamilyCalendar() {
+  try {
+    await refreshCalendar(await getVisibility());
+  } catch {
+    familyUnavailable();
+  }
+}
+
+export function startSchoolCalendar() {
+  void syncFamilyCalendar();
+  setInterval(() => void syncFamilyCalendar(), CACHE_TTL_MS).unref();
 }
 
 // GET /api/widgets/calendar

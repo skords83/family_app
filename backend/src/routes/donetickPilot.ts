@@ -1,3 +1,5 @@
+import { allBreaks, pauseTask, keepLunch, schoolOverview, setLunchExceptions, refreshHolidays } from '../lib/schoolDays';
+import { syncFamilyCalendar } from '../widgets/caldav';
 import { shopActive, publicCinema, syncShop } from '../lib/shop';
 import { boardEnabled, readBoard, regularId, setBoard } from '../lib/donetickBoard';
 import { parse } from 'cookie';
@@ -50,6 +52,24 @@ pilotRouter.get('/board', async (req, res) => {
     return res.sendStatus(503);
   }
 });
+pilotRouter.route('/school-days').all(requireParentAuth, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    const { rows: children } = await pool.query<Child>("SELECT id,name FROM users WHERE role='child' ORDER BY name");
+    if (req.method === 'POST' && req.is('application/json')) {
+      const ids = req.body?.exceptions;
+      if (req.body?.refresh === true) {
+        await Promise.all([syncFamilyCalendar(), refreshHolidays(true)]);
+      } else if (Array.isArray(ids) && ids.length <= children.length && ids.every(id => children.some(c => c.id === id))) {
+        await setLunchExceptions([...new Set<string>(ids)]);
+      } else return res.sendStatus(400);
+    } else if (req.method !== 'GET') return res.sendStatus(405);
+    return res.json({ ...schoolOverview(), children });
+  } catch {
+    return res.sendStatus(503);
+  }
+});
+
 pilotRouter.use((req, res, next) => {
   res.set('Cache-Control', 'private, no-store');
   if (
@@ -156,6 +176,7 @@ async function run(req: Request, res: Response, parent: boolean) {
         .map((t) => t.id)
     : pilotIds();
   const uncertain = new Set<number>();
+  const school = allBreaks();
   const tasks = snapshot.tasks.flatMap((task, i) => {
     const row = raw[i];
     const owner = links.find((c) => c.remote !== null && c.remote === task.owner);
@@ -166,6 +187,7 @@ async function run(req: Request, res: Response, parent: boolean) {
       (!parent && owner.id !== grant?.child)
     )
       return [];
+    if (daily && !parent && pauseTask(task, school, keepLunch(owner.id))) return [];
     return [{ task, row, owner }];
   });
   const stillActive = () => parent || (!!grant && currentGrant(req) === grant);

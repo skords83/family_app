@@ -12,6 +12,7 @@ interface User {
   tasks_total?: number; tasks_done?: number;
 }
 interface PageHeaderProps {
+  schoolHint?: string;
   title?: string;
   variant?: 'home' | 'page';
 }
@@ -34,7 +35,7 @@ function Clock() {
     </div>
   );
 }
-export default function PageHeader({ title, variant = 'page' }: PageHeaderProps) {
+export default function PageHeader({ schoolHint, title, variant = 'page' }: PageHeaderProps) {
   const router = useRouter();
   const now = useClientDate();
   const [users, setUsers] = useState<User[]>([]);
@@ -89,7 +90,9 @@ export default function PageHeader({ title, variant = 'page' }: PageHeaderProps)
             <h1 className="font-normal" style={{ fontSize: 24, color: '#1a1814', fontFamily: 'Georgia, serif' }}>
               {greeting}
             </h1>
-            <p className="text-xs font-sans mt-0.5" style={{ color: '#7a7874' }}>{dateStr}</p>
+            <p className="text-xs font-sans mt-0.5" style={{ color: '#7a7874' }}>{dateStr}
+              {schoolHint && <span className="ml-2 inline-block rounded-full bg-teal-50 px-2 py-0.5 font-semibold text-teal-900">{schoolHint}</span>}
+            </p>
           </>
         ) : (
           <h1 className="font-normal" style={{ fontSize: 20, color: '#1a1814', fontFamily: 'Georgia, serif' }}>

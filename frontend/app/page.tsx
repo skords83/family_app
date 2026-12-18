@@ -350,7 +350,7 @@ export default function HomePage() {
   return (
     <div style={{ height: '100dvh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
       <ApplianceToastContainer notifications={applianceToasts} onDismiss={dismissApplianceToast} />
-      <PageHeader variant="home" />
+      <PageHeader variant="home" schoolHint={board.schoolHint} />
       {board.cinema && <CinemaStrip cinema={board.cinema} />}
 
       <div
