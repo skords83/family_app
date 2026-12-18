@@ -12,6 +12,8 @@ type Account = {
 };
 type Offer = { id: string; title: string; price: number; group: string };
 type Wish = Offer & {
+  seatsTaken?: boolean;
+  subsidy?: number;
   cinema?: string;
   key: string;
   stage: string;
@@ -21,6 +23,16 @@ type Wish = Offer & {
   amounts?: Record<string, number>;
 };
 type View = {
+  selection?: {
+    mode: string;
+    title: string;
+    names?: string;
+    canChoose?: boolean;
+    agreed?: boolean;
+    ready?: boolean;
+    approved: boolean;
+  };
+  nextTurn?: string;
   rev: number;
   started?: string;
   opening?: Account[];
@@ -62,6 +74,83 @@ const stage: Record<string, string> = {
 const date = (v: string) => v.split('-').reverse().join('.');
 type Send = (action: string, data?: Record<string, unknown>) => void;
 
+const modes: Record<string, string> = {
+  family: 'Familienentscheidung',
+  parents: 'Elternkino',
+  rotation: 'Wunschkino',
+  children: 'Kinderwahl',
+  legacy: 'Bisherige Filmauswahl',
+};
+function Selection({ v, send }: { v: View; send: Send }) {
+  const x = v.selection;
+  if (!x || !v.cinema) return null;
+  const chosen = x.mode === 'children' || x.mode === 'rotation';
+  const edit = !v.me && !chosen && x.mode !== 'legacy';
+  return (
+    <div className="space-y-2 bg-amber-50 rounded-xl p-3">
+      <strong>
+        {modes[x.mode]} · {date(v.cinema)}
+      </strong>
+      {x.names && <p>Am Zug · {x.names}</p>}
+      {x.mode === 'children' && !x.names && (
+        <p>
+          Ein oder zwei Kinder können für zusammen 15 Punkte den Film wählen. Ohne Kauf entscheidet die
+          Familie.
+        </p>
+      )}
+      {x.title && (
+        <p>
+          {x.approved ? 'Film' : 'Vorschlag'} · <strong>{x.title}</strong>
+        </p>
+      )}
+      {chosen && !x.approved && x.names && (
+        <p>
+          {!x.title
+            ? 'Die Filmauswahl ist offen.'
+            : x.ready
+              ? 'Die Eltern prüfen den Film.'
+              : 'Die zweite Stimme fehlt noch.'}
+        </p>
+      )}
+      {x.canChoose && x.title && !x.agreed && (
+        <button className={primary} onClick={() => send('agree')}>
+          Ich bin einverstanden
+        </button>
+      )}
+      {(edit || x.canChoose) && (
+        <form
+          className="grid gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void send(edit ? 'setTitle' : 'propose', { detail: new FormData(e.currentTarget).get('film') });
+          }}
+        >
+          <input
+            aria-label="Filmtitel"
+            name="film"
+            required
+            maxLength={90}
+            className={input}
+            placeholder="Filmtitel"
+          />
+          <button className={btn}>
+            {edit ? 'Film festlegen' : x.title ? 'Anderen Film vorschlagen' : 'Film vorschlagen'}
+          </button>
+        </form>
+      )}
+      {!v.me && chosen && !x.approved && x.title && (
+        <div className="flex flex-wrap gap-2">
+          <button className={primary} disabled={!x.ready} onClick={() => send('approveFilm')}>
+            Film freigeben
+          </button>
+          <button className={btn} onClick={() => send('returnFilm')}>
+            Neue Auswahl erbitten
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 function Contribution({ offer, wish, free, send }: { offer: Offer; wish?: Wish; free: number; send: Send }) {
   const mine = wish?.mine ?? 0;
   const rest = offer.price - (wish?.paid ?? 0);
@@ -74,6 +163,7 @@ function Contribution({ offer, wish, free, send }: { offer: Offer; wish?: Wish; 
       <summary className="cursor-pointer font-medium">
         {offer.title} · {offer.price} Pkt.
       </summary>
+      {!!wish?.subsidy && <p>Elternzuschuss · {wish.subsidy} Pkt.</p>}
       {wish?.detail && <p>{wish.detail}</p>}
       {wish && (
         <>
@@ -83,8 +173,16 @@ function Contribution({ offer, wish, free, send }: { offer: Offer; wish?: Wish; 
           </p>
         </>
       )}
-      {!rest ? (
-        <p>{wish?.stage === 'approved' ? 'Freigegeben' : 'Wartet auf Eltern'}</p>
+      {wish?.seatsTaken && !mine && rest > 0 ? (
+        <p>Es wählen schon zwei Kinder. Bei den Snacks kannst du mitmachen.</p>
+      ) : !rest ? (
+        <p>
+          {wish?.stage === 'approved'
+            ? 'Freigegeben'
+            : wish?.id === 'kino-01'
+              ? 'Finanziert · siehe Filmauswahl'
+              : 'Wartet auf Eltern'}
+        </p>
       ) : (
         <div className="space-y-2 mt-2">
           {!personal && (
@@ -121,6 +219,7 @@ function Contribution({ offer, wish, free, send }: { offer: Offer; wish?: Wish; 
   );
 }
 export function FamilyShop({ authFetch, profile, scan, points }: Props) {
+  const [mode, setMode] = useState('family');
   const [view, set] = useState<View>();
   const [busy, working] = useState(false);
   const [message, tell] = useState('');
@@ -233,12 +332,43 @@ export function FamilyShop({ authFetch, profile, scan, points }: Props) {
           .map(([id, n]) => (v.accounts.find((a) => a.id === id)?.name ?? '?') + ' ' + n)
           .join(' · ')}
       </p>
+      {!!w.subsidy && <p>Elternzuschuss · {w.subsidy} Pkt.</p>}
+      {w.stage === 'open' && w.group === 'sparziel' && (
+        <form
+          key={w.key + '-' + v.rev}
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void send('subsidy', {
+              key: w.key,
+              amount: Number(new FormData(e.currentTarget).get('subsidy')),
+            });
+          }}
+        >
+          <label className="grid gap-1">
+            Elternzuschuss gesamt
+            <input
+              name="subsidy"
+              type="number"
+              min={0}
+              required
+              max={w.price - w.paid + (w.subsidy ?? 0)}
+              defaultValue={w.subsidy ?? 0}
+              className={input}
+            />
+          </label>
+          <button className={btn}>Zuschuss speichern</button>
+          <p className="text-sm">Noch {w.price - w.paid} Pkt. offen. Mit 0 entfernst du den Zuschuss.</p>
+        </form>
+      )}
       <div className="flex flex-wrap gap-2">
-        {w.stage === 'open' && w.price === w.paid && (
-          <button className={primary} onClick={() => send('approve', { key: w.key })}>
-            Freigeben
-          </button>
-        )}
+        {w.stage === 'open' &&
+          w.price === w.paid &&
+          !(w.id === 'kino-01' && v.selection?.mode === 'children') && (
+            <button className={primary} onClick={() => send('approve', { key: w.key })}>
+              Freigeben
+            </button>
+          )}
         {w.stage === 'approved' && (
           <button className={primary} onClick={() => send('pay', { key: w.key })}>
             Einlösen und abbuchen
@@ -271,6 +401,7 @@ export function FamilyShop({ authFetch, profile, scan, points }: Props) {
               Du entscheidest, wie viel du gibst. Bei gemeinsamen Wünschen dürfen alle mitmachen.
             </p>
           </div>
+          {v.cinema && <Selection v={v} send={send} />}
           {['kino', 'gemeinsam', 'persoenlich', 'sparziel'].map((g) => {
             const offers = v.catalog.filter(
               (o) =>
@@ -403,7 +534,13 @@ export function FamilyShop({ authFetch, profile, scan, points }: Props) {
             <strong>Familienkino · kostenlos</strong>
             {v.cinema ? (
               <>
-                <p>{date(v.cinema)}</p>
+                <Selection v={v} send={send} />
+                {v.selection?.mode === 'children' && live.some((w) => w.id === 'kino-01') && (
+                  <p className="text-sm">
+                    Für eine kostenlose Familienentscheidung die Filmauswahl unten absagen. Alle Snackbeiträge
+                    bleiben erhalten.
+                  </p>
+                )}
                 <button
                   className={btn}
                   onClick={() => {
@@ -421,6 +558,7 @@ export function FamilyShop({ authFetch, profile, scan, points }: Props) {
                   e.preventDefault();
                   const f = new FormData(e.currentTarget);
                   void send('cinema', {
+                    mode,
                     date: f.get('date'),
                     items: f.getAll('item'),
                     detail: f.get('film'),
@@ -428,14 +566,48 @@ export function FamilyShop({ authFetch, profile, scan, points }: Props) {
                 }}
               >
                 <input aria-label="Kinodatum" type="date" name="date" className={input} required />
+                <strong>Wer wählt den Film?</strong>
+                {['family', 'parents', 'children', 'rotation'].map((key) => (
+                  <label
+                    key={key}
+                    className={
+                      'rounded-xl border p-3 cursor-pointer ' +
+                      (mode === key ? 'bg-amber-50 border-amber-400' : '')
+                    }
+                  >
+                    <input type="radio" name="mode" checked={mode === key} onChange={() => setMode(key)} />{' '}
+                    <strong>{modes[key]}</strong>
+                    <span className="block text-sm">
+                      {key === 'family'
+                        ? 'Alle entscheiden gemeinsam · kostenlos'
+                        : key === 'parents'
+                          ? 'Ihr gebt den Film vor · kostenlos'
+                          : key === 'children'
+                            ? 'Ein oder zwei Kinder · zusammen 15 Punkte'
+                            : 'Reihum · ' + v.nextTurn + ' ist dran · kostenlos'}
+                    </span>
+                  </label>
+                ))}
+                {(mode === 'parents' || mode === 'family') && (
+                  <input
+                    key={mode}
+                    aria-label="Filmtitel"
+                    name="film"
+                    required={mode === 'parents'}
+                    maxLength={90}
+                    className={input}
+                    placeholder={mode === 'parents' ? 'Euer Film' : 'Gemeinsamer Film (optional)'}
+                  />
+                )}
+                <strong>Extras für alle</strong>
                 {v.catalog
-                  .filter((o) => o.group === 'kino')
+                  .filter((o) => o.group === 'kino' && o.id !== 'kino-01')
                   .map((o) => (
                     <label key={o.id}>
                       <input type="checkbox" name="item" value={o.id} /> {o.title} · {o.price} Pkt.
                     </label>
                   ))}
-                <input className={input} name="film" placeholder="Vereinbarter Film bei Filmauswahl" />
+
                 <button className={primary}>Kinoabend öffnen</button>
               </form>
             )}

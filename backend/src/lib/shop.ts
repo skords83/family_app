@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS family_shop(
  singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton), rev int NOT NULL DEFAULT 0,
  started timestamptz, source text, opening jsonb, wishes jsonb NOT NULL DEFAULT '[]',
  cinema text, checked timestamptz, problem text);
+ALTER TABLE family_shop ADD COLUMN IF NOT EXISTS selection jsonb;
+ALTER TABLE family_shop ADD COLUMN IF NOT EXISTS last_turn text;
 INSERT INTO family_shop(singleton) VALUES(true) ON CONFLICT DO NOTHING;`;
 export type DB = Pick<PoolClient, 'query'>;
 type Offer = (typeof catalog)[number];
@@ -21,11 +23,21 @@ type Wish = Offer & {
   key: string;
   detail: string;
   owner?: string;
+  subsidy?: number;
   amounts: Record<string, number>;
   stage: 'open' | 'approved' | 'paid' | 'cancelled' | 'refunded';
   cinema?: string;
 };
+type Selection = {
+  mode: 'family' | 'parents' | 'children' | 'rotation';
+  title: string;
+  turn?: string;
+  votes: string[];
+  approved: boolean;
+};
 type State = {
+  selection: Selection | null;
+  last_turn: string | null;
   rev: number;
   started: Date | null;
   source: string;
@@ -46,7 +58,7 @@ type Account = {
 export function check(value: unknown, message = 'Bitte aktualisieren und erneut prüfen.'): asserts value {
   if (!value) throw new SyncError(message);
 }
-export const total = (w: Wish) => Object.values(w.amounts).reduce((a, b) => a + b, 0);
+export const total = (w: Wish) => (w.subsidy ?? 0) + Object.values(w.amounts).reduce((a, b) => a + b, 0);
 const held = (w: Wish) => w.stage === 'open' || w.stage === 'approved';
 function source() {
   const origin = checkedOrigin(process.env.DONETICK_URL ?? '', process.env.DONETICK_API_TOKEN ?? '');
@@ -89,6 +101,46 @@ export async function loadShop(db: DB, lock = false) {
   return { state, accounts, pending, preview };
 }
 type View = Awaited<ReturnType<typeof loadShop>>;
+function nextTurn(v: View) {
+  const order = [...v.accounts].sort(
+    (a, b) => a.name.localeCompare(b.name, 'de') || a.id.localeCompare(b.id),
+  );
+  return order[(order.findIndex((a) => a.id === v.state.last_turn) + 1) % order.length];
+}
+function currentFilm(s: State) {
+  return s.wishes.find((w) => w.id === 'kino-01' && w.cinema === s.cinema && (held(w) || w.stage === 'paid'));
+}
+function chooserIds(s: State) {
+  const film = currentFilm(s);
+  if (s.selection?.mode === 'rotation' && s.selection.turn) return [s.selection.turn];
+  return s.selection?.mode === 'children' && film && total(film) === film.price
+    ? Object.keys(film.amounts)
+    : [];
+}
+function selectionView(v: View, child?: string) {
+  const s = v.state;
+  if (!s.cinema) return;
+  const x = s.selection;
+  if (!x)
+    return {
+      mode: currentFilm(s) ? 'legacy' : 'family',
+      title: currentFilm(s)?.detail ?? '',
+      approved: true,
+    };
+  const ids = chooserIds(s);
+  return {
+    mode: x.mode,
+    title: x.title,
+    approved: x.approved,
+    names: ids
+      .map((id) => v.accounts.find((a) => a.id === id)?.name)
+      .filter(Boolean)
+      .join(' und '),
+    canChoose: !!child && ids.includes(child) && !x.approved,
+    agreed: !!child && x.votes.includes(child),
+    ready: !!ids.length && ids.every((id) => x.votes.includes(id)),
+  };
+}
 export function present(v: View, child?: string) {
   const { state: s, accounts, pending, preview } = v;
   const me = accounts.find((a) => a.id === child);
@@ -97,13 +149,20 @@ export function present(v: View, child?: string) {
     .filter((w) => !child || ((!w.owner || w.owner === child) && held(w)))
     .map((w) => {
       const { amounts, owner, ...rest } = w;
-      return { ...rest, paid: total(w), ...(child ? { mine: amounts[child] ?? 0 } : { amounts, owner }) };
+      return {
+        ...rest,
+        seatsTaken: w.id === 'kino-01' && Object.keys(amounts).length >= 2,
+        paid: total(w),
+        ...(child ? { mine: amounts[child] ?? 0 } : { amounts, owner }),
+      };
     });
   return {
     catalog,
     rev: s.rev,
     started: s.started,
     cinema: s.cinema,
+    selection: selectionView(v, child),
+    nextTurn: child ? undefined : nextTurn(v)?.name,
     wishes,
     ...(child
       ? { me }
@@ -112,11 +171,13 @@ export function present(v: View, child?: string) {
 }
 export async function publicCinema() {
   if (!active) return;
-  const s: State = (await pool.query('SELECT cinema,wishes FROM family_shop')).rows[0];
+  const s: State = (await pool.query('SELECT cinema,wishes,selection FROM family_shop')).rows[0];
   if (!s.cinema) return;
   const items = s.wishes.filter((w) => w.cinema === s.cinema && (held(w) || w.stage === 'paid'));
   return {
     date: s.cinema,
+    mode: s.selection?.mode ?? (currentFilm(s) ? 'legacy' : 'family'),
+    title: s.selection?.approved ? s.selection.title : '',
     goal: items.reduce((sum, w) => sum + w.price, 0),
     saved: items.reduce((sum, w) => sum + total(w), 0),
   };
@@ -177,7 +238,53 @@ export async function applyShop(db: DB, v: View, b: Record<string, unknown>, chi
     return;
   }
   check(s.started);
-  if (child) {
+  if (
+    action === 'propose' ||
+    action === 'agree' ||
+    action === 'returnFilm' ||
+    action === 'approveFilm' ||
+    action === 'setTitle'
+  ) {
+    const x = s.selection;
+    check(x && s.cinema);
+    const ids = chooserIds(s);
+    if (action === 'setTitle') {
+      check(!child && (x.mode === 'family' || x.mode === 'parents') && detail);
+      x.title = detail;
+      x.approved = true;
+    } else {
+      check(!x.approved && ids.length);
+      if (action === 'propose' || action === 'agree') {
+        check(child && ids.includes(child));
+        if (action === 'propose') {
+          check(detail);
+          x.title = detail;
+          x.votes = [child];
+        } else {
+          check(x.title && !x.votes.includes(child));
+          x.votes.push(child);
+        }
+      } else {
+        check(!child && x.title);
+        if (action === 'returnFilm') {
+          x.title = '';
+          x.votes = [];
+        } else {
+          check(
+            ids.every((id) => x.votes.includes(id)),
+            'Die gemeinsame Auswahl ist noch offen.',
+          );
+          x.approved = true;
+          if (x.mode === 'children') {
+            const film = currentFilm(s);
+            check(film && film.stage === 'open');
+            film.detail = x.title;
+            film.stage = 'approved';
+          }
+        }
+      }
+    }
+  } else if (child) {
     const me = accounts.find((a) => a.id === child);
     check(me && action === 'contribute');
     let w = find();
@@ -187,6 +294,8 @@ export async function applyShop(db: DB, v: View, b: Record<string, unknown>, chi
     }
     check(w.stage === 'open' && (!w.owner || w.owner === child) && total(w) < w.price);
     const old = w.amounts[child] ?? 0;
+    if (w.id === 'kino-01')
+      check(old > 0 || Object.keys(w.amounts).length < 2, 'Es wählen schon zwei Kinder.');
     const value = b.amount;
     check(
       typeof value === 'number' &&
@@ -201,6 +310,18 @@ export async function applyShop(db: DB, v: View, b: Record<string, unknown>, chi
     if (value) w.amounts[child] = value;
     else delete w.amounts[child];
     if (!total(w) && w.group === 'gemeinsam') w.stage = 'cancelled';
+  } else if (action === 'subsidy') {
+    const w = find();
+    check(w?.group === 'sparziel' && w.stage === 'open');
+    const n = b.amount;
+    check(
+      typeof n === 'number' &&
+        Number.isSafeInteger(n) &&
+        n >= 0 &&
+        n <= w.price - total(w) + (w.subsidy ?? 0),
+      'Bitte höchstens den offenen Betrag zuschießen.',
+    );
+    w.subsidy = n;
   } else if (action === 'goal') {
     check(offer?.group === 'sparziel');
     add(offer);
@@ -215,16 +336,34 @@ export async function applyShop(db: DB, v: View, b: Record<string, unknown>, chi
     );
     check(!s.wishes.some((w) => w.cinema === date), 'Dieser Kinoabend ist schon abgeschlossen.');
     check(Array.isArray(b.items) && b.items.length <= 8);
+    const mode = b.mode ?? 'family';
+    check(mode === 'family' || mode === 'parents' || mode === 'rotation' || mode === 'children');
+    check(!b.items.includes('kino-01'), 'Bitte neu laden und den Kinomodus wählen.');
+    check(mode !== 'parents' || detail, 'Bitte den Elternfilm eintragen.');
+    const turn = mode === 'rotation' ? nextTurn(v)?.id : undefined;
+    check(mode !== 'rotation' || turn);
+    const title = mode === 'parents' || mode === 'family' ? detail : '';
+    s.selection = { mode, turn, title, approved: !!title, votes: [] };
     s.cinema = date;
+    if (mode === 'children') {
+      const film = add(
+        catalog.find((c) => c.id === 'kino-01')!,
+        undefined,
+        date,
+      );
+      film.detail = '';
+    }
     for (const id of b.items) {
       const o = catalog.find((c) => c.id === id);
       check(o?.group === 'kino');
-      check(id !== 'kino-01' || detail, 'Bitte den Film festlegen.');
+
       add(o, undefined, date);
     }
   } else if (action === 'end') {
     check(s.cinema);
     for (const w of s.wishes) if (w.cinema === s.cinema && held(w)) w.stage = 'cancelled';
+    if (s.selection?.mode === 'rotation' && s.selection.approved) s.last_turn = s.selection.turn!;
+    s.selection = null;
     s.cinema = null;
   } else if (action === 'adjust') {
     const a = accounts.find((a) => a.id === b.user);
@@ -241,10 +380,14 @@ export async function applyShop(db: DB, v: View, b: Record<string, unknown>, chi
   } else {
     const w = find();
     check(w);
+    const choice = w.id === 'kino-01' && s.selection?.mode === 'children' && s.cinema === w.cinema;
+    if (choice && (action === 'cancel' || action === 'refund'))
+      s.selection = { mode: 'family', title: '', votes: [], approved: false };
     if (action === 'cancel') {
       check(held(w));
       w.stage = 'cancelled';
     } else if (action === 'approve') {
+      check(!choice, 'Bitte zuerst den Film prüfen.');
       check(w.stage === 'open' && total(w) === w.price);
       w.stage = 'approved';
     } else {
@@ -265,9 +408,11 @@ export async function applyShop(db: DB, v: View, b: Record<string, unknown>, chi
       w.stage = refund ? 'refunded' : 'paid';
     }
   }
-  await db.query('UPDATE family_shop SET wishes=$1,cinema=$2,rev=rev+1', [
+  await db.query('UPDATE family_shop SET wishes=$1,cinema=$2,selection=$3,last_turn=$4,rev=rev+1', [
     JSON.stringify(s.wishes),
     s.cinema,
+    s.selection ? JSON.stringify(s.selection) : null,
+    s.last_turn,
   ]);
 }
 export function notifyShop() {

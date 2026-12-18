@@ -37,8 +37,8 @@ test(
     const movie = {
       action: 'cinema',
       date: '2026-12-19',
-      detail: 'Film',
-      items: ['kino-01', 'kino-02', 'kino-03'],
+      mode: 'children',
+      items: ['kino-02', 'kino-03'],
     };
     await run(movie);
     await assert.rejects(run(movie));
@@ -57,7 +57,16 @@ test(
     const own = present(await view(), 'a');
     assert.ok(!own.accounts && !own.wishes[0].amounts);
     await assert.rejects(run({ action: 'pay', key: film }));
-    for (const k of [film, corn]) await run({ action: 'approve', key: k });
+    await assert.rejects(run({ action: 'approve', key: film }));
+    await run({ action: 'propose', detail: 'Film' }, 'a');
+    await assert.rejects(run({ action: 'approveFilm' }));
+    await run({ action: 'agree' }, 'b');
+    await run({ action: 'returnFilm' });
+    assert.deepEqual(await free(), [29, 49]);
+    await run({ action: 'propose', detail: 'Anderer Film' }, 'b');
+    await run({ action: 'agree' }, 'a');
+    await run({ action: 'approveFilm' });
+    await run({ action: 'approve', key: corn });
     await db.exec("ALTER TABLE point_events ADD CONSTRAINT injected CHECK (user_id!='b' OR points != -10)");
     await assert.rejects(run({ action: 'pay', key: film }));
     assert.equal((await view()).accounts[0].balance, 51);
@@ -74,6 +83,11 @@ test(
     await pledge(goal, 20);
     await pledge(goal, 0);
     await pledge(goal, 40);
+    await assert.rejects(run({ action: 'subsidy', key: goal, amount: 21 }));
+    await assert.rejects(run({ action: 'subsidy', key: goal, amount: 10 }, 'b'));
+    await run({ action: 'subsidy', key: goal, amount: 10 });
+    assert.equal(present(await view(), 'a').wishes[0].paid, 50);
+    await run({ action: 'subsidy', key: goal, amount: 0 });
     await assert.rejects(run({ action: 'adjust', amount: -2, user: 'a', detail: 'x' }));
     await assert.rejects(run({ action: 'contribute', offer: 'persoenlich-01', amount: 5 }, 'a'));
     const rev = (await view()).state.rev;
@@ -83,5 +97,60 @@ test(
     await run({ action: 'contribute', offer: 'persoenlich-01', amount: 5 }, 'a');
     assert.equal(present(await view(), 'b').wishes.length, 0);
     assert.deepEqual(await free(), [36, 59]);
+    await run({ action: 'goal', offer: 'sparziel-01' });
+    const target = await key('sparziel-01');
+    await pledge(target, 15);
+    await run({ action: 'subsidy', key: target, amount: 35 });
+    await run({ action: 'approve', key: target });
+    await assert.rejects(run({ action: 'subsidy', key: target, amount: 0 }));
+    await run({ action: 'pay', key: target });
+    assert.deepEqual(await free(), [21, 59]);
+    await run({ action: 'refund', key: target });
+    assert.deepEqual(await free(), [36, 59]);
+    assert.equal((await db.query("SELECT points FROM point_events WHERE user_id='p'")).rows[0].points, 700);
+    const open = (mode, day, detail = '') =>
+      run({ action: 'cinema', date: '2026-12-' + day, mode, detail, items: [] });
+    await assert.rejects(open('parents', 20));
+    await open('parents', 20, 'Unser Film');
+    assert.equal(present(await view(), 'a').selection.title, 'Unser Film');
+    await assert.rejects(run({ action: 'setTitle', detail: 'x' }, 'a'));
+    await run({ action: 'end' });
+    await open('family', 21);
+    await run({ action: 'setTitle', detail: 'Gemeinsamer Film' });
+    await run({ action: 'end' });
+    await open('rotation', 22);
+    await assert.rejects(run({ action: 'propose', detail: 'Film' }, 'b'));
+    await run({ action: 'propose', detail: 'Film' }, 'a');
+    await run({ action: 'approveFilm' });
+    await run({ action: 'end' });
+    await open('rotation', 23);
+    assert.ok(present(await view(), 'b').selection.canChoose);
+    await run({ action: 'end' });
+    assert.equal(present(await view()).nextTurn, 'B');
+    await db.exec(
+      "INSERT INTO users VALUES ('c','C','child'); INSERT INTO point_events VALUES('c',30,'new')",
+    );
+    await run({ ...movie, date: '2026-12-24' });
+    const choice = await key('kino-01');
+    await pledge(choice, 5);
+    await pledge(choice, 5, 'b');
+    await assert.rejects(pledge(choice, 5, 'c'));
+    await pledge(choice, 0, 'b');
+    await pledge(choice, 10, 'c');
+    await assert.rejects(run({ action: 'propose', detail: 'Film' }, 'b'));
+    await pledge(await key('kino-03'), 3, 'b');
+    await run({ action: 'cancel', key: choice });
+    assert.equal(present(await view()).selection.mode, 'family');
+    assert.deepEqual(await free(), [36, 56, 30]);
+    await run({ action: 'end' });
+    assert.deepEqual(await free(), [36, 59, 30]);
+    await run({ ...movie, date: '2026-12-25' });
+    const oldChoice = await key('kino-01');
+    await pledge(oldChoice, 15);
+    await db.exec('ALTER TABLE family_shop DROP COLUMN selection, DROP COLUMN last_turn;' + shopSchema);
+    assert.equal(present(await view()).selection.mode, 'legacy');
+    await run({ action: 'approve', key: oldChoice });
+    await run({ action: 'end' });
+    assert.deepEqual(await free(), [36, 59, 30]);
   },
 );

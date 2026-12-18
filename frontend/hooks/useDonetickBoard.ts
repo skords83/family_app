@@ -16,7 +16,7 @@ export type BoardTask = {
 };
 type State = {
   shop?: boolean;
-  cinema?: { date: string; goal: number; saved: number };
+  cinema?: { mode?: string; title?: string; date: string; goal: number; saved: number };
   enabled?: boolean;
   configured?: boolean;
   today?: string;

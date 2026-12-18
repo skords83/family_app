@@ -186,7 +186,7 @@ export default function HomePage() {
       <ApplianceToastContainer notifications={applianceToasts} onDismiss={dismissApplianceToast} />
       <PageHeader variant="home" />
       {board.cinema && <div className="mx-6 mb-2 px-4 py-2 rounded-xl bg-amber-50 flex items-center justify-between gap-3">
-        <strong>Familienkino · {board.cinema.date.split('-').reverse().join('.')}</strong>
+        <strong className="truncate">{({ parents: 'Elternkino', rotation: 'Wunschkino', children: 'Kinderwahl' } as Record<string,string>)[board.cinema.mode ?? ''] ?? 'Familienkino'} · {board.cinema.date.split('-').reverse().join('.')}{board.cinema.title && ' · ' + board.cinema.title}</strong>
         {board.cinema.goal > 0 && <>
           <progress className="flex-1 accent-amber-600" value={board.cinema.saved} max={board.cinema.goal}/>
           <span>Extras · {board.cinema.saved} von {board.cinema.goal} · noch {board.cinema.goal-board.cinema.saved} Pkt.</span>
