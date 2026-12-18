@@ -120,7 +120,7 @@ export function parseICSEvents(icsData: string, color: string, calendarName: str
     if (component.type !== 'VEVENT') continue;
 
     const event = component as ical.VEvent;
-    if (!event.start) continue;
+    if (!event.start || event.status === 'CANCELLED') continue;
 
     const originalStart = new Date(event.start);
     // RFC-5545: ein VEVENT hat entweder DTEND oder DURATION, nie beide.
@@ -198,6 +198,10 @@ export function parseICSEvents(icsData: string, color: string, calendarName: str
           for (const override of Object.values((event as any).recurrences) as any[]) {
             const recurrenceId: Date | undefined = override.recurrenceid;
             if (!(recurrenceId instanceof Date)) continue;
+            if (override.status === 'CANCELLED') {
+              exdates.add(recurrenceId.getTime());
+              continue;
+            }
             overridesByOriginalTime.set(recurrenceId.getTime(), override);
           }
         }
@@ -210,7 +214,13 @@ export function parseICSEvents(icsData: string, color: string, calendarName: str
           // Occurrence auf den tatsächlichen Offset an diesem Datum umrechnen.
           const occOffsetMs = computeTzOffsetMs(occ, tzid);
           const startDate = new Date(occ.getTime() + tzOffsetMs - occOffsetMs);
-          if (exdates.has(startDate.getTime())) continue;
+          // Bei UTC-Serien kann die Ausnahme die ursprüngliche UTC-Zeit
+          // oder die an die Berliner Sommerzeit angepasste Zeit verwenden.
+          if (exdates.has(startDate.getTime()) || exdates.has(occ.getTime())) {
+            handledOverrides.add(startDate.getTime());
+            handledOverrides.add(occ.getTime());
+            continue;
+          }
 
           const override = overridesByOriginalTime.get(startDate.getTime());
           if (override) {
@@ -237,7 +247,7 @@ export function parseICSEvents(icsData: string, color: string, calendarName: str
         // mehrere Wochen nahe der Fenstergrenze), wurde also oben nicht
         // getroffen. Trotzdem anzeigen, sofern die NEUE Zeit im Anzeigefenster liegt.
         for (const [originalTime, override] of overridesByOriginalTime) {
-          if (handledOverrides.has(originalTime)) continue;
+          if (handledOverrides.has(originalTime) || exdates.has(originalTime)) continue;
           const overrideEvent = buildOverrideCalendarEvent(override, event.uid ?? key, event.summary, allDay, color, calendarName);
           const overrideStartMs = new Date(overrideEvent.start).getTime();
           if (overrideStartMs >= rangeStart.getTime() && overrideStartMs <= futureLimit.getTime()) {
@@ -419,7 +429,7 @@ async function getVisibility() {
   const overrides = new Map(rows.map(row => [row.calendar_id, row.visible]));
   return {
     // Auch ein verspäteter Hintergrundabruf darf keine alte Auswahl zurückbringen.
-    cacheKey: createHash('sha256').update(JSON.stringify(rows)).digest('hex'),
+    cacheKey: createHash('sha256').update('calendar-v2:').update(JSON.stringify(rows)).digest('hex'),
     includes: (cal: CalendarMeta) => overrides.get(calendarId(cal))
       ?? (cal.name.trim().toLowerCase() !== 'oma+opa'),
   };
@@ -654,50 +664,52 @@ caldavRouter.post('/events', async (req: Request, res: Response) => {
   }
 });
 
+// Gleichzeitige Anfragen mehrerer Displays teilen sich denselben CalDAV-Abruf.
+const refreshes = new Map<string, Promise<{ data: CalendarEvent[]; fetched_at: string }>>();
+
+function refreshCalendar(visibility: Awaited<ReturnType<typeof getVisibility>>) {
+  const key = visibility.cacheKey;
+  const pending = refreshes.get(key);
+  if (pending) return pending;
+  const request = fetchCalDAV(visibility)
+    .then(async data => ({ data, fetched_at: await updateCalendarCache(data, key) }))
+    .finally(() => refreshes.delete(key));
+  refreshes.set(key, request);
+  return request;
+}
+
 // GET /api/widgets/calendar
 caldavRouter.get('/', async (_req: Request, res: Response) => {
   try {
     const visibility = await getVisibility();
     const cached = await getCachedCalendar(visibility.cacheKey);
 
-    if (cached) {
-      const age = Date.now() - new Date(cached.fetched_at).getTime();
-
-      if (age < CACHE_TTL_MS) {
-        return res.json(CalendarResponseSchema.parse({
-          events: cached.data,
-          fetched_at: new Date(cached.fetched_at).toISOString(),
-          from_cache: true,
-        }));
-      }
-
-      // Cache vorhanden aber alt → sofort zurückgeben, im Hintergrund neu holen
-      res.json(CalendarResponseSchema.parse({
+    const age = cached ? Date.now() - new Date(cached.fetched_at).getTime() : Infinity;
+    if (cached && age < CACHE_TTL_MS) {
+      return res.json(CalendarResponseSchema.parse({
         events: cached.data,
         fetched_at: new Date(cached.fetched_at).toISOString(),
         from_cache: true,
       }));
-
-      fetchCalDAV(visibility)
-        .then(data => updateCalendarCache(data, visibility.cacheKey))
-        .then(() => console.log('[caldav] Background refresh completed'))
-        .catch(err => console.error('[caldav] Background refresh failed:', err));
-
-      return;
     }
 
-    // Kein Cache → muss warten
-    console.log('[caldav] No cache found, fetching CalDAV...');
+    // Beim ersten Abruf nach Ablauf bereits die neuen Termine liefern.
     try {
-      const data = await fetchCalDAV(visibility);
-      const fetched_at = await updateCalendarCache(data, visibility.cacheKey);
+      const { data, fetched_at } = await refreshCalendar(visibility);
       return res.json(CalendarResponseSchema.parse({
         events: data,
         fetched_at: new Date(fetched_at).toISOString(),
         from_cache: false,
       }));
     } catch (fetchErr) {
-      console.error('[caldav] Initial fetch failed:', fetchErr);
+      console.error('[caldav] Refresh failed:', fetchErr);
+      if (cached) {
+        return res.json(CalendarResponseSchema.parse({
+          events: cached.data,
+          fetched_at: new Date(cached.fetched_at).toISOString(),
+          from_cache: true,
+        }));
+      }
       return res.status(503).json({ error: 'Calendar data unavailable', events: [] });
     }
 

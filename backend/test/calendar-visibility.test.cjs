@@ -23,6 +23,7 @@ test('Calendar visibility, cache isolation and parent settings', { skip: process
   await require('node:events').once(server, 'listening');
   const request = fetch;
   const reports = [];
+  let empty = false;
   const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
   t.mock.method(global, 'fetch', async (url, init) => {
     if (init.method === 'PROPFIND') {
@@ -32,6 +33,7 @@ test('Calendar visibility, cache isolation and parent settings', { skip: process
     }
     assert.equal(init.method, 'REPORT');
     reports.push(url);
+    if (empty) return new Response("<D:multistatus/>", { status: 207 });
     return new Response(`<C:calendar-data>BEGIN:VEVENT\r\nUID:test\r\nSUMMARY:Test\r\nDTSTART:${stamp}\r\nDTEND:${stamp}\r\nEND:VEVENT</C:calendar-data>`, { status: 207 });
   });
   const base = 'http://127.0.0.1:' + server.address().port;
@@ -47,6 +49,10 @@ test('Calendar visibility, cache isolation and parent settings', { skip: process
   assert.deepEqual((await read()).events.map(e => e.calendarName), ['Familie']);
   assert.equal((await read()).from_cache, true);
   assert.deepEqual(reports, ['https://dav.test/home/0/']);
+  empty = true;
+  await db.exec("UPDATE widget_cache SET fetched_at = NOW() - INTERVAL '10 minutes'");
+  assert.deepEqual((await read()).events, []);
+  empty = false;
   assert.equal((await set(sources[1].id, true)).status, 200);
   assert.equal((await read()).events.length, 2);
   assert.equal((await list())[1].visible, true);
@@ -57,4 +63,28 @@ test('Calendar visibility, cache isolation and parent settings', { skip: process
   assert.deepEqual((await read()).events, []);
   assert.deepEqual(reports, []);
   assert.deepEqual((await (await request(base + '/calendars')).json()).calendars, []);
+});
+
+test('A deleted Friday leaves the previous and following lessons intact', t => {
+  const { parseICSEvents } = require('../dist/widgets/caldav');
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 18) });
+  const series = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', 'UID:weekly',
+    'DTSTART;TZID=Europe/Berlin:20261211T155000',
+    'DTEND;TZID=Europe/Berlin:20261211T162000',
+    'SUMMARY:Lesson', 'RRULE:FREQ=WEEKLY;COUNT=3',
+  ];
+  const override = ['END:VEVENT', 'BEGIN:VEVENT', 'UID:weekly',
+    'RECURRENCE-ID;TZID=Europe/Berlin:20261218T155000',
+    'DTSTART;TZID=Europe/Berlin:20261218T155000'];
+  function starts(extra) {
+    const ics = [...series, ...extra, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    return parseICSEvents(ics, '#112233', 'Test').map(e => e.start);
+  }
+  const remaining = ['2026-12-11T14:50:00.000Z', '2026-12-25T14:50:00.000Z'];
+  assert.equal(starts([]).length, 3);
+  assert.deepEqual(starts([...override, 'STATUS:CANCELLED']), remaining);
+  assert.deepEqual(starts(['EXDATE;TZID=Europe/Berlin:20261218T155000']), remaining);
+  assert.deepEqual(starts(['EXDATE:20261218T145000Z', ...override]), remaining);
+  assert.deepEqual(starts(['STATUS:CANCELLED']), []);
 });
