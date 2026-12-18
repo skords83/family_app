@@ -2,6 +2,7 @@
 import { Practice } from '@/components/Practice';
 import { BonusTasks } from '@/components/BonusTasks';
 import { FamilyShop } from '@/components/FamilyShop';
+import { useLegacyList } from '@/hooks/useLegacyList';
 import { useDonetickBoard } from '@/hooks/useDonetickBoard';
 import { DonetickPilot } from '@/components/DonetickPilot';
 
@@ -218,85 +219,53 @@ export default function UserPage() {
     setTimeout(() => setNotification(null), 2500);
   };
 
-  const fetchData = useCallback(async () => {
-    if (!userId) return;
-    try {
-      const now = new Date();
-      const dayOfWeek = now.getDay();
-      const todayIdx = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
-      const mon = new Date(now);
-      mon.setDate(now.getDate() - todayIdx);
-      const sun = new Date(mon);
-      sun.setDate(mon.getDate() + 6);
-      const pad = (n: number) => String(n).padStart(2, '0');
-      const from = `${mon.getFullYear()}-${pad(mon.getMonth() + 1)}-${pad(mon.getDate())}`;
-      const to = `${sun.getFullYear()}-${pad(sun.getMonth() + 1)}-${pad(sun.getDate())}`;
-
-      const [ur, tr, cr, rr, clr, wr] = await Promise.allSettled([
-        fetch(`${API_BASE}/api/users/${userId}`).then(r => r.json()),
-        fetch(`${API_BASE}/api/tasks/today`).then(r => r.json()),
-        fetch(`${API_BASE}/api/widgets/calendar`).then(r => r.json()),
-        fetch(`${API_BASE}/api/rewards?user_id=${userId}`).then(r => r.json()),
-        fetch(`${API_BASE}/api/rewards/claims?user_id=${userId}`).then(r => r.json()),
-        fetch(`${API_BASE}/api/tasks/instances?user_id=${userId}&from=${from}&to=${to}`).then(r => r.json()),
-      ]);
-      if (ur.status === 'fulfilled' && ur.value.id) setUser(ur.value);
-      if (tr.status === 'fulfilled' && Array.isArray(tr.value))
-        setTasks(tr.value.filter((t: TaskInstance) => t.assigned_to === userId));
-      if (cr.status === 'fulfilled' && cr.value.events)
-        setEvents(cr.value.events);
-      if (rr.status === 'fulfilled' && Array.isArray(rr.value))
-        setRewards(rr.value);
-      if (clr.status === 'fulfilled' && Array.isArray(clr.value))
-        setClaims(clr.value);
-      if (wr.status === 'fulfilled' && Array.isArray(wr.value)) {
-        const map: Record<string, { done: number; total: number }> = {};
-        for (const row of wr.value as Array<{ date: string; done: number; total: number }>) {
-          map[row.date] = { done: row.done, total: row.total };
-        }
-        setWeekData(map);
-      }
-    } catch (e) { console.error(e); }
-    finally { setLoading(false); }
-  }, [userId]);
-
-  useEffect(() => {
-    fetchData();
-    const iv = setInterval(fetchData, 30_000);
-    return () => clearInterval(iv);
-  }, [fetchData]);
-
-  const fetchTasks = useCallback(async () => {
-    if (!userId) return;
-    const res = await fetch(`${API_BASE}/api/tasks/today`).then(r => r.json());
-    if (Array.isArray(res)) {
-      const serverTasks = res.filter((t: TaskInstance) => t.assigned_to === userId);
-      // Merge: bewahre lokalen completed_at wenn Server noch veraltet ist
-      setTasks(prev => serverTasks.map((serverTask: TaskInstance) => {
-        const local = prev.find(t => t.id === serverTask.id);
-        if (local?.completed_at && !serverTask.completed_at) return local;
-        return serverTask;
-      }));
-    }
-  }, [userId]);
-
   const fetchUser = useCallback(async () => {
     if (!userId) return;
-    const res = await fetch(`${API_BASE}/api/users/${userId}`).then(r => r.json());
+    const res = await fetch(`${API_BASE}/api/users/${userId}?progress=0`).then(r => r.json());
     if (res.id) setUser(res);
   }, [userId]);
 
-  const fetchRewards = useCallback(async () => {
+  useEffect(() => {
     if (!userId) return;
-    const res = await fetch(`${API_BASE}/api/rewards?user_id=${userId}`).then(r => r.json());
-    if (Array.isArray(res)) setRewards(res);
-  }, [userId]);
+    const update = async () => {
+      await Promise.allSettled([
+        fetchUser(),
+        fetch(`${API_BASE}/api/widgets/calendar`).then(r => r.json()).then(data => {
+          if (data.events) setEvents(data.events);
+        }),
+      ]);
+      setLoading(false);
+    };
+    void update();
+    const iv = setInterval(update, 30_000);
+    return () => clearInterval(iv);
+  }, [userId, fetchUser]);
 
-  const fetchClaims = useCallback(async () => {
-    if (!userId) return;
-    const res = await fetch(`${API_BASE}/api/rewards/claims?user_id=${userId}`).then(r => r.json());
-    if (Array.isArray(res)) setClaims(res);
+  const applyTasks = useCallback((rows: TaskInstance[], fromEvent: boolean) => {
+    const mine = rows.filter(t => t.assigned_to === userId);
+    if (!fromEvent) return setTasks(mine);
+    // Keep an optimistic completion if the SSE read still lags behind the write.
+    setTasks(prev => mine.map(task => {
+      const local = prev.find(t => t.id === task.id);
+      return local?.completed_at && !task.completed_at ? local : task;
+    }));
   }, [userId]);
+  const weekPath = useCallback(() => {
+    const mon = new Date();
+    mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7));
+    const sun = new Date(mon);
+    sun.setDate(mon.getDate() + 6);
+    return `tasks/instances?user_id=${userId}&from=${toLocalDateStr(mon)}&to=${toLocalDateStr(sun)}`;
+  }, [userId]);
+  const applyWeek = useCallback((rows: Array<{ date: string; done: number; total: number }>) => {
+    setWeekData(Object.fromEntries(rows.map(({ date, done, total }) => [date, { done, total }])));
+  }, []);
+  const oldTasks = !!userId && board.legacyTasks;
+  const oldShop = !!userId && board.legacyRewards;
+  const fetchTasks = useLegacyList(oldTasks, 'tasks/today', applyTasks, 30_000);
+  useLegacyList(oldTasks, weekPath, applyWeek, 30_000);
+  const fetchRewards = useLegacyList<Reward>(oldShop, `rewards?user_id=${userId}`, setRewards, 30_000);
+  const fetchClaims = useLegacyList<UserClaim>(oldShop, `rewards/claims?user_id=${userId}`, setClaims, 30_000);
 
   useSSE({
     // A scan only triggers a fresh server check. Never trust the SSE user as authorization.
@@ -310,7 +279,7 @@ export default function UserPage() {
     reward_claimed: () => { fetchRewards(); fetchClaims(); fetchUser(); },
     task_uncompleted: (event) => {
       // Nur Notification zeigen wenn dieses Kind betroffen ist
-      if (event.data.user_id === userId) {
+      if (oldTasks && event.data.user_id === userId) {
         const title = event.data.task_title as string;
         showNotification(`„${title}" wurde zurückgesetzt`, false);
       }
@@ -391,8 +360,8 @@ export default function UserPage() {
   const doneTasks       = tasks.filter(t => t.completed_at && (!t.requires_approval || t.approved_at));
 
   const dailyTasks = board.tasks.filter(t => t.assigned_to === userId);
-  const completed = board.enabled === false ? doneTasks.length : dailyTasks.filter(t => t.completed_at).length;
-  const total = board.enabled === false ? tasks.length : dailyTasks.length;
+  const completed = board.legacyTasks ? doneTasks.length : dailyTasks.filter(t => t.completed_at).length;
+  const total = board.legacyTasks ? tasks.length : dailyTasks.length;
   const pct = board.enabled !== false ? (total ? Math.round(completed / total * 100) : 0) : tasks.length ? Math.round((doneTasks.length + pendingApproval.length) / tasks.length * 100) : 0;
 
   // ── Claim buckets ──
@@ -498,7 +467,7 @@ export default function UserPage() {
             {user.role === 'parent' ? 'Elternteil' : 'Kind'}
           </span>
           <div className="flex items-center gap-3 mt-3">
-            {board.enabled !== undefined && !board.shop && <div className="rounded-xl px-3 py-1.5 text-sm font-sans font-semibold flex items-center gap-1.5" style={{ background: `${user.color}18`, color: user.color }}>
+            {board.legacyRewards && <div className="rounded-xl px-3 py-1.5 text-sm font-sans font-semibold flex items-center gap-1.5" style={{ background: `${user.color}18`, color: user.color }}>
               <i className="ti ti-star" style={{ fontSize: 12, color: '#c9a020' }} aria-hidden="true" /> {user.points} Punkte
             </div>}
             <div className="text-sm font-sans" style={{ color: '#a09d99' }}>
@@ -529,7 +498,7 @@ export default function UserPage() {
             key={userId} profile={userId} birthdate={user.birthdate} scan={scanRevision}
             due={dueForBonus.map(t => t.title)} unavailable={!!board.error || !board.today}
           />}
-          {board.enabled === false && <>
+          {board.legacyTasks && <>
           {isNfcUnlocked && !isParentNfcUnlocked && <DonetickPilot key={userId} profile={userId} scanRevision={scanRevision} />}
           {/* Aufgaben */}
           <div className="rounded-2xl p-5" style={{ background: '#fff', border: '0.5px solid rgba(0,0,0,0.07)' }}>
@@ -718,7 +687,7 @@ export default function UserPage() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
 
           {board.shop && user.role === 'child' && <FamilyShop key={userId} profile={userId} birthdate={user.birthdate} scan={scanRevision} />}
-          {board.enabled !== undefined && !board.shop && <>
+          {board.legacyRewards && <>
           {/* Points summary */}
           <div className="rounded-2xl p-5" style={{ background: '#fff', border: '0.5px solid rgba(0,0,0,0.07)' }}>
             <p className="text-[10px] font-sans font-semibold uppercase tracking-wider mb-2" style={{ color: '#a09d99' }}>
@@ -735,7 +704,7 @@ export default function UserPage() {
             </p>
           </div>
 
-          {board.enabled === false && <>
+          {board.legacyTasks && <>
           {/* Streak */}
           <div className="rounded-2xl p-5" style={{ background: '#fff', border: '0.5px solid rgba(0,0,0,0.07)' }}>
             <p className="text-[10px] font-sans font-semibold uppercase tracking-wider mb-3" style={{ color: '#a09d99' }}>

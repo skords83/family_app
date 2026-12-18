@@ -13,6 +13,7 @@ interface User {
 }
 interface PageHeaderProps {
   schoolHint?: string;
+  navigationUsers?: User[];
   title?: string;
   variant?: 'home' | 'page';
 }
@@ -35,7 +36,7 @@ function Clock() {
     </div>
   );
 }
-export default function PageHeader({ schoolHint, title, variant = 'page' }: PageHeaderProps) {
+export default function PageHeader({ navigationUsers, schoolHint, title, variant = 'page' }: PageHeaderProps) {
   const router = useRouter();
   const now = useClientDate();
   const [users, setUsers] = useState<User[]>([]);
@@ -50,12 +51,13 @@ export default function PageHeader({ schoolHint, title, variant = 'page' }: Page
       if (Array.isArray(data)) setUsers(data);
     } catch { /* silent */ }
   }, []);
+  const supplied = navigationUsers !== undefined;
   useEffect(() => {
-    if (variant !== 'page') return;
+    if (variant !== 'page' || supplied) return;
     fetchUsers();
     const iv = setInterval(fetchUsers, 60_000);
     return () => clearInterval(iv);
-  }, [variant, fetchUsers]);
+  }, [variant, fetchUsers, supplied]);
 
   // Wetter nur im Home-Header
   const fetchWeather = useCallback(async () => {
@@ -115,7 +117,7 @@ export default function PageHeader({ schoolHint, title, variant = 'page' }: Page
           </>
         ) : (
           <div className="flex items-center gap-1.5">
-            {users.map(user => (
+            {(navigationUsers ?? users).map(user => (
               <AvatarButton
                 key={user.id}
                 user={user}

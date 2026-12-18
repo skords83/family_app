@@ -10,7 +10,7 @@ import cors from 'cors';
 import { pool } from './db/pool';
 import { schema } from './db/schema';
 import { usersRouter } from './routes/users';
-import { donetickRouter, startDonetickComparison } from './routes/donetick';
+import { donetickRouter } from './routes/donetick';
 import { tasksRouter } from './routes/tasks';
 import { timetableRouter } from './routes/timetable';
 import { pointsRouter, userPointsRouter } from './routes/points';
@@ -119,7 +119,6 @@ async function start(): Promise<void> {
       await restoreKiosk().catch(()=>console.warn('Donetick kiosk unavailable'));
       await startRollover().catch(()=>console.warn('Donetick rollover unavailable'));
     }
-    startDonetickComparison();
     startWasteCron();
     startContactsCron();
 

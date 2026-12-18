@@ -4,6 +4,7 @@ import { chronological, TaskIcon } from '@/components/TaskPresentation';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { CinemaStrip } from '@/components/CinemaStrip';
+import { useLegacyList } from '@/hooks/useLegacyList';
 import { useDonetickBoard } from '@/hooks/useDonetickBoard';
 import { useSSE } from '@/hooks/useSSE';
 import type { SSEEvent } from '@/hooks/useSSE';
@@ -263,16 +264,14 @@ export default function HomePage() {
 
   const fetchAll = useCallback(async () => {
     try {
-      const [ur, tr, cr, mr, wasteR, birthdaysR] = await Promise.allSettled([
-        fetch(`${API_BASE}/api/users`).then((r) => r.json()),
-        fetch(`${API_BASE}/api/tasks/today`).then((r) => r.json()),
+      const [ur, cr, mr, wasteR, birthdaysR] = await Promise.allSettled([
+        fetch(`${API_BASE}/api/users?progress=0`).then((r) => r.json()),
         fetch(`${API_BASE}/api/widgets/calendar`).then((r) => r.json()),
         fetch(`${API_BASE}/api/widgets/meals?range=month`).then((r) => r.json()),
         fetch(`${API_BASE}/api/widgets/waste/today`).then((r) => r.json()),
         fetch(`${API_BASE}/api/widgets/birthdays`).then((r) => r.json()),
       ]);
       if (ur.status === 'fulfilled' && Array.isArray(ur.value)) setUsers(ur.value);
-      if (tr.status === 'fulfilled' && Array.isArray(tr.value)) setTasks(tr.value);
       if (cr.status === 'fulfilled' && cr.value?.events)
         setCalendar({ events: cr.value.events, fetched_at: cr.value.fetched_at });
       if (mr.status === 'fulfilled' && mr.value?.byDate)
@@ -298,13 +297,10 @@ export default function HomePage() {
     return () => clearInterval(iv);
   }, []);
 
-  const fetchTasks = useCallback(async () => {
-    const res = await fetch(`${API_BASE}/api/tasks/today`).then((r) => r.json());
-    if (Array.isArray(res)) setTasks(res);
-  }, []);
+  const fetchTasks = useLegacyList<TaskInstance>(board.legacyTasks, 'tasks/today', setTasks, 5 * 60_000);
 
   const fetchUsers = useCallback(async () => {
-    const res = await fetch(`${API_BASE}/api/users`).then((r) => r.json());
+    const res = await fetch(`${API_BASE}/api/users?progress=0`).then((r) => r.json());
     if (Array.isArray(res)) setUsers(res);
   }, []);
 
@@ -343,7 +339,7 @@ export default function HomePage() {
     appliance_done: handleApplianceDone,
   });
 
-  const source: DailyRow[] = board.enabled === false ? tasks : board.tasks;
+  const source: DailyRow[] = board.legacyTasks ? tasks : board.tasks;
   const compact = users.filter((u) => u.role === 'parent' && !source.some((t) => t.assigned_to === u.id));
   const cards = users.filter((u) => !compact.includes(u));
   const columns = cards.length > 4 ? 3 : cards.length === 1 ? 1 : 2;

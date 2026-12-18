@@ -56,5 +56,9 @@ export function useDonetickBoard() {
     return () => last.current?.abort();
   }, [refresh]);
   useDonetickRefresh(true, refresh, state.enabled ? 20000 : 45000);
-  return { ...state, tasks: state.tasks ?? [], refresh };
+  // The legacy shop can still be active during the task-only pilot.
+  // Never fall back to old data while the server mode is unknown.
+  const legacyTasks = state.enabled === false && !state.shop;
+  const legacyRewards = state.enabled !== undefined && !state.shop;
+  return { ...state, tasks: state.tasks ?? [], refresh, legacyTasks, legacyRewards };
 }

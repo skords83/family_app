@@ -1,3 +1,4 @@
+import { getTodayInAppTz } from '../utils/date';
 import { Router, Request, Response } from 'express';
 import { pool } from '../db/pool';
 import { verifyParentAuth, hashPin } from '../lib/auth';
@@ -5,40 +6,33 @@ import { requireParentAuth } from '../middleware/auth';
 
 export const usersRouter = Router();
 
-// GET /api/users — all users with points + today's task progress
-usersRouter.get('/', async (_req: Request, res: Response) => {
+// The dashboard and profiles already have their own source of task progress.
+// Keep the original API shape by default for other clients.
+function readUsers(progress: boolean, id?: string) {
+  const values: string[] = [];
+  if (progress) values.push(getTodayInAppTz());
+  if (id !== undefined) values.push(id);
+  return pool.query(`
+    SELECT u.id, u.name, u.avatar, u.photo, u.color, u.role, u.birthdate,
+      ${id === undefined ? '(u.nfc_uid IS NOT NULL) AS has_nfc,' : ''}
+      COALESCE(pe.total_points, 0)::integer AS points
+      ${progress ? `, COALESCE(ti.tasks_total, 0)::integer AS tasks_total,
+                     COALESCE(ti.tasks_done, 0)::integer AS tasks_done` : ''}
+    FROM users u
+    LEFT JOIN (
+      SELECT user_id, SUM(points) AS total_points FROM point_events GROUP BY user_id
+    ) pe ON pe.user_id = u.id
+    ${progress ? `LEFT JOIN (
+      SELECT assigned_to, COUNT(id) AS tasks_total, COUNT(completed_at) AS tasks_done
+      FROM task_instances WHERE date = $1 GROUP BY assigned_to
+    ) ti ON ti.assigned_to = u.id` : ''}
+    ${id === undefined ? 'ORDER BY u.name ASC' : 'WHERE u.id = $' + values.length}
+  `, values);
+}
+
+usersRouter.get('/', async (req: Request, res: Response) => {
   try {
-    const today = new Date().toISOString().split('T')[0];
-    const result = await pool.query(`
-      SELECT
-        u.id,
-        u.name,
-        u.avatar,
-        u.photo,
-        u.color,
-        u.role,
-        u.birthdate,
-        (u.nfc_uid IS NOT NULL) AS has_nfc,
-        COALESCE(pe.total_points, 0)::integer AS points,
-        COALESCE(ti.tasks_total, 0)::integer AS tasks_total,
-        COALESCE(ti.tasks_done, 0)::integer AS tasks_done
-      FROM users u
-      LEFT JOIN (
-        SELECT user_id, SUM(points) AS total_points
-        FROM point_events
-        GROUP BY user_id
-      ) pe ON pe.user_id = u.id
-      LEFT JOIN (
-        SELECT
-          assigned_to,
-          COUNT(id) AS tasks_total,
-          COUNT(completed_at) AS tasks_done
-        FROM task_instances
-        WHERE date = $1
-        GROUP BY assigned_to
-      ) ti ON ti.assigned_to = u.id
-      ORDER BY u.name ASC
-    `, [today]);
+    const result = await readUsers(req.query.progress !== '0');
     res.json(result.rows);
   } catch (err) {
     console.error('Error fetching users:', err);
@@ -64,37 +58,7 @@ usersRouter.get('/nfc-uids', requireParentAuth, async (_req: Request, res: Respo
 // GET /api/users/:id — single user with points + task progress
 usersRouter.get('/:id', async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
-    const today = new Date().toISOString().split('T')[0];
-    const result = await pool.query(`
-      SELECT
-        u.id,
-        u.name,
-        u.avatar,
-        u.photo,
-        u.color,
-        u.role,
-        u.birthdate,
-        COALESCE(pe.total_points, 0)::integer AS points,
-        COALESCE(ti.tasks_total, 0)::integer AS tasks_total,
-        COALESCE(ti.tasks_done, 0)::integer AS tasks_done
-      FROM users u
-      LEFT JOIN (
-        SELECT user_id, SUM(points) AS total_points
-        FROM point_events
-        GROUP BY user_id
-      ) pe ON pe.user_id = u.id
-      LEFT JOIN (
-        SELECT
-          assigned_to,
-          COUNT(id) AS tasks_total,
-          COUNT(completed_at) AS tasks_done
-        FROM task_instances
-        WHERE date = $1
-        GROUP BY assigned_to
-      ) ti ON ti.assigned_to = u.id
-      WHERE u.id = $2
-    `, [today, id]);
+    const result = await readUsers(req.query.progress !== '0', req.params.id);
 
     if (result.rows.length === 0) {
       return res.status(404).json({ error: 'User not found' });

@@ -9,7 +9,9 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { DonetickSwitch } from '@/components/DonetickSwitch';
 import { DonetickPilot } from '@/components/DonetickPilot';
+import { useLegacyList } from '@/hooks/useLegacyList';
 import { useDonetickBoard } from '@/hooks/useDonetickBoard';
+import { DonetickRollover } from '@/components/DonetickRollover';
 import DonetickComparison from './DonetickComparison';
 import PinModal from '@/components/ui/PinModal';
 import { useSSE } from '@/hooks/useSSE';
@@ -171,7 +173,7 @@ export default function AdminPage() {
   const board = useDonetickBoard();
   const [selectedTab, setTab] = useState<AdminTab>('overview');
   const [focusWish, setFocusWish] = useState<string>();
-  const tab = selectedTab === 'overview' && board.enabled === false ? 'tasks' : selectedTab;
+  const tab = selectedTab === 'overview' && board.legacyTasks ? 'tasks' : selectedTab;
   const [users, setUsers] = useState<User[]>([]);
   const [templates, setTemplates] = useState<TaskTemplate[]>([]);
   const [rewards, setRewards] = useState<Reward[]>([]);
@@ -216,7 +218,7 @@ export default function AdminPage() {
   // mit Eltern-Token separat und mischen sie ein.
   const loadUsers = useCallback(async (): Promise<User[] | null> => {
     const [list, uids] = await Promise.all([
-      fetch(`${API_BASE}/api/users`).then((r) => r.json()).catch(() => null),
+      fetch(`${API_BASE}/api/users?progress=0`).then((r) => r.json()).catch(() => null),
       authFetch(`${API_BASE}/api/users/nfc-uids`)
         .then((r) => (r.ok ? r.json() : []))
         .catch(() => []),
@@ -228,58 +230,26 @@ export default function AdminPage() {
     return list.map((u: User) => ({ ...u, nfc_uid: byId.get(u.id) ?? null }));
   }, [authFetch]);
 
-  const fetchData = useCallback(async () => {
-    const [usersRes, templatesRes, rewardsRes, claimsRes, pendingRes, completedRes] = await Promise.allSettled([
-      loadUsers(),
-      fetch(`${API_BASE}/api/tasks/templates`).then((r) => r.json()),
-      fetch(`${API_BASE}/api/rewards?admin=true`).then((r) => r.json()),
-      fetch(`${API_BASE}/api/rewards/claims`).then((r) => r.json()),
-      fetch(`${API_BASE}/api/tasks/instances/pending-approval`).then((r) => r.json()),
-      fetch(`${API_BASE}/api/tasks/instances/completed-today`).then((r) => r.json()),
-    ]);
-
-    if (usersRes.status === 'fulfilled' && Array.isArray(usersRes.value)) setUsers(usersRes.value);
-    if (templatesRes.status === 'fulfilled' && Array.isArray(templatesRes.value)) setTemplates(templatesRes.value);
-    if (rewardsRes.status === 'fulfilled' && Array.isArray(rewardsRes.value)) setRewards(rewardsRes.value);
-    if (claimsRes.status === 'fulfilled' && Array.isArray(claimsRes.value)) setClaims(claimsRes.value);
-    if (pendingRes.status === 'fulfilled' && Array.isArray(pendingRes.value)) setPendingApprovals(pendingRes.value);
-    if (completedRes.status === 'fulfilled' && Array.isArray(completedRes.value)) setCompletedToday(completedRes.value);
-  }, [loadUsers]);
-
-  useEffect(() => {
-    if (authenticated) fetchData();
-  }, [authenticated, fetchData]);
-
-  // ── Granulare Fetcher für SSE-Updates ──
   const fetchUsers = useCallback(async () => {
     const res = await loadUsers();
     if (res) setUsers(res);
   }, [loadUsers]);
 
-  const fetchTemplates = useCallback(async () => {
-    const res = await fetch(`${API_BASE}/api/tasks/templates`).then(r => r.json());
-    if (Array.isArray(res)) setTemplates(res);
-  }, []);
+  useEffect(() => {
+    if (authenticated) void fetchUsers();
+  }, [authenticated, fetchUsers]);
 
-  const fetchRewards = useCallback(async () => {
-    const res = await fetch(`${API_BASE}/api/rewards?admin=true`).then(r => r.json());
-    if (Array.isArray(res)) setRewards(res);
-  }, []);
-
-  const fetchClaims = useCallback(async () => {
-    const res = await fetch(`${API_BASE}/api/rewards/claims`).then(r => r.json());
-    if (Array.isArray(res)) setClaims(res);
-  }, []);
-
-  const fetchPendingApprovals = useCallback(async () => {
-    const res = await fetch(`${API_BASE}/api/tasks/instances/pending-approval`).then(r => r.json());
-    if (Array.isArray(res)) setPendingApprovals(res);
-  }, []);
-
-  const fetchCompletedToday = useCallback(async () => {
-    const res = await fetch(`${API_BASE}/api/tasks/instances/completed-today`).then(r => r.json());
-    if (Array.isArray(res)) setCompletedToday(res);
-  }, []);
+  const oldTasks = authenticated && board.legacyTasks;
+  const oldShop = authenticated && board.legacyRewards;
+  const fetchTemplates = useLegacyList<TaskTemplate>(oldTasks, 'tasks/templates', setTemplates);
+  const fetchRewards = useLegacyList<Reward>(oldShop, 'rewards?admin=true', setRewards);
+  const fetchClaims = useLegacyList<RewardClaim>(oldShop, 'rewards/claims', setClaims);
+  const fetchPendingApprovals = useLegacyList<PendingTaskApproval>(
+    oldShop, 'tasks/instances/pending-approval', setPendingApprovals,
+  );
+  const fetchCompletedToday = useLegacyList<CompletedTodayTask>(
+    oldTasks, 'tasks/instances/completed-today', setCompletedToday,
+  );
 
   const handleRewardClaimed = useCallback(() => {
     fetchClaims();
@@ -291,6 +261,12 @@ export default function AdminPage() {
     fetchPendingApprovals();
     fetchCompletedToday();
   }, [fetchTemplates, fetchPendingApprovals, fetchCompletedToday]);
+
+  function fetchData() {
+    void fetchUsers();
+    handleTaskUpdated();
+    handleRewardClaimed();
+  }
 
   // SSE-Subscription nur wenn authentifiziert
   useSSE(authenticated ? {
@@ -763,8 +739,8 @@ export default function AdminPage() {
   const tabConfig: { id: AdminTab; label: string; icon: string }[] = [
     ...(board.enabled !== false ? [{ id: 'overview' as const, label: 'Übersicht', icon: 'layout-dashboard' }] : []),
     { id: 'tasks', label: 'Aufgaben', icon: 'checklist' },
-    { id: 'rewards', label: `Belohnungen${pendingClaims.length > 0 ? ` (${pendingClaims.length})` : ''}`, icon: 'gift' },
-    { id: 'users', label: `Nutzer${pendingApprovals.length > 0 ? ` (${pendingApprovals.length})` : ''}`, icon: 'users' },
+    { id: 'rewards', label: `Belohnungen${oldShop && pendingClaims.length > 0 ? ` (${pendingClaims.length})` : ''}`, icon: 'gift' },
+    { id: 'users', label: `Nutzer${oldShop && pendingApprovals.length > 0 ? ` (${pendingApprovals.length})` : ''}`, icon: 'users' },
     { id: 'points', label: 'Punkte', icon: 'star' },
     ...(board.shop ? [{ id: 'practice' as const, label: 'Ziele', icon: 'star' }] : []),
     { id: 'calendar', label: 'Kalender', icon: 'calendar-event' },
@@ -782,7 +758,12 @@ export default function AdminPage() {
 
   return (
     <main id="admin-top" className="min-h-screen" style={{ background: 'var(--family-bg)' }}>
-      <PageHeader title="Einstellungen" variant="page" />
+      <PageHeader title="Einstellungen" variant="page" navigationUsers={!board.legacyTasks ? users.map(user => {
+        const daily = board.tasks.filter(t => t.assigned_to === user.id);
+        return { id: user.id, name: user.name, role: user.role, avatar: user.avatar, photo: user.photo,
+          points: user.points, color: user.color, tasks_total: daily.length,
+          tasks_done: daily.filter(t => !!t.completed_at).length };
+      }) : undefined} />
 
       {/* Notification */}
       {notification && (
@@ -835,12 +816,13 @@ export default function AdminPage() {
         {tab === 'calendar' && <CalendarSettings authFetch={authFetch} />}
         {tab === 'donetick' && <>
           <DonetickSwitch authFetch={authFetch} board={board} />
-          <DonetickComparison authFetch={authFetch} daily={board.enabled} />
+          {board.shop && board.configured && <DonetickRollover authFetch={authFetch} />}
+          {board.legacyRewards && <DonetickComparison authFetch={authFetch} daily={board.enabled} />}
         </>}
         {tab === 'tasks' && board.enabled && <DonetickPilot daily authFetch={authFetch} />}
         {tab === 'tasks' && board.shop && <div id="bonus-panel"><BonusTasks authFetch={authFetch} /></div>}
         {tab === 'tasks' && board.enabled === undefined && <p>{board.error || 'Aufgaben werden geladen …'}</p>}
-        {tab === 'tasks' && board.enabled === false && (
+        {tab === 'tasks' && board.legacyTasks && (
           <div className="space-y-4">
             {/* Create task form */}
             <div
@@ -1380,7 +1362,7 @@ export default function AdminPage() {
 
         {/* ── Rewards Tab ── */}
         {tab === 'rewards' && board.shop && <FamilyShop authFetch={authFetch} focusWish={focusWish} />}
-        {tab === 'rewards' && board.enabled !== undefined && !board.shop && (
+        {tab === 'rewards' && board.legacyRewards && (
           <div className="space-y-4">
             {pendingClaims.length > 0 && (
               <div
@@ -1588,7 +1570,7 @@ export default function AdminPage() {
         {tab === 'users' && (
           <div className="space-y-4">
             {/* Pending approvals */}
-            {board.enabled !== undefined && !board.shop && pendingApprovals.length > 0 && (
+            {board.legacyRewards && pendingApprovals.length > 0 && (
               <div
                 className="rounded-2xl border p-4"
                 style={{ background: '#fffbeb', borderColor: '#fbbf24' }}
@@ -1636,7 +1618,7 @@ export default function AdminPage() {
             )}
 
             {/* Heutige erledigte Aufgaben — Rückgängig */}
-            {board.enabled === false && completedToday.length > 0 && (
+            {board.legacyTasks && completedToday.length > 0 && (
               <div
                 className="rounded-2xl border p-4"
                 style={{ background: 'var(--family-surface)', borderColor: '#d8d4cf' }}
@@ -1943,7 +1925,7 @@ export default function AdminPage() {
 
         {/* ── Points Tab ── */}
         {tab === 'points' && board.enabled && <FamilyShop points authFetch={authFetch} />}
-        {tab === 'points' && board.enabled !== undefined && !board.shop && (
+        {tab === 'points' && board.legacyRewards && (
           <div className="space-y-4">
             <div
               className="rounded-2xl border p-4"

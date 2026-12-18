@@ -48,23 +48,13 @@ export function refresh(): Promise<void> {
   return running;
 }
 
-export function startDonetickComparison() {
-  if (!enabled()) return;
-  void refresh();
-  setInterval(
-    () => {
-      void refresh();
-    },
-    15 * 60 * 1000,
-  ).unref();
-}
-
+// Refresh only while the migration screen is actually in use.
 export const donetickRouter = Router();
 donetickRouter.get('/comparison', requireParentAuth, async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   if (!enabled()) return res.json({ enabled: false });
   try {
-    if (!snapshot || req.query.refresh === '1') await refresh();
+    if (!snapshot || Date.now() - lastAttempt >= 15 * 60_000 || req.query.refresh === '1') await refresh();
     const current = snapshot;
     if (!current) return res.status(503).json({ error });
     const day = getTodayInAppTz();
