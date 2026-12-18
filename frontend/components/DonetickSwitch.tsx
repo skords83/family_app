@@ -28,6 +28,7 @@ export function DonetickSwitch({
       setBusy(false);
     }
   }
+  if (board.shop) return <p className="rounded-2xl bg-white p-4">Donetick und das neue Guthaben sind aktiv. Freigaben findest du unter „Aufgaben“, den Abgleich unter „Punkte“.</p>;
   if (!board.configured) return board.error ? <p role="alert">{board.error}</p> : null;
   return (
     <section className="rounded-2xl border bg-white p-5 space-y-3">

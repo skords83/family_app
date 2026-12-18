@@ -1,3 +1,4 @@
+import { shopActive, publicCinema, syncShop } from '../lib/shop';
 import { boardEnabled, readBoard, regularId, setBoard } from '../lib/donetickBoard';
 import { parse } from 'cookie';
 import { verifySiteSessionToken } from '../middleware/auth';
@@ -31,17 +32,17 @@ function pilotIds() {
 pilotRouter.get('/board', async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   try {
-    if (process.env.DONETICK_ENABLED !== 'true') return res.json({ enabled: false, configured: false });
+    if (process.env.DONETICK_ENABLED !== 'true') return res.json({ enabled: shopActive(), shop:shopActive(), configured: false });
     const enabled = await boardEnabled();
-    if (!enabled) return res.json({ enabled: false, configured: true });
+    if (!enabled && !shopActive()) return res.json({ enabled: false, configured: true });
     if (!verifySiteSessionToken(parse(req.headers.cookie ?? '').family_session ?? ''))
       return res.sendStatus(401);
     try {
-      return res.json({ enabled: true, configured: true, ...(await readBoard()) });
+      return res.json({ enabled: true, configured: true, shop:shopActive(), cinema:await publicCinema(), ...(await readBoard()) });
     } catch {
       return res.json({
         enabled: true,
-        configured: true,
+        configured: true,shop:shopActive(),
         error: 'Donetick nicht erreichbar. Bitte Verbindung und Zuordnung prüfen.',
       });
     }
@@ -264,6 +265,7 @@ async function run(req: Request, res: Response, parent: boolean) {
   );
   // The shared stream must never carry task details, identities or grants.
   emitSSE({ type: 'donetick_updated' });
+  if(daily)void syncShop();
   return res.sendStatus(204);
 }
 const handle =

@@ -185,6 +185,13 @@ export default function HomePage() {
     <div style={{ height: '100vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
       <ApplianceToastContainer notifications={applianceToasts} onDismiss={dismissApplianceToast} />
       <PageHeader variant="home" />
+      {board.cinema && <div className="mx-6 mb-2 px-4 py-2 rounded-xl bg-amber-50 flex items-center justify-between gap-3">
+        <strong>Familienkino · {board.cinema.date.split('-').reverse().join('.')}</strong>
+        {board.cinema.goal > 0 && <>
+          <progress className="flex-1 accent-amber-600" value={board.cinema.saved} max={board.cinema.goal}/>
+          <span>Extras · {board.cinema.saved} von {board.cinema.goal} · noch {board.cinema.goal-board.cinema.saved} Pkt.</span>
+        </>}
+      </div>}
 
       <div
         style={{
@@ -264,7 +271,7 @@ export default function HomePage() {
                           {user.name}
                         </div>
                         <div className="font-sans" style={{ fontSize: 12, color: '#a09d99' }}>
-                          {visibleTotal > 0 && `${done.length}/${visibleTotal} · `}{user.points} Pkt.
+                          {visibleTotal > 0 && `${done.length}/${visibleTotal} erledigt`}{board.enabled !== undefined && !board.shop && <> · {user.points} Pkt.</>}
                         </div>
                       </div>
                     </div>

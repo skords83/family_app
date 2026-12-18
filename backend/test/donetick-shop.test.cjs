@@ -1,0 +1,87 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { shopSchema, applyShop, loadShop, present } = require('../dist/lib/shop');
+test(
+  '10:1, shared reserves, cinema, rollback, replay, refund, private views',
+  { skip: process.env.TEST_PGLITE !== '1' },
+  async (t) => {
+    const { PGlite } = require('@electric-sql/pglite');
+    const db = new PGlite();
+    t.after(() => db.close());
+    process.env.DONETICK_URL = 'https://mock.test';
+    process.env.DONETICK_API_TOKEN = 'test';
+    await db.exec(
+      `CREATE TABLE users(id text primary key,name text, role text);
+ CREATE TABLE point_events(user_id text,points int,reason text);
+ CREATE TABLE reward_claims(approved_at timestamptz,rejected_at timestamptz);
+ INSERT INTO users VALUES ('a','A','child'),('b','B','child'),('p','P','parent');
+ INSERT INTO point_events VALUES('a',505,'old'),('b',594,'old'),('p',700,'old');
+ INSERT INTO reward_claims DEFAULT VALUES;` + shopSchema,
+    );
+    const view = () => loadShop(db);
+    const run = async (body, child) =>
+      db.transaction(async (tx) => {
+        const v = await loadShop(tx, true);
+        await applyShop(tx, v, { rev: v.state.rev, ...body }, child);
+      });
+    const start = { action: 'activate', preview: (await view()).preview, confirm: true };
+    await assert.rejects(run(start));
+    await db.exec('UPDATE reward_claims SET approved_at=now()');
+    await assert.rejects(run(start));
+    start.preview = (await view()).preview;
+    await run(start);
+    await assert.rejects(run(start));
+    const free = async () => (await view()).accounts.map((a) => a.free);
+    assert.deepEqual(await free(), [51, 59]);
+    assert.equal((await db.query("SELECT points FROM point_events WHERE user_id='p'")).rows[0].points, 700);
+    const movie = {
+      action: 'cinema',
+      date: '2026-12-19',
+      detail: 'Film',
+      items: ['kino-01', 'kino-02', 'kino-03'],
+    };
+    await run(movie);
+    await assert.rejects(run(movie));
+    const key = async (id) => (await view()).state.wishes.find((x) => x.id === id).key;
+    const film = await key('kino-01'),
+      corn = await key('kino-02'),
+      chips = await key('kino-03');
+    const pledge = (key, amount, user = 'a', args = {}) =>
+      run({ action: 'contribute', key, amount, ...args }, user);
+    await pledge(film, 5, 'a', { user: 'b' });
+    await pledge(film, 10, 'b');
+    await assert.rejects(pledge(film, 0));
+    await pledge(corn, 10);
+    await pledge(chips, 7);
+    assert.deepEqual(await free(), [29, 49]);
+    const own = present(await view(), 'a');
+    assert.ok(!own.accounts && !own.wishes[0].amounts);
+    await assert.rejects(run({ action: 'pay', key: film }));
+    for (const k of [film, corn]) await run({ action: 'approve', key: k });
+    await db.exec("ALTER TABLE point_events ADD CONSTRAINT injected CHECK (user_id!='b' OR points != -10)");
+    await assert.rejects(run({ action: 'pay', key: film }));
+    assert.equal((await view()).accounts[0].balance, 51);
+    await db.exec('ALTER TABLE point_events DROP CONSTRAINT injected');
+    for (const k of [film, corn]) await run({ action: 'pay', key: k });
+    await assert.rejects(run({ action: 'pay', key: film }));
+    await run({ action: 'end' });
+    assert.deepEqual(await free(), [36, 49]);
+    await run({ action: 'refund', key: film });
+    await assert.rejects(run({ action: 'refund', key: film }));
+    assert.deepEqual(await free(), [41, 59]);
+    await run({ action: 'goal', offer: 'sparziel-02' });
+    const goal = await key('sparziel-02');
+    await pledge(goal, 20);
+    await pledge(goal, 0);
+    await pledge(goal, 40);
+    await assert.rejects(run({ action: 'adjust', amount: -2, user: 'a', detail: 'x' }));
+    await assert.rejects(run({ action: 'contribute', offer: 'persoenlich-01', amount: 5 }, 'a'));
+    const rev = (await view()).state.rev;
+    const clicks = await Promise.allSettled([pledge(goal, 10, 'b', { rev }), pledge(goal, 10, 'b', { rev })]);
+    assert.equal(clicks.filter((c) => c.status === 'fulfilled').length, 1);
+    await run({ action: 'cancel', key: goal });
+    await run({ action: 'contribute', offer: 'persoenlich-01', amount: 5 }, 'a');
+    assert.equal(present(await view(), 'b').wishes.length, 0);
+    assert.deepEqual(await free(), [36, 59]);
+  },
+);

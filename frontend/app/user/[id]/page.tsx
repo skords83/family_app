@@ -1,4 +1,5 @@
 'use client';
+import { FamilyShop } from '@/components/FamilyShop';
 import { useDonetickBoard } from '@/hooks/useDonetickBoard';
 import { DonetickPilot } from '@/components/DonetickPilot';
 
@@ -489,9 +490,9 @@ export default function UserPage() {
             {user.role === 'parent' ? 'Elternteil' : 'Kind'}
           </span>
           <div className="flex items-center gap-3 mt-3">
-            <div className="rounded-xl px-3 py-1.5 text-sm font-sans font-semibold flex items-center gap-1.5" style={{ background: `${user.color}18`, color: user.color }}>
+            {board.enabled !== undefined && !board.shop && <div className="rounded-xl px-3 py-1.5 text-sm font-sans font-semibold flex items-center gap-1.5" style={{ background: `${user.color}18`, color: user.color }}>
               <i className="ti ti-star" style={{ fontSize: 12, color: '#c9a020' }} aria-hidden="true" /> {user.points} Punkte
-            </div>
+            </div>}
             <div className="text-sm font-sans" style={{ color: '#a09d99' }}>
               {!board.error && total > 0 && <>{completed}/{total} erledigt · {pct}%</>}
             </div>
@@ -703,6 +704,8 @@ export default function UserPage() {
         {/* RIGHT — Punkte, Streak, Belohnungen */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
 
+          {board.shop && user.role === 'child' && <FamilyShop key={userId} profile={userId} scan={scanRevision} />}
+          {board.enabled !== undefined && !board.shop && <>
           {/* Points summary */}
           <div className="rounded-2xl p-5" style={{ background: '#fff', border: '0.5px solid rgba(0,0,0,0.07)' }}>
             <p className="text-[10px] font-sans font-semibold uppercase tracking-wider mb-2" style={{ color: '#a09d99' }}>
@@ -813,6 +816,7 @@ export default function UserPage() {
               ))}
             </div>
           </div>
+          </>}
         </div>
       </div>
     </div>

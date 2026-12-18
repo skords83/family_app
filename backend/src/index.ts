@@ -1,3 +1,5 @@
+import { shopRouter, legacyGuard } from './routes/shop';
+import { initializeShop, syncShop } from './lib/shop';
 import { restoreKiosk } from './lib/donetickKiosk';
 import { startRollover } from './jobs/donetickRollover';
 import dotenv from 'dotenv';
@@ -45,6 +47,8 @@ app.use(express.json({ limit: '10mb' }));
 // SSE — vor compression und anderen Middlewares registrieren
 app.get('/api/events', sseHandler);
 
+app.use('/api/donetick/shop', shopRouter);
+app.use('/api', legacyGuard);
 app.use('/api/users', usersRouter);
 app.use('/api/users/:id/points', userPointsRouter);
 app.use('/api/donetick', donetickRouter);
@@ -82,6 +86,9 @@ async function runMigrations(): Promise<void> {
 async function start(): Promise<void> {
   try {
     await runMigrations();
+    await initializeShop();
+    void syncShop();
+    setInterval(() => void syncShop(), 60000).unref();
 
     // Catch-up generation on startup — covers the case where the 00:05 cron
     // was missed (container down, deployment, DB hiccup). Idempotent and

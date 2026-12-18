@@ -1,3 +1,4 @@
+import { shopActive } from '../lib/shop';
 import cron from 'node-cron';
 import { pool } from '../db/pool';
 import { getTodayInAppTz, getDayOfWeek, pgDateToStr } from '../utils/date';
@@ -75,6 +76,7 @@ export function recurrenceMatchesDate(
  *                              anchored to valid_from. valid_from is required.
  */
 export async function generateDailyTasks(dateOverride?: string): Promise<void> {
+  if (shopActive()) return;
   const today = dateOverride ?? getTodayInAppTz();
   const dayOfWeek = getDayOfWeek(today); // 0=Sunday, 1=Monday, …
 
@@ -246,6 +248,7 @@ let lastEnsuredDate: string | null = null;
 let inFlight: Promise<void> | null = null;
 
 export async function ensureTodayTasksGenerated(): Promise<void> {
+  if (shopActive()) return;
   const today = getTodayInAppTz();
 
   // Hot path: already ensured for today, no work.

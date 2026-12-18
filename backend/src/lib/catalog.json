@@ -1,0 +1,188 @@
+[
+  {
+    "id": "persoenlich-01",
+    "title": "Kleine Süßigkeit",
+    "price": 5,
+    "group": "persoenlich"
+  },
+  {
+    "id": "persoenlich-02",
+    "title": "Vorlesegeschichte aussuchen",
+    "price": 5,
+    "group": "persoenlich"
+  },
+  {
+    "id": "persoenlich-03",
+    "title": "Sonntagsfrühstück mitbestimmen",
+    "price": 10,
+    "group": "persoenlich"
+  },
+  {
+    "id": "persoenlich-04",
+    "title": "Kuchen zum gemeinsamen Backen aussuchen",
+    "price": 15,
+    "group": "persoenlich"
+  },
+  {
+    "id": "persoenlich-05",
+    "title": "Lieblingsessen für den Speiseplan wünschen",
+    "price": 20,
+    "group": "persoenlich"
+  },
+  {
+    "id": "persoenlich-06",
+    "title": "Kleinen 3D-Druck aussuchen",
+    "price": 20,
+    "group": "persoenlich"
+  },
+  {
+    "id": "persoenlich-07",
+    "title": "Überraschung aus der Schatzkiste",
+    "price": 25,
+    "group": "persoenlich"
+  },
+  {
+    "id": "persoenlich-08",
+    "title": "Größeren 3D-Druck aussuchen",
+    "price": 40,
+    "group": "persoenlich"
+  },
+  {
+    "id": "gemeinsam-01",
+    "title": "15 Minuten länger Hörspiel hören",
+    "price": 15,
+    "group": "gemeinsam"
+  },
+  {
+    "id": "gemeinsam-02",
+    "title": "Gesellschaftsspiel aussuchen",
+    "price": 15,
+    "group": "gemeinsam"
+  },
+  {
+    "id": "gemeinsam-03",
+    "title": "30 Minuten länger Hörspiel hören",
+    "price": 25,
+    "group": "gemeinsam"
+  },
+  {
+    "id": "gemeinsam-04",
+    "title": "30 Minuten gemeinsam Videospiel spielen",
+    "price": 30,
+    "group": "gemeinsam"
+  },
+  {
+    "id": "gemeinsam-05",
+    "title": "Pfannkuchenabend",
+    "price": 35,
+    "group": "gemeinsam"
+  },
+  {
+    "id": "gemeinsam-06",
+    "title": "Pizzaabend mit Wunschbelag",
+    "price": 40,
+    "group": "gemeinsam"
+  },
+  {
+    "id": "kino-01",
+    "title": "Film aussuchen",
+    "price": 15,
+    "group": "kino"
+  },
+  {
+    "id": "kino-02",
+    "title": "Süßes Popcorn",
+    "price": 10,
+    "group": "kino"
+  },
+  {
+    "id": "kino-03",
+    "title": "Chips",
+    "price": 10,
+    "group": "kino"
+  },
+  {
+    "id": "kino-04",
+    "title": "Gummibärchen",
+    "price": 10,
+    "group": "kino"
+  },
+  {
+    "id": "kino-05",
+    "title": "Schokolade",
+    "price": 10,
+    "group": "kino"
+  },
+  {
+    "id": "kino-06",
+    "title": "Salzstangen",
+    "price": 5,
+    "group": "kino"
+  },
+  {
+    "id": "kino-07",
+    "title": "Eis zum Film",
+    "price": 15,
+    "group": "kino"
+  },
+  {
+    "id": "kino-08",
+    "title": "Kinokarten selbst gestalten",
+    "price": 5,
+    "group": "kino"
+  },
+  {
+    "id": "sparziel-01",
+    "title": "Waffelparty mit Toppings",
+    "price": 50,
+    "group": "sparziel"
+  },
+  {
+    "id": "sparziel-02",
+    "title": "Eisbecher mit Toppings zu Hause",
+    "price": 60,
+    "group": "sparziel"
+  },
+  {
+    "id": "sparziel-03",
+    "title": "Taschenlampenwanderung",
+    "price": 80,
+    "group": "sparziel"
+  },
+  {
+    "id": "sparziel-04",
+    "title": "Weihnachtsbäckerei mit Wunschrezept",
+    "price": 100,
+    "group": "sparziel"
+  },
+  {
+    "id": "sparziel-05",
+    "title": "Familienolympiade",
+    "price": 100,
+    "group": "sparziel"
+  },
+  {
+    "id": "sparziel-06",
+    "title": "Picknick mit Wunschverpflegung",
+    "price": 150,
+    "group": "sparziel"
+  },
+  {
+    "id": "sparziel-07",
+    "title": "Bowlingausflug",
+    "price": 250,
+    "group": "sparziel"
+  },
+  {
+    "id": "sparziel-08",
+    "title": "Schwimmbadausflug",
+    "price": 250,
+    "group": "sparziel"
+  },
+  {
+    "id": "sparziel-09",
+    "title": "Besonderer Familienausflug",
+    "price": 400,
+    "group": "sparziel"
+  }
+]

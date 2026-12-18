@@ -14,7 +14,15 @@ export type BoardTask = {
   completed_at: string | null;
   points: number;
 };
-type State = { enabled?: boolean; configured?: boolean; today?: string; error?: string; tasks?: BoardTask[] };
+type State = {
+  shop?: boolean;
+  cinema?: { date: string; goal: number; saved: number };
+  enabled?: boolean;
+  configured?: boolean;
+  today?: string;
+  error?: string;
+  tasks?: BoardTask[];
+};
 export const boardBase = (process.env.NEXT_PUBLIC_API_URL ?? '') + '/api/donetick/pilot/';
 export function useDonetickBoard() {
   const [state, set] = useState<State>({});

@@ -25,7 +25,10 @@ export async function catchUp(db: Pick<Pool, 'query'>, source: Source, now = new
   ]);
   const links = linkChildren(children.rows, snapshot.members, map);
   if (!links.some((c) => c.remote !== null)) throw new SyncError('Zuordnung fehlt.');
-  const result = await creditHistory(db, payload, snapshot, links, instance, cutover, now);
+  const tests = (process.env.DONETICK_TEST_IDS ?? '').split(',').map(Number);
+  const rows = (payload as {res?:Record<string,unknown>[]})?.res;
+  const filtered = Array.isArray(rows) ? {res: rows.filter(row => !tests.includes(Number(row?.choreId)))} : payload;
+  const result = await creditHistory(db, filtered, snapshot, links, instance, cutover, now);
   // Crashes or ambiguous rows leave the cursor in place. Earlier credits are safe to replay.
   if (!result.review.length) {
     const updated = await db.query(

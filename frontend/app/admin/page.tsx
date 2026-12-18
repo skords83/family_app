@@ -1,4 +1,5 @@
 'use client';
+import { FamilyShop } from '@/components/FamilyShop';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
@@ -1353,7 +1354,8 @@ export default function AdminPage() {
         )}
 
         {/* ── Rewards Tab ── */}
-        {tab === 'rewards' && (
+        {tab === 'rewards' && board.shop && <FamilyShop authFetch={authFetch} />}
+        {tab === 'rewards' && board.enabled !== undefined && !board.shop && (
           <div className="space-y-4">
             {pendingClaims.length > 0 && (
               <div
@@ -1561,14 +1563,14 @@ export default function AdminPage() {
         {tab === 'users' && (
           <div className="space-y-4">
             {/* Pending approvals */}
-            {board.enabled === false && pendingApprovals.length > 0 && (
+            {board.enabled !== undefined && !board.shop && pendingApprovals.length > 0 && (
               <div
                 className="rounded-2xl border p-4"
                 style={{ background: '#fffbeb', borderColor: '#fbbf24' }}
               >
                 <h3 className="font-bold mb-3 flex items-center gap-2" style={{ color: '#92400e' }}>
                   <Icon name="clock" />
-                  Aufgaben wartend auf Bestätigung
+                  {board.enabled ? 'Alte Familien-App · noch offene Bestätigungen' : 'Aufgaben wartend auf Bestätigung'}
                 </h3>
                 <div className="space-y-2">
                   {pendingApprovals.map((item) => (
@@ -1915,7 +1917,8 @@ export default function AdminPage() {
         )}
 
         {/* ── Points Tab ── */}
-        {tab === 'points' && (
+        {tab === 'points' && board.enabled && <FamilyShop points authFetch={authFetch} />}
+        {tab === 'points' && board.enabled !== undefined && !board.shop && (
           <div className="space-y-4">
             <div
               className="rounded-2xl border p-4"
