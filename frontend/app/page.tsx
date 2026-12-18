@@ -1,4 +1,5 @@
 'use client';
+import { chronological, TaskIcon } from '@/components/TaskPresentation';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
@@ -85,13 +86,11 @@ function TaskList({
   clock,
   today,
   remote,
-  color,
 }: {
   rows: DailyRow[];
   clock: string;
   today?: string;
   remote: boolean;
-  color: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(180);
@@ -115,14 +114,22 @@ function TaskList({
           : t.available_from && clock < t.available_from
             ? 'ab ' + t.available_from
             : '';
-  const rank = (t: DailyRow) => {
-    const label = status(t);
-    return label === 'Abgelaufen' ? 3 : t.pending ? 1 : label.startsWith('ab ') ? 2 : 0;
-  };
-  const ordered = [...rows].sort((a, b) => rank(a) - rank(b));
+  const ordered = [...rows].sort(chronological);
+  // Keep actionable tasks visible on short displays, preserving time order.
+  const visible =
+    ordered.length > limit
+      ? [...ordered]
+          .sort(
+            (a, b) =>
+              Number(a.pending || status(a) === 'Abgelaufen') -
+              Number(b.pending || status(b) === 'Abgelaufen'),
+          )
+          .slice(0, limit)
+          .sort(chronological)
+      : ordered;
   return (
     <div ref={ref} className="min-h-0 flex-1 overflow-hidden">
-      {ordered.slice(0, limit).map((t) => {
+      {visible.map((t) => {
         const label = status(t),
           locked = label.startsWith('ab ');
         return (
@@ -135,8 +142,15 @@ function TaskList({
               color: locked ? '#545052' : '#242127',
             }}
           >
-            <span style={{ width: 16, flexShrink: 0, display: 'flex', justifyContent: 'center' }}>
-              {locked ? (
+            <TaskIcon title={t.title} />
+            <span className="flex-1 truncate" title={t.title}>
+              {t.title}
+            </span>
+            <span
+              className="shrink-0 flex items-center gap-1"
+              style={{ fontSize: '0.88em', color: t.pending ? '#834b14' : '#545052' }}
+            >
+              {locked && (
                 <svg
                   aria-label="Gesperrt"
                   width="15"
@@ -149,19 +163,7 @@ function TaskList({
                   <rect x="2.5" y="7" width="11" height="8" rx="2" />
                   <path d="M5 7V4a3 3 0 016 0v3" />
                 </svg>
-              ) : (
-                <span
-                  style={{ width: 5, height: 16, borderRadius: 4, background: t.pending ? '#ae641c' : color }}
-                />
               )}
-            </span>
-            <span className="flex-1 truncate" title={t.title}>
-              {t.title}
-            </span>
-            <span
-              className="shrink-0"
-              style={{ fontSize: '0.88em', color: t.pending ? '#834b14' : '#545052' }}
-            >
               {label || (remote ? t.due_time && 'bis ' + t.due_time : t.points + ' Pkt.')}
             </span>
           </div>
@@ -432,7 +434,6 @@ export default function HomePage() {
                         clock={currentTime}
                         today={board.today}
                         remote={!!board.enabled}
-                        color={user.color}
                       />
                     ) : (
                       <p className="m-auto text-stone-700">

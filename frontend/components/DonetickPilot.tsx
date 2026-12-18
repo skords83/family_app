@@ -1,4 +1,5 @@
 'use client';
+import { chronological, TaskIcon } from '@/components/TaskPresentation';
 import type { BoardTask } from '@/hooks/useDonetickBoard';
 import { useDonetickRefresh } from '@/hooks/useDonetickRefresh';
 import { useState, useEffect, useRef, useCallback } from 'react';
@@ -195,7 +196,9 @@ export function DonetickPilot({ daily = false, rows = [], profile, authFetch, sc
     profile ? 8000 : 30000,
   );
   if (daily) {
-    const done = rows.filter((t) => t.completed_at);
+    const done = rows
+      .filter((t) => t.completed_at)
+      .sort((a, b) => Date.parse(a.completed_at!) - Date.parse(b.completed_at!));
     const list =
       report?.tasks ??
       rows
@@ -213,12 +216,7 @@ export function DonetickPilot({ daily = false, rows = [], profile, authFetch, sc
           blocked: false,
           version: 0,
         }));
-    const sorted = [...list].sort(
-      (a, b) =>
-        Number(b.available) - Number(a.available) ||
-        Number(a.pending) - Number(b.pending) ||
-        (a.due ?? '').localeCompare(b.due ?? ''),
-    );
+    const sorted = [...list].sort(chronological);
     const now = new Intl.DateTimeFormat('de-DE', {
       timeZone: 'Europe/Berlin',
       hour: '2-digit',
@@ -269,7 +267,7 @@ export function DonetickPilot({ daily = false, rows = [], profile, authFetch, sc
             >
               <div>
                 <strong>
-                  {authFetch && row.owner + ' · '}
+                  <TaskIcon title={row.title} /> {authFetch && row.owner + ' · '}
                   {row.title}
                 </strong>
                 <p className="text-sm text-stone-600">
@@ -315,7 +313,7 @@ export function DonetickPilot({ daily = false, rows = [], profile, authFetch, sc
             <strong>Heute erledigt · {done.length}</strong>
             {done.map((t) => (
               <p key={t.id} className="text-emerald-800">
-                ✓ {t.title}
+                ✓ <TaskIcon title={t.title} /> {t.title}
               </p>
             ))}
           </div>
