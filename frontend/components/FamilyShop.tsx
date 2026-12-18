@@ -1,4 +1,5 @@
 'use client';
+import { RewardIcon } from './RewardIcon';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDonetickRefresh } from '@/hooks/useDonetickRefresh';
 
@@ -159,9 +160,27 @@ function Contribution({ offer, wish, free, send }: { offer: Offer; wish?: Wish; 
   const [amount, edit] = useState(mine || Math.min(1, max));
   const value = personal ? offer.price : amount;
   return (
-    <details className="border-t py-3">
-      <summary className="cursor-pointer font-medium">
-        {offer.title} · {offer.price} Pkt.
+    <details className="group border-t py-2">
+      <summary className="flex items-center gap-2 min-h-[56px] cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+        <span className="grid place-items-center shrink-0 rounded-xl bg-amber-50 w-12 h-12">
+          <RewardIcon id={offer.id} />
+        </span>
+        <span className="min-w-0 flex-1 font-semibold leading-tight [overflow-wrap:anywhere]">
+          {offer.title}
+        </span>
+        <span className="shrink-0 text-sm font-bold text-stone-700">{offer.price} Pkt.</span>
+        <svg
+          aria-hidden="true"
+          className="shrink-0 group-open:rotate-180"
+          width="16"
+          height="16"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+        >
+          <path d="M2 5L8 11L14 5" />
+        </svg>
       </summary>
       {!!wish?.subsidy && <p>Elternzuschuss · {wish.subsidy} Pkt.</p>}
       {wish?.detail && <p>{wish.detail}</p>}
@@ -322,7 +341,7 @@ export function FamilyShop({ authFetch, profile, scan, points }: Props) {
   const decision = (w: Wish) => (
     <article key={w.key} className={box}>
       <strong>
-        {w.title} · {w.paid}/{w.price} Pkt.
+        <RewardIcon id={w.id} size={32} /> {w.title} · {w.paid}/{w.price} Pkt.
       </strong>
       <p>
         {w.detail} {w.cinema && date(w.cinema)} · {stage[w.stage]}
@@ -468,7 +487,7 @@ export function FamilyShop({ authFetch, profile, scan, points }: Props) {
                 <summary>Katalog ansehen ({v.catalog.length})</summary>
                 {v.catalog.map((o) => (
                   <p key={o.id}>
-                    {o.title} · {o.price}
+                    <RewardIcon id={o.id} size={28} /> {o.title} · {o.price}
                   </p>
                 ))}
               </details>
@@ -604,7 +623,8 @@ export function FamilyShop({ authFetch, profile, scan, points }: Props) {
                   .filter((o) => o.group === 'kino' && o.id !== 'kino-01')
                   .map((o) => (
                     <label key={o.id}>
-                      <input type="checkbox" name="item" value={o.id} /> {o.title} · {o.price} Pkt.
+                      <input type="checkbox" name="item" value={o.id} /> <RewardIcon id={o.id} size={28} />{' '}
+                      {o.title} · {o.price} Pkt.
                     </label>
                   ))}
 
@@ -623,7 +643,7 @@ export function FamilyShop({ authFetch, profile, scan, points }: Props) {
                   disabled={live.some((w) => w.id === o.id)}
                   onClick={() => send('goal', { offer: o.id })}
                 >
-                  {o.title} · {o.price}
+                  <RewardIcon id={o.id} size={28} /> {o.title} · {o.price}
                 </button>
               ))}
           </details>

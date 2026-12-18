@@ -1,4 +1,5 @@
 'use client';
+import { RewardIcon } from './RewardIcon';
 import { useEffect, useRef, useState } from 'react';
 import type { Cinema, CinemaItem } from '@/hooks/useDonetickBoard';
 const modes: Record<string, string> = {
@@ -8,15 +9,12 @@ const modes: Record<string, string> = {
   parents: 'Elternkino',
   legacy: 'Filmauswahl',
 };
-const icons = ['', '🎬', '🍿', '🥔', '🍬', '🍫', '🥨', '🍦', '🎟️'];
 function Item({ item, full = false }: { item: CinemaItem; full?: boolean }) {
   const ready = item.saved >= item.goal;
   const title = item.id === 'kino-08' && !full ? 'Kinokarten' : item.title;
   return (
     <div className="flex items-center gap-2 text-left">
-      <span aria-hidden="true" style={{ fontSize: 24 }}>
-        {icons[Number(item.id.split('-')[1])] || '🎟️'}
-      </span>
+      <RewardIcon id={item.id} size={full ? 40 : 28} />
       <div className="flex-1 min-w-0">
         <div className="flex items-center justify-between gap-2">
           <strong className={full ? '' : 'truncate'}>{title}</strong>
