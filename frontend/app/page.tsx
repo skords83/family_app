@@ -351,6 +351,11 @@ export default function HomePage() {
     <div style={{ height: '100dvh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
       <ApplianceToastContainer notifications={applianceToasts} onDismiss={dismissApplianceToast} />
       <PageHeader variant="home" schoolHint={board.schoolHint} />
+      {board.needsParents && (
+        <div role="status" className="mx-6 mb-2 rounded-lg bg-amber-100 px-4 py-2 font-semibold text-amber-950">
+          Geschirrspüler ausräumen · Heute bitte die Eltern übernehmen
+        </div>
+      )}
       {board.cinema && <CinemaStrip cinema={board.cinema} />}
 
       <div

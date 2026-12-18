@@ -1,3 +1,4 @@
+import { absenceRouter, absences, responsible, pendingDishwasher, dishwasher } from '../lib/absences';
 import { allBreaks, pauseTask, keepLunch, schoolOverview, setLunchExceptions, refreshHolidays } from '../lib/schoolDays';
 import { syncFamilyCalendar } from '../widgets/caldav';
 import { shopActive, publicCinema, syncShop } from '../lib/shop';
@@ -21,6 +22,7 @@ import { planAction } from '../lib/donetickActions';
 import { currentGrant, pair, paired, release, revokeKiosk } from '../lib/donetickKiosk';
 
 export const pilotRouter = Router();
+pilotRouter.use('/absences', absenceRouter);
 function pilotIds() {
   const ids = process.env.DONETICK_TEST_IDS ?? '';
   if (
@@ -177,9 +179,22 @@ async function run(req: Request, res: Response, parent: boolean) {
     : pilotIds();
   const uncertain = new Set<number>();
   const school = allBreaks();
+  const days = daily ? await absences() : [];
+  const submitters = new Map<number, (typeof links)[number]>();
+  if (daily) {
+    for (const t of snapshot.tasks) {
+      if (!t.pending || t.title !== dishwasher || !allowed.includes(t.id) || (write && t.id !== req.body.id)) continue;
+      try {
+        submitters.set(t.id, await pendingDishwasher(origin, t, links));
+      } catch (e) {
+        if (write) throw e;
+        uncertain.add(t.id);
+      }
+    }
+  }
   const tasks = snapshot.tasks.flatMap((task, i) => {
     const row = raw[i];
-    const owner = links.find((c) => c.remote !== null && c.remote === task.owner);
+    const owner = submitters.get(task.id) ?? responsible(task, links, days, today);
     if (
       !owner ||
       !allowed.includes(task.id) ||
@@ -195,7 +210,7 @@ async function run(req: Request, res: Response, parent: boolean) {
   if (parent) {
     // Pending work can be submitted by someone other than the current assignee.
     for (const { task, owner } of tasks) {
-      if (!task.pending || (write && task.id !== req.body.id)) continue;
+      if (submitters.has(task.id) || !task.pending || (write && task.id !== req.body.id)) continue;
       try {
         const rows = await fetchChoreHistory(origin, process.env.DONETICK_API_TOKEN ?? '', task.id);
         const pending = rows.filter((r) => r.choreId === task.id && r.status === 3);
@@ -223,7 +238,7 @@ async function run(req: Request, res: Response, parent: boolean) {
         const prior = blocked.rows.find((r) => Number(r.chore) === task.id && Number(r.version) === version);
         let available = false;
         try {
-          planAction(row, links, actor, parent ? 'approve' : 'do', version, new Date());
+          planAction(row, links, actor, parent ? 'approve' : 'do', version, new Date(), days);
           available = !prior && !uncertain.has(task.id);
         } catch {}
         return {
@@ -246,7 +261,7 @@ async function run(req: Request, res: Response, parent: boolean) {
   if (!selected)
     return res.status(403).json({ error: 'Aufgabe nicht mehr verfügbar. Bitte den aktuellen Stand prüfen.' });
   const { id, version } = req.body;
-  const plan = planAction(selected.row, links, actor, action, version, new Date());
+  const plan = planAction(selected.row, links, actor, action, version, new Date(), days);
   if (daily !== (await boardEnabled())) return res.sendStatus(409);
   const args = [origin, id, version];
   const reserved = await pool.query(

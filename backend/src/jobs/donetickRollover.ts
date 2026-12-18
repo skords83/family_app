@@ -5,7 +5,8 @@ import { pool } from '../db/pool';
 import { requireParentAuth } from '../middleware/auth';
 import { paired } from '../lib/donetickKiosk';
 import { Child, SyncError, fetchTaskData, linkChildren, checkedOrigin } from '../lib/donetick';
-import { planStep, forecast, skipStep } from '../lib/donetickRollover';
+import { absences, paused } from '../lib/absences';
+import { excusedStep, planStep, forecast, skipStep } from '../lib/donetickRollover';
 import { APP_TZ, getTodayInAppTz } from '../utils/date';
 import { emitSSE } from '../sse';
 
@@ -43,7 +44,7 @@ async function inspect(url: string) {
   const fingerprint = createHash('sha256')
     .update(JSON.stringify([url, today, ids, links.map((l) => [l.id, l.remote])]))
     .digest('hex');
-  return { entries, ids, fingerprint, today, names, mapped };
+  return { entries, ids, fingerprint, today, names, mapped, links };
 }
 let running: Promise<void> | undefined;
 async function execute() {
@@ -56,11 +57,17 @@ async function execute() {
   try {
     const token = process.env.DONETICK_WRITE_TOKEN ?? '';
     if (!token.trim()) throw new SyncError('Schreibschlüssel fehlt.');
-    const { entries, today, mapped } = await inspect(url);
+    const { entries, today, mapped, links } = await inspect(url);
+    const days = await absences();
     for (const entry of entries) {
-      let step = entry.step;
-      if (!step || !config.approved.includes(step.id) || step.waiting || step.date >= today) continue;
-      const target = forecast(step, entry.row, mapped, today);
+      const { task } = entry;
+      const child = links.find(c => c.remote !== null && c.remote === task.owner);
+      const excused = !entry.step && child && task.date && task.date < today &&
+        !(process.env.DONETICK_TEST_IDS ?? '').split(',').map(Number).includes(task.id) &&
+        paused(days, child.id, task.title, task.date);
+      let step = entry.step ?? (excused ? excusedStep(entry.row, mapped) : undefined);
+      if (!step || (!excused && !config.approved.includes(step.id)) || step.waiting || step.date >= today) continue;
+      const target = excused ? { count: 1 } : forecast(step, entry.row, mapped, today);
       if (!target) {
         problem = 'Langer Rückstand. Bitte Termine in Donetick prüfen.';
         continue;
@@ -71,8 +78,10 @@ async function execute() {
         const claim = await pool.query(
           `INSERT INTO donetick_skips(origin,chore,version)
  SELECT $1,$2::bigint,$3 WHERE EXISTS(SELECT 1 FROM donetick_rollover
- WHERE origin=$1 AND $2::integer=ANY(approved)) ON CONFLICT DO NOTHING RETURNING chore`,
-          args,
+ WHERE origin=$1 AND ($2::integer=ANY(approved) OR ($4::boolean AND EXISTS(
+ SELECT 1 FROM family_absences WHERE child=$5 AND day=$6 AND mode IN ('sick','away','grandparents')
+ )))) ON CONFLICT DO NOTHING RETURNING chore`,
+          [...args, !!excused, child?.id, step.date],
         );
         if (!claim.rows.length) {
           problem = 'Termin bereits angefragt. Bitte den Verlauf prüfen.';
@@ -89,6 +98,7 @@ async function execute() {
           }
           throw err;
         }
+        if (excused) break;
         step = planStep(updated, mapped);
         if (!step) throw new SyncError('Folgetermin prüfen.');
       }

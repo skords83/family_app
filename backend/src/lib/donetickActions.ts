@@ -1,3 +1,4 @@
+import { responsible, type Absence } from './absences';
 import { SyncError, parseTasks, linkChildren } from './donetick';
 import { APP_TZ, formatDateInAppTz } from '../utils/date';
 
@@ -19,6 +20,7 @@ export function planAction(
   action: Action,
   expectedVersion: number,
   now: Date,
+  days: Absence[] = [],
 ) {
   const task = parseTasks({ res: [raw] })[0];
   if (
@@ -46,7 +48,7 @@ export function planAction(
       );
     if (
       !remote ||
-      remote !== task.owner ||
+      remote !== responsible(task, links, days, today)?.remote ||
       raw.status !== 0 ||
       (!carry && task.date !== today) ||
       !task.due ||

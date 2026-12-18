@@ -175,6 +175,14 @@ test(
     await Promise.all([runRollover(), runRollover()]);
     assert.deepEqual(posts, [1, 2, 3, 1, 1, 2, 2]);
     assert.equal(rows[1].assignedTo, 2);
+    rows.push({ ...bag, name: 'Geige üben', points: 3, id: 8, assignedTo: 2,
+      nextDueDate: '2026-12-18T18:00:00+01:00', frequencyMetadata: {...bag.frequencyMetadata,days:['wednesday','friday','sunday']} });
+    await runRollover();
+    assert.ok(!posts.includes(8));
+    await db.exec("INSERT INTO family_absences(child,day,mode,period) VALUES ('a','2026-12-18','sick',gen_random_uuid())");
+    await runRollover();
+    assert.equal(posts.at(-1),8);
+    assert.equal(rows.at(-1).nextDueDate,'2026-12-20T17:00:00.000Z');
     drop = true;
     t.mock.timers.tick(86400000);
     await runRollover();

@@ -17,6 +17,7 @@ test(
       "CREATE TABLE users(id text,name text,role text,nfc_uid text,avatar text,photo text,color text,birthdate date);INSERT INTO users(id,name,role,nfc_uid) VALUES('a','Alex','child','tag-a'),('b','Kim','child','tag-b')",
     );
     t.mock.method(pool, 'query', (sql, args) => db.query(sql, args));
+    await db.exec("CREATE TABLE family_absences(child text,day date,mode text,period uuid,PRIMARY KEY(child,day)); INSERT INTO family_absences VALUES ('a','2026-10-12','sick',gen_random_uuid())");
     const { restoreKiosk } = require('../dist/lib/donetickKiosk');
     await restoreKiosk();
     const serve = async (app) => {
@@ -196,6 +197,7 @@ test(
       (await board()).tasks.map((t) => t.id),
       ['dt-44'],
     );
+    assert.equal((await db.query('SELECT * FROM family_absences')).rows.length,0);
     assert.equal((await call('child')).status, 204);
     assert.equal((await call('daily-child')).status, 403);
     const old = await fetch(base + '/tasks/123/complete', {
@@ -226,6 +228,29 @@ test(
       ['done-100'],
     );
     assert.equal((await (await call('daily-child')).json()).tasks.length, 0);
+    const day = '2026-12-17';
+    const away = { child: 'a', mode: 'sick', start: day, end: day };
+    assert.equal((await call('absences', away)).status, 401);
+    assert.equal((await call('absences', {...away,child:'invalid'},parent)).status,400);
+    const saved = await (await call('absences', away, parent)).json();
+    assert.equal(saved.periods.length, 1);
+    assert.equal((await call('absences', away, parent)).status, 409);
+    Object.assign(task, {name:'Geschirrspüler ausräumen',frequencyType:'daily',
+      assignmentRotation:{mode:'default',order:[2,3]},assignStrategy:'round_robin',nextDueDate:day+'T17:00:00Z'});
+    assert.equal((await board()).tasks.find(x=>x.id==='dt-44').assigned_to,'b');
+    assert.equal((await call('daily-child',{...data,grant:daily.grant,version:22})).status,403);
+    await scan('tag-b');
+    const profile={'X-Profile':'b'};
+    const sub=await (await call('daily-child',null,profile)).json();
+    assert.equal(sub.tasks[0].available,true);
+    assert.equal((await call('daily-child',{...data,grant:sub.grant,version:22},profile)).status,204);
+    assert.equal(posts.at(-1).body.completedBy,3);
+    performer=3;
+    assert.equal((await call('absences',{period:saved.periods[0].period},parent)).status,200);
+    assert.equal((await board()).tasks.find(x=>x.id==='dt-44').assigned_to,'b');
+    assert.equal((await (await call('daily-parent',null,parent)).json()).tasks[0].owner,'Kim');
+    assert.equal((await call('daily-parent',{id:44,version:23,action:'approve'},parent)).status,204);
+    await scan();
     process.env.DONETICK_TEST_IDS = '';
     assert.equal((await call('daily-child')).status, 200);
     assert.equal((await call('mode', { enabled: false }, parent)).status, 204);

@@ -1,3 +1,4 @@
+import { absences, responsible, pendingDishwasher, dishwasher } from './absences';
 import { allBreaks, pauseTask, hint, keepLunch } from './schoolDays';
 import { pool } from '../db/pool';
 import { Child, checkedOrigin, fetchTaskData, fetchHistory, linkChildren, SyncError } from './donetick';
@@ -35,8 +36,19 @@ export async function readBoard(includeCredits = false) {
     throw new SyncError('Bitte zuerst alle Kinder zuordnen.');
   const today = getTodayInAppTz();
   const school = allBreaks();
+  const days = await absences();
+  const waiting = new Map<number, (typeof links)[number]>();
+  for (const t of snapshot.tasks) {
+    if (t.pending && t.title === dishwasher && regularId(t.id)) {
+      const performer = await pendingDishwasher(origin, t, links).catch(() => undefined);
+      if (performer) waiting.set(t.id, performer);
+    }
+  }
+  let needsParents = false;
   const tasks = snapshot.tasks.flatMap((t) => {
-    const owner = links.find((c) => c.remote === t.owner);
+    const owner = waiting.get(t.id) ?? responsible(t, links, days, today);
+    if (!owner && t.title === dishwasher && regularId(t.id) && t.date === today && !t.pending)
+      needsParents = true;
     if (!owner || !regularId(t.id) || !t.date || (!t.pending && t.date > today)) return [];
     if (pauseTask(t, school, keepLunch(owner.id))) return [];
     return [
@@ -99,7 +111,7 @@ export async function readBoard(includeCredits = false) {
     }
   }
   tasks.sort((a, b) => a.date.localeCompare(b.date) || (a.due_time ?? '').localeCompare(b.due_time ?? ''));
-  return { today, tasks, schoolHint: hint(today, school) };
+  return { today, tasks, needsParents, schoolHint: hint(today, school) };
 }
 export async function setBoard(enabled: boolean) {
   await setup();

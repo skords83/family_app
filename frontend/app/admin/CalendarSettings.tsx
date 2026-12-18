@@ -1,5 +1,6 @@
 'use client';
 
+import Absences from './Absences';
 import SchoolDays from './SchoolDays';
 import { useEffect, useState } from 'react';
 
@@ -78,6 +79,7 @@ export default function CalendarSettings({ authFetch }: Props) {
       {error && <p role="alert" className="text-red-700 text-sm">{error}</p>}
       <button type="button" className="text-sm font-semibold py-2 underline" disabled={busy}
         onClick={() => setReload(value => value + 1)}>Liste aktualisieren</button>
+      <Absences authFetch={authFetch} />
       <SchoolDays authFetch={authFetch} />
     </section>
   );

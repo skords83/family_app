@@ -25,6 +25,7 @@ export type Cinema = {
 };
 type State = {
   schoolHint?: string;
+  needsParents?: boolean;
   shop?: boolean;
   cinema?: Cinema;
   enabled?: boolean;

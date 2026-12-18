@@ -34,10 +34,10 @@ export type Step = {
 
 // Keep the Berlin wall clock across both DST transitions. Never guess an
 // ambiguous or nonexistent 02:xx appointment.
-function nextDate(due: Date, weekdays: string[]) {
+function nextDate(due: Date, weekdays: string[], first = 1) {
   const day = formatDateInAppTz(due);
   const clock = time.format(due);
-  for (let offset = 1; offset <= 7; offset++) {
+  for (let offset = first; offset <= first + 6; offset++) {
     const d = new Date(day + 'T12:00:00Z');
     d.setUTCDate(d.getUTCDate() + offset);
     if (!weekdays.includes(days[d.getUTCDay()])) continue;
@@ -48,7 +48,20 @@ function nextDate(due: Date, weekdays: string[]) {
     return times.length === 1 ? times[0].toISOString() : undefined;
   }
 }
+// This separate path only applies to an explicitly excused date. Never
+// add these catch-up chores to the ordinary daily rollover allowlist.
+export function excusedStep(row: Raw, children: Set<number>): Step | undefined {
+  if (row.status !== 0 || typeof row.name !== 'string' ||
+      !['Bett ab- und beziehen', 'Geige üben', 'Harfe üben', 'Zimmer aufräumen', 'Zimmermüll leeren'].includes(row.name)) return;
+  return scheduleStep(row, children, true);
+}
+
 export function planStep(row: Raw, children: Set<number>): Step | undefined {
+  return scheduleStep(row, children, false);
+}
+
+function scheduleStep(row: Raw, children: Set<number>, excused: boolean): Step | undefined {
+  const fortnight = excused && row.name === 'Bett ab- und beziehen';
   const { id, name, assignedTo: owner, nextDueDate, syncVersion: version } = row;
   const meta = row.frequencyMetadata as Raw | undefined;
   if (
@@ -58,7 +71,7 @@ export function planStep(row: Raw, children: Set<number>): Step | undefined {
     !positive(version) ||
     typeof name !== 'string' ||
     row.isActive !== true ||
-    row.frequency !== 1 ||
+    row.frequency !== (fortnight ? 14 : 1) ||
     row.isRolling !== false ||
     meta?.timezone !== APP_TZ ||
     typeof nextDueDate !== 'string' ||
@@ -86,9 +99,11 @@ export function planStep(row: Raw, children: Set<number>): Step | undefined {
       return;
     nextOwner = order[(order.indexOf(owner) + 1) % order.length];
   } else {
-    if (row.points !== 0 || row.assignStrategy !== 'keep_last_assigned' || row.assignmentRotation != null)
+    if ((!excused && row.points !== 0) || row.assignStrategy !== 'keep_last_assigned' || row.assignmentRotation != null)
       return;
-    if (school.has(name)) {
+    if (fortnight) {
+      if (row.frequencyType !== 'interval' || meta.unit !== 'days') return;
+    } else if (excused || school.has(name)) {
       if (
         row.frequencyType !== 'days_of_the_week' ||
         meta.weekPattern !== 'every_week' ||
@@ -100,7 +115,7 @@ export function planStep(row: Raw, children: Set<number>): Step | undefined {
       schedule = meta.days;
     } else if (!daily.has(name) || row.frequencyType !== 'daily') return;
   }
-  const next = nextDate(due, schedule);
+  const next = nextDate(due, schedule, fortnight ? 14 : 1);
   if (!next) return;
   return {
     id,
