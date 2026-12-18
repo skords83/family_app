@@ -11,6 +11,7 @@ import { useIdleTimer } from '@/hooks/useIdleTimer';
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? '';
 
 interface User {
+  birthdate?: string | null;
   id: string; name: string; avatar: string; photo?: string;
   color: string; points: number; role: string;
   tasks_total?: number; tasks_done?: number;
@@ -704,7 +705,7 @@ export default function UserPage() {
         {/* RIGHT — Punkte, Streak, Belohnungen */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
 
-          {board.shop && user.role === 'child' && <FamilyShop key={userId} profile={userId} scan={scanRevision} />}
+          {board.shop && user.role === 'child' && <FamilyShop key={userId} profile={userId} birthdate={user.birthdate} scan={scanRevision} />}
           {board.enabled !== undefined && !board.shop && <>
           {/* Points summary */}
           <div className="rounded-2xl p-5" style={{ background: '#fff', border: '0.5px solid rgba(0,0,0,0.07)' }}>

@@ -1,4 +1,5 @@
 'use client';
+import { CoinPicker, Coins, coinsByAge } from './ShopPoints';
 import { RewardIcon } from './RewardIcon';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDonetickRefresh } from '@/hooks/useDonetickRefresh';
@@ -50,6 +51,7 @@ type View = {
   problem?: string;
 };
 type Props = {
+  birthdate?: string | null;
   profile?: string;
   scan?: number;
   points?: boolean;
@@ -152,13 +154,32 @@ function Selection({ v, send }: { v: View; send: Send }) {
     </div>
   );
 }
-function Contribution({ offer, wish, free, send }: { offer: Offer; wish?: Wish; free: number; send: Send }) {
+function Contribution({
+  offer,
+  wish,
+  free,
+  send,
+  coins,
+}: {
+  coins: boolean;
+  offer: Offer;
+  wish?: Wish;
+  free: number;
+  send: Send;
+}) {
   const mine = wish?.mine ?? 0;
   const rest = offer.price - (wish?.paid ?? 0);
   const max = Math.min(free, rest) + mine;
   const personal = offer.group === 'persoenlich';
   const [amount, edit] = useState(mine || Math.min(1, max));
-  const value = personal ? offer.price : amount;
+  const value = personal
+    ? offer.price
+    : coins && (!Number.isInteger(amount) || amount < 1 || amount > max)
+      ? mine || Math.min(1, max)
+      : amount;
+  const seatsFull = !!wish?.seatsTaken && !mine && rest > 0;
+  const affordable = !seatsFull && rest > 0 && free >= rest;
+  const saved = wish?.paid ?? 0;
   return (
     <details className="group border-t py-2">
       <summary className="flex items-center gap-2 min-h-[56px] cursor-pointer list-none [&::-webkit-details-marker]:hidden">
@@ -168,7 +189,19 @@ function Contribution({ offer, wish, free, send }: { offer: Offer; wish?: Wish; 
         <span className="min-w-0 flex-1 font-semibold leading-tight [overflow-wrap:anywhere]">
           {offer.title}
         </span>
-        <span className="shrink-0 text-sm font-bold text-stone-700">{offer.price} Pkt.</span>
+        <span
+          className={
+            'shrink-0 rounded-lg px-1.5 py-1 text-sm font-bold ' +
+            (affordable ? 'bg-emerald-100 text-emerald-900' : 'text-stone-700')
+          }
+        >
+          {affordable && (
+            <span aria-label="Genug Punkte" role="img">
+              ✓{' '}
+            </span>
+          )}
+          {saved > 0 && rest > 0 ? 'Noch ' + rest : offer.price} Pkt.
+        </span>
         <svg
           aria-hidden="true"
           className="shrink-0 group-open:rotate-180"
@@ -184,15 +217,26 @@ function Contribution({ offer, wish, free, send }: { offer: Offer; wish?: Wish; 
       </summary>
       {!!wish?.subsidy && <p>Elternzuschuss · {wish.subsidy} Pkt.</p>}
       {wish?.detail && <p>{wish.detail}</p>}
-      {wish && (
-        <>
-          <progress className="w-full accent-emerald-700" max={offer.price} value={wish.paid} />
-          <p className="text-sm">
-            Von dir {mine} · Noch {rest} Punkte
+      {personal && coins && <Coins amount={offer.price} />}
+      {!personal && (
+        <div className="space-y-1">
+          <p className="text-sm font-semibold">
+            {saved} von {offer.price} Punkten · Noch {rest}
           </p>
-        </>
+          {coins && offer.price <= 20 ? (
+            <Coins amount={saved} goal={offer.price} />
+          ) : (
+            <progress
+              aria-label="Gemeinsam gespart"
+              className="w-full accent-emerald-700"
+              max={offer.price}
+              value={saved}
+            />
+          )}
+          {mine > 0 && <p className="text-sm">Dein bisheriger Anteil · {mine} Pkt.</p>}
+        </div>
       )}
-      {wish?.seatsTaken && !mine && rest > 0 ? (
+      {seatsFull ? (
         <p>Es wählen schon zwei Kinder. Bei den Snacks kannst du mitmachen.</p>
       ) : !rest ? (
         <p>
@@ -204,19 +248,23 @@ function Contribution({ offer, wish, free, send }: { offer: Offer; wish?: Wish; 
         </p>
       ) : (
         <div className="space-y-2 mt-2">
-          {!personal && (
-            <label className="flex items-center gap-2">
-              Dein Anteil
-              <input
-                className={input + ' w-20'}
-                type="number"
-                min={0}
-                max={max}
-                value={amount || ''}
-                onChange={(e) => edit(Number(e.target.value))}
-              />
-            </label>
-          )}
+          {!personal &&
+            (coins ? (
+              <CoinPicker value={value} max={max} onChange={edit} />
+            ) : (
+              <label className="flex items-center gap-2">
+                Dein Anteil
+                <input
+                  className={input + ' w-20'}
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={max}
+                  value={amount || ''}
+                  onChange={(e) => edit(Number(e.target.value))}
+                />
+              </label>
+            ))}
           {max < (personal ? offer.price : 1) && <p>Du brauchst noch Punkte.</p>}
           <div className="flex gap-2 flex-wrap">
             <button
@@ -224,6 +272,7 @@ function Contribution({ offer, wish, free, send }: { offer: Offer; wish?: Wish; 
               disabled={value <= 0 || value === mine || value > max || !Number.isInteger(value)}
               onClick={() => send('contribute', { offer: offer.id, key: wish?.key, amount: value })}
             >
+              {coins && <span aria-hidden="true">✓ </span>}
               {value} Pkt. {mine ? 'als neuen Anteil setzen' : 'reservieren'}
             </button>
             {mine > 0 && (
@@ -237,7 +286,9 @@ function Contribution({ offer, wish, free, send }: { offer: Offer; wish?: Wish; 
     </details>
   );
 }
-export function FamilyShop({ authFetch, profile, scan, points }: Props) {
+export function FamilyShop({ authFetch, profile, scan, points, birthdate }: Props) {
+  const [manualCoins, setManualCoins] = useState<boolean>();
+  const coins = manualCoins ?? coinsByAge(birthdate);
   const [mode, setMode] = useState('family');
   const [view, set] = useState<View>();
   const [busy, working] = useState(false);
@@ -412,7 +463,17 @@ export function FamilyShop({ authFetch, profile, scan, points }: Props) {
       {v.me ? (
         <>
           <div className={box}>
-            <strong className="text-2xl">{v.me.free} Punkte frei</strong>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <strong className="text-2xl">{v.me.free} Punkte frei</strong>
+              <button
+                type="button"
+                className="text-sm underline text-stone-600 py-2"
+                onClick={() => setManualCoins(!coins)}
+              >
+                {coins ? 'Zahlenansicht' : 'Münzansicht'}
+              </button>
+            </div>
+            {coins && <Coins amount={v.me.free} />}
             <p>
               {v.me.reserved} reserviert · {v.me.balance} insgesamt
             </p>
@@ -436,7 +497,14 @@ export function FamilyShop({ authFetch, profile, scan, points }: Props) {
                 {offers.map((o) => {
                   const w = live.find((x) => x.id === o.id);
                   return (
-                    <Contribution key={o.id + '-' + v.rev} offer={o} wish={w} free={v.me!.free} send={send} />
+                    <Contribution
+                      coins={coins}
+                      key={o.id + '-' + v.rev}
+                      offer={o}
+                      wish={w}
+                      free={v.me!.free}
+                      send={send}
+                    />
                   );
                 })}
               </section>
