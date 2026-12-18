@@ -40,7 +40,7 @@ export default function PageHeader({ navigationUsers, schoolHint, title, variant
   const router = useRouter();
   const now = useClientDate();
   const [users, setUsers] = useState<User[]>([]);
-  const [weather, setWeather] = useState<{ data?: any; fetched_at?: string }>({});
+  const [weather, setWeather] = useState<{ data?: any; degraded?: boolean; fetched_at?: string }>({});
   const [weatherLoading, setWeatherLoading] = useState(true);
 
   // Avatare nur auf Unterseiten zur Navigation — auf der Startseite navigiert man über die Kacheln
@@ -63,15 +63,17 @@ export default function PageHeader({ navigationUsers, schoolHint, title, variant
   const fetchWeather = useCallback(async () => {
     try {
       const res = await fetch(`${API_BASE}/api/widgets/weather`).then(r => r.json());
-      if (res?.data) setWeather({ data: res.data, fetched_at: res.fetched_at });
-    } catch { /* silent */ }
+      if (res?.data) setWeather({ data: res.data, fetched_at: res.fetched_at, degraded: res.from_cache });
+      else setWeather(old => ({ ...old, degraded: true }));
+    } catch { setWeather(old => ({ ...old, degraded: true })); }
     finally { setWeatherLoading(false); }
   }, []);
   useEffect(() => {
     if (variant !== 'home') return;
     fetchWeather();
     const iv = setInterval(fetchWeather, 5 * 60_000);
-    return () => clearInterval(iv);
+    window.addEventListener('online', fetchWeather);
+    return () => { clearInterval(iv); window.removeEventListener('online', fetchWeather); };
   }, [variant, fetchWeather]);
 
   const greeting = (() => {
@@ -108,7 +110,7 @@ export default function PageHeader({ navigationUsers, schoolHint, title, variant
             <Link href="/weather" style={{ textDecoration: 'none' }}>
               <WeatherWidget
                 variant="header"
-                data={weather.data}
+                data={weather.data} degraded={weather.degraded}
                 fetched_at={weather.fetched_at}
                 loading={weatherLoading}
               />

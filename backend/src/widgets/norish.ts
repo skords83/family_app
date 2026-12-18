@@ -1,3 +1,4 @@
+import { observe } from '../lib/systemStatus';
 import { Router, Request, Response } from 'express';
 import { pool } from '../db/pool';
 import {
@@ -234,7 +235,9 @@ norishRouter.get('/', async (req: Request, res: Response) => {
     try {
       items = await fetchPlannedRecipes(range);
       fetched_at = await setCache(cacheKey, items);
+      if (range === 'month') observe('meals_month', true);
     } catch (fetchErr) {
+      if (range === 'month') observe('meals_month', false);
       console.error('Norish meals fetch failed, trying cache:', fetchErr);
       const cached = await getCache<PlannedRecipe[]>(cacheKey);
       if (!cached) {

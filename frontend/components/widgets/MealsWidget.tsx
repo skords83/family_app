@@ -13,6 +13,7 @@ interface PlannedRecipe {
 
 interface MealsWidgetProps {
   byDate?: Record<string, Partial<Record<Slot, PlannedRecipe[]>>>;
+  degraded?: boolean;
   fetched_at?: string;
   loading?: boolean;
 }
@@ -44,7 +45,7 @@ function isStale(fetchedAt?: string, maxAgeMs = 60 * 60 * 1000): boolean {
   return Date.now() - new Date(fetchedAt).getTime() > maxAgeMs;
 }
 
-export default function MealsWidget({ byDate = {}, fetched_at, loading }: MealsWidgetProps) {
+export default function MealsWidget({ byDate = {}, degraded, fetched_at, loading }: MealsWidgetProps) {
   // null on server render → kein Hydration-Mismatch
   const todayStr = useClientDateStr();
 
@@ -62,7 +63,7 @@ export default function MealsWidget({ byDate = {}, fetched_at, loading }: MealsW
     );
   }
 
-  const stale = isStale(fetched_at);
+  const stale = degraded || isStale(fetched_at, 15 * 60_000);
 
   // Vor Hydration: leere Shell ohne datumsabhängigen Inhalt
   if (!todayStr) {
@@ -89,11 +90,11 @@ export default function MealsWidget({ byDate = {}, fetched_at, loading }: MealsW
           Essensplan
         </h3>
         <div className="flex items-center gap-1.5">
-          {fetched_at && (
+          {(fetched_at || degraded) && (
             <>
               <span style={{ width: 6, height: 6, borderRadius: '50%', background: stale ? '#e0a020' : '#3a9a6e', flexShrink: 0, display: 'inline-block' }} />
               <span className="text-[10px] font-sans" style={{ color: '#a09d99' }}>
-                {stale ? 'veraltet' : 'aktuell'}
+                {degraded ? (fetched_at ? 'Abruf gestört' : 'nicht verfügbar') : stale ? 'veraltet' : 'aktuell'}
               </span>
             </>
           )}

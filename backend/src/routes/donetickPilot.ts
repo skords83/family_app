@@ -1,7 +1,8 @@
+import { observe, systemStatus } from '../lib/systemStatus';
 import { absenceRouter, absences, responsible, pendingDishwasher, dishwasher } from '../lib/absences';
 import { allBreaks, pauseTask, keepLunch, schoolOverview, setLunchExceptions, refreshHolidays } from '../lib/schoolDays';
 import { syncFamilyCalendar } from '../widgets/caldav';
-import { shopActive, publicCinema, syncShop } from '../lib/shop';
+import { lastReviewCount, shopActive, publicCinema, syncShop } from '../lib/shop';
 import { boardEnabled, readBoard, regularId, setBoard } from '../lib/donetickBoard';
 import { parse } from 'cookie';
 import { verifySiteSessionToken } from '../middleware/auth';
@@ -19,7 +20,7 @@ import {
   Child,
 } from '../lib/donetick';
 import { planAction } from '../lib/donetickActions';
-import { currentGrant, pair, paired, release, revokeKiosk } from '../lib/donetickKiosk';
+import { kioskRegistered, currentGrant, pair, paired, release, revokeKiosk } from '../lib/donetickKiosk';
 
 export const pilotRouter = Router();
 pilotRouter.use('/absences', absenceRouter);
@@ -33,6 +34,14 @@ function pilotIds() {
     return [];
   return ids.split(',').map(Number).filter(Number.isSafeInteger);
 }
+pilotRouter.get('/system', requireParentAuth, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    res.json(await systemStatus(shopActive(), paired(req), kioskRegistered(), lastReviewCount()));
+  } catch {
+    res.sendStatus(503);
+  }
+});
 pilotRouter.get('/board', async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   try {
@@ -42,8 +51,12 @@ pilotRouter.get('/board', async (req, res) => {
     if (!verifySiteSessionToken(parse(req.headers.cookie ?? '').family_session ?? ''))
       return res.sendStatus(401);
     try {
-      return res.json({ enabled: true, configured: true, shop:shopActive(), cinema:await publicCinema(), ...(await readBoard(shopActive())) });
+      const board = await readBoard(shopActive());
+      observe('board', true);
+      const cinema = await publicCinema().catch(() => undefined);
+      return res.json({ enabled: true, configured: true, shop:shopActive(), cinema, ...board });
     } catch {
+      observe('board', false);
       return res.json({
         enabled: true,
         configured: true,shop:shopActive(),
@@ -51,6 +64,7 @@ pilotRouter.get('/board', async (req, res) => {
       });
     }
   } catch {
+    observe('board', false);
     return res.sendStatus(503);
   }
 });

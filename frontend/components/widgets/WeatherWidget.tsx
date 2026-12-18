@@ -21,6 +21,7 @@ interface WeatherData {
 
 interface WeatherWidgetProps {
   data?: WeatherData;
+  degraded?: boolean;
   fetched_at?: string;
   loading?: boolean;
   variant?: 'card' | 'header';
@@ -57,14 +58,14 @@ function isStale(fetchedAt?: string, maxAgeMs = 60 * 60 * 1000): boolean {
   return Date.now() - new Date(fetchedAt).getTime() > maxAgeMs;
 }
 
-export default function WeatherWidget({ data, fetched_at, loading, variant = 'card' }: WeatherWidgetProps) {
+export default function WeatherWidget({ data, degraded, fetched_at, loading, variant = 'card' }: WeatherWidgetProps) {
   // currentHour only available after hydration — null prevents server/client mismatch
   const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
     setNow(Date.now());
   }, []);
 
-  const stale = isStale(fetched_at);
+  const stale = degraded || isStale(fetched_at, 15 * 60_000);
 
   // Filter hourly: from now onward, next 6 entries
   // Works across midnight because backend provides forecast_days=2
@@ -133,7 +134,7 @@ export default function WeatherWidget({ data, fetched_at, loading, variant = 'ca
             <i className="ti ti-wind" style={{ fontSize: 12, color: '#a09d99' }} aria-hidden="true" />
             <span style={{ fontWeight: 600, color: '#1a1814' }}>{data.windspeed}</span> km/h
           </span>
-          {fetched_at && (
+          {(fetched_at || degraded) && (
             <span className="flex items-center gap-1 font-sans" style={{ fontSize: 11, color: '#a09d99' }}>
               <span
                 style={{
@@ -141,7 +142,7 @@ export default function WeatherWidget({ data, fetched_at, loading, variant = 'ca
                   background: stale ? '#e0a020' : '#3a9a6e', display: 'inline-block',
                 }}
               />
-              {stale ? 'veraltet' : 'aktuell'}
+              {degraded ? (fetched_at ? 'Abruf gestört' : 'nicht verfügbar') : stale ? 'veraltet' : 'aktuell'}
             </span>
           )}
         </div>
@@ -212,7 +213,7 @@ export default function WeatherWidget({ data, fetched_at, loading, variant = 'ca
           Wetter
         </h3>
         <div className="flex items-center gap-1.5">
-          {fetched_at && (
+          {(fetched_at || degraded) && (
             <>
               <span
                 style={{
@@ -225,7 +226,7 @@ export default function WeatherWidget({ data, fetched_at, loading, variant = 'ca
                 }}
               />
               <span className="text-[10px] font-sans" style={{ color: '#a09d99' }}>
-                {stale ? 'veraltet' : 'aktuell'}
+                {degraded ? (fetched_at ? 'Abruf gestört' : 'nicht verfügbar') : stale ? 'veraltet' : 'aktuell'}
               </span>
             </>
           )}

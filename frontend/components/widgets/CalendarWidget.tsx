@@ -15,6 +15,7 @@ interface CalendarEvent {
 
 interface CalendarWidgetProps {
   events?: CalendarEvent[];
+  degraded?: boolean;
   fetched_at?: string;
   loading?: boolean;
   daysAhead?: number;
@@ -78,7 +79,7 @@ function formatEventTime(event: CalendarEvent): string {
   return new Date(event.start).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 }
 
-export default function CalendarWidget({ events = [], fetched_at, loading, daysAhead = 7 }: CalendarWidgetProps) {
+export default function CalendarWidget({ events = [], degraded, fetched_at, loading, daysAhead = 7 }: CalendarWidgetProps) {
   const todayStr = useClientDateStr();
 
   // Loading-Skeleton
@@ -99,7 +100,7 @@ export default function CalendarWidget({ events = [], fetched_at, loading, daysA
     );
   }
 
-  const stale = isStale(fetched_at);
+  const stale = degraded || isStale(fetched_at, 10 * 60_000);
 
   // SSR-Shell vor Hydration
   if (!todayStr) {
@@ -149,7 +150,7 @@ export default function CalendarWidget({ events = [], fetched_at, loading, daysA
           Kalender
         </h3>
         <div className="flex items-center gap-1.5">
-          {fetched_at && (
+          {(fetched_at || degraded) && (
             <>
               <span
                 style={{
@@ -162,7 +163,7 @@ export default function CalendarWidget({ events = [], fetched_at, loading, daysA
                 }}
               />
               <span className="text-[10px] font-sans" style={{ color: '#a09d99' }}>
-                {stale ? 'veraltet' : 'aktuell'}
+                {degraded ? (fetched_at ? 'Abruf gestört' : 'nicht verfügbar') : stale ? 'veraltet' : 'aktuell'}
               </span>
             </>
           )}
@@ -173,7 +174,7 @@ export default function CalendarWidget({ events = [], fetched_at, loading, daysA
       <div className="flex-1 min-h-0 overflow-y-auto">
         {!hasEvents ? (
           <p className="text-sm font-sans py-4 text-center" style={{ color: '#a09d99' }}>
-            Keine Termine heute
+            {degraded ? 'Termine derzeit unvollständig' : 'Keine Termine heute'}
           </p>
         ) : (
           <div className="space-y-4">

@@ -12,6 +12,7 @@ import { DonetickPilot } from '@/components/DonetickPilot';
 import { useLegacyList } from '@/hooks/useLegacyList';
 import { useDonetickBoard } from '@/hooks/useDonetickBoard';
 import { DonetickRollover } from '@/components/DonetickRollover';
+import SystemStatus from './SystemStatus';
 import DonetickComparison from './DonetickComparison';
 import PinModal from '@/components/ui/PinModal';
 import { useSSE } from '@/hooks/useSSE';
@@ -120,7 +121,7 @@ interface CompletedTodayTask {
   user_color: string;
 }
 
-type AdminTab = 'overview' | 'practice' | 'calendar' | 'donetick' | 'tasks' | 'rewards' | 'users' | 'points';
+type AdminTab = 'system' | 'overview' | 'practice' | 'calendar' | 'donetick' | 'tasks' | 'rewards' | 'users' | 'points';
 
 /** Small avatar: photo if available, otherwise emoji fallback */
 function UserAvatar({ user, size = 36 }: { user: { avatar: string; photo?: string; name: string; color: string }; size?: number }) {
@@ -745,6 +746,7 @@ export default function AdminPage() {
     ...(board.shop ? [{ id: 'practice' as const, label: 'Ziele', icon: 'star' }] : []),
     { id: 'calendar', label: 'Kalender', icon: 'calendar-event' },
     { id: 'donetick', label: 'Donetick', icon: 'checklist' },
+    { id: 'system', label: 'System', icon: 'activity' },
   ];
 
   // Input / select shared classes (light theme)
@@ -813,6 +815,7 @@ export default function AdminPage() {
         )}
         {/* ── Tasks Tab ── */}
         {tab === 'practice' && board.shop && <Practice authFetch={authFetch} />}
+        {tab === 'system' && <SystemStatus authFetch={authFetch} />}
         {tab === 'calendar' && <CalendarSettings authFetch={authFetch} />}
         {tab === 'donetick' && <>
           <DonetickSwitch authFetch={authFetch} board={board} />

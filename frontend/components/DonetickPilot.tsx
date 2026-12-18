@@ -120,24 +120,35 @@ export function DonetickPilot({
           setMessage(info.error || 'Bitte die Figur erneut auflegen.');
           return;
         }
+        if (response.status === 401) {
+          current.current = undefined;
+          setReport(undefined);
+          setMessage('Anmeldung abgelaufen. Bitte erneut anmelden.');
+          return;
+        }
         if (!response.ok) throw new Error('Donetick nicht erreichbar oder Zugriff fehlt.');
         const next: Report = await response.json();
         if (!active.current || signal?.aborted) return;
         current.current = next.grant;
         if (stale) setMessage('NFC-Freigabe aktualisiert. Bitte erneut auf Erledigt tippen.');
         if (silent)
-          setMessage((previous) => (previous.startsWith('Aktualisierung fehlgeschlagen') ? '' : previous));
+          setMessage((previous) => (previous.startsWith('Aktualisierung fehlgeschlagen') ||
+            previous.startsWith('Ich kann deine Aufgaben') ? '' : previous));
         setReport(next);
       } catch (e) {
         if (active.current && !signal?.aborted) {
           setReport(undefined);
-          if (silent && authFetch) {
+          // Only retry GETs. A lost POST response can mean the task was already accepted.
+          if (!action && (daily || (silent && authFetch))) {
             setRetryRead(true);
-            setMessage('Aktualisierung fehlgeschlagen. Neuer Versuch folgt.');
+            setMessage(authFetch ? 'Aktualisierung fehlgeschlagen. Neuer Versuch folgt.' : 'Ich kann deine Aufgaben gerade nicht laden. Ich versuche es gleich noch einmal.');
             return;
           }
+          setRetryRead(false);
           setMessage(
-            e instanceof Error && !(e instanceof TypeError)
+            action && profile && e instanceof TypeError
+              ? 'Bitte frag deine Eltern, ob die Aufgabe schon erledigt ist.'
+              : e instanceof Error && !(e instanceof TypeError)
               ? e.message
               : 'Status unklar. Bitte Verlauf prüfen.',
           );

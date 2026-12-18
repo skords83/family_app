@@ -251,10 +251,10 @@ function nowHHMM(): string {
 export default function HomePage() {
   const router = useRouter();
   const [users, setUsers] = useState<User[]>([]);
-  const board = useDonetickBoard();
+  const board = useDonetickBoard(true);
   const [tasks, setTasks] = useState<TaskInstance[]>([]);
-  const [calendar, setCalendar] = useState<{ events?: CalendarEvent[]; fetched_at?: string }>({});
-  const [meals, setMeals] = useState<{ byDate?: Record<string, any>; fetched_at?: string }>({});
+  const [calendar, setCalendar] = useState<{ events?: CalendarEvent[]; degraded?: boolean; fetched_at?: string }>({});
+  const [meals, setMeals] = useState<{ byDate?: Record<string, any>; degraded?: boolean; fetched_at?: string }>({});
   const [waste, setWaste] = useState<WasteTodayData | undefined>();
   const [birthdays, setBirthdays] = useState<BirthdaysData | undefined>();
   const [loading, setLoading] = useState(true);
@@ -272,10 +272,12 @@ export default function HomePage() {
         fetch(`${API_BASE}/api/widgets/birthdays`).then((r) => r.json()),
       ]);
       if (ur.status === 'fulfilled' && Array.isArray(ur.value)) setUsers(ur.value);
-      if (cr.status === 'fulfilled' && cr.value?.events)
-        setCalendar({ events: cr.value.events, fetched_at: cr.value.fetched_at });
+      if (cr.status === 'fulfilled' && cr.value?.events && !cr.value.error)
+        setCalendar({ events: cr.value.events, fetched_at: cr.value.fetched_at, degraded: cr.value.degraded });
+      else setCalendar(old => ({ ...old, degraded: true }));
       if (mr.status === 'fulfilled' && mr.value?.byDate)
-        setMeals({ byDate: mr.value.byDate, fetched_at: mr.value.fetched_at });
+        setMeals({ byDate: mr.value.byDate, fetched_at: mr.value.fetched_at, degraded: mr.value.from_cache });
+      else setMeals(old => ({ ...old, degraded: true }));
       if (wasteR.status === 'fulfilled' && wasteR.value?.fetched_at) setWaste(wasteR.value);
       if (birthdaysR.status === 'fulfilled' && birthdaysR.value?.fetched_at) setBirthdays(birthdaysR.value);
     } catch (e) {
@@ -288,7 +290,8 @@ export default function HomePage() {
   useEffect(() => {
     fetchAll();
     const iv = setInterval(fetchAll, 5 * 60_000);
-    return () => clearInterval(iv);
+    window.addEventListener('online', fetchAll);
+    return () => { clearInterval(iv); window.removeEventListener('online', fetchAll); };
   }, [fetchAll]);
 
   // Re-check available_from locks every 30s so cards unlock without a full reload
@@ -347,6 +350,7 @@ export default function HomePage() {
     <div style={{ height: '100dvh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
       <ApplianceToastContainer notifications={applianceToasts} onDismiss={dismissApplianceToast} />
       <PageHeader variant="home" schoolHint={board.schoolHint} />
+      {board.error && <div role="alert" className="rounded-xl bg-amber-100 text-amber-950 px-4 py-2 font-semibold">{board.error}</div>}
       {board.needsParents && (
         <div role="status" className="mx-6 mb-2 rounded-lg bg-amber-100 px-4 py-2 font-semibold text-amber-950">
           Geschirrspüler ausräumen · Heute bitte die Eltern übernehmen
@@ -369,13 +373,13 @@ export default function HomePage() {
         <div style={{ minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <BirthdayWidget data={birthdays} loading={loading} />
           <CalendarWidget
-            events={calendar.events}
+            events={calendar.events} degraded={calendar.degraded}
             fetched_at={calendar.fetched_at}
             loading={loading}
             daysAhead={1}
           />
           <div style={{ flexShrink: 0 }}>
-            <MealsWidget byDate={meals.byDate} fetched_at={meals.fetched_at} loading={loading} />
+            <MealsWidget degraded={meals.degraded} byDate={meals.byDate} fetched_at={meals.fetched_at} loading={loading} />
           </div>
           <div style={{ flexShrink: 0 }}>
             <WasteWidget data={waste} fetched_at={waste?.fetched_at} loading={loading} />

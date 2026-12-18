@@ -443,6 +443,8 @@ export function notifyShop() {
   emitSSE({ type: 'points_updated' });
   emitSSE({ type: 'donetick_updated' });
 }
+let reviewCount: number | undefined;
+export const lastReviewCount = () => reviewCount;
 let busy = false;
 export async function syncShop() {
   if (!active || busy) return;
@@ -462,8 +464,10 @@ export async function syncShop() {
     await pool.query('UPDATE family_shop SET checked=now(),problem=$1', [
       result.review.length ? 'Verlauf prüfen (IDs) ' + result.review.slice(0, 20).join(', ') : null,
     ]);
+    reviewCount = result.review.length;
     if (result.credited) notifyShop();
   } catch (e) {
+    reviewCount = undefined;
     await pool
       .query('UPDATE family_shop SET problem=$1', [
         e instanceof SyncError ? e.message : 'Abgleich fehlgeschlagen.',

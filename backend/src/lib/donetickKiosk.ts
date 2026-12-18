@@ -25,6 +25,7 @@ export async function restoreKiosk() {
   kiosk = (await pool.query<Kiosk>('SELECT device_hash, session_hash FROM donetick_kiosk WHERE singleton'))
     .rows[0];
 }
+export const kioskRegistered = () => !!kiosk;
 export function paired(req: Request) {
   const key = parse(req.headers.cookie ?? '')[cookie];
   return !!kiosk && !!key && kiosk.device_hash === digest(key) && kiosk.session_hash === site(req);

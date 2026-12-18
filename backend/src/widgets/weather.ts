@@ -1,3 +1,4 @@
+import { observe } from '../lib/systemStatus';
 import { Router, Request, Response } from 'express';
 import { pool } from '../db/pool';
 import { WeatherDataSchema, WeatherResponseSchema, type WeatherData, type WeatherHourly, type WeatherDaily } from '@family/shared';
@@ -131,7 +132,9 @@ weatherRouter.get('/', async (_req: Request, res: Response) => {
     try {
       data = await fetchWeather();
       fetched_at = await updateWeatherCache(data);
+      observe('weather', true);
     } catch (fetchErr) {
+      observe('weather', false);
       console.error('Weather fetch failed, trying cache:', fetchErr instanceof Error ? fetchErr.message : fetchErr);
       const cached = await getCachedWeather();
       if (!cached) {

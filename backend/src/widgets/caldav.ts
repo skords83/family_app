@@ -1,3 +1,4 @@
+import { observe, failedRead } from '../lib/systemStatus';
 import { formatDateInAppTz } from '../utils/date';
 import { saveFamily, familyUnavailable } from '../lib/schoolDays';
 import { createHash } from 'node:crypto';
@@ -543,6 +544,7 @@ async function fetchCalDAV(visibility: Awaited<ReturnType<typeof getVisibility>>
   }
 
   allEvents.sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime());
+  observe('calendar', successful === selected.length);
   return allEvents;
 }
 
@@ -688,6 +690,7 @@ function refreshCalendar(visibility: Awaited<ReturnType<typeof getVisibility>>) 
   if (pending) return pending;
   const request = fetchCalDAV(visibility)
     .then(async data => ({ data, fetched_at: await updateCalendarCache(data, key) }))
+    .catch(err => { observe('calendar', false); throw err; })
     .finally(() => refreshes.delete(key));
   refreshes.set(key, request);
   return request;
@@ -714,29 +717,29 @@ caldavRouter.get('/', async (_req: Request, res: Response) => {
 
     const age = cached ? Date.now() - new Date(cached.fetched_at).getTime() : Infinity;
     if (cached && age < CACHE_TTL_MS) {
-      return res.json(CalendarResponseSchema.parse({
+      return res.json({ ...CalendarResponseSchema.parse({
         events: cached.data,
         fetched_at: new Date(cached.fetched_at).toISOString(),
         from_cache: true,
-      }));
+      }), degraded: failedRead('calendar') });
     }
 
     // Beim ersten Abruf nach Ablauf bereits die neuen Termine liefern.
     try {
       const { data, fetched_at } = await refreshCalendar(visibility);
-      return res.json(CalendarResponseSchema.parse({
+      return res.json({ ...CalendarResponseSchema.parse({
         events: data,
         fetched_at: new Date(fetched_at).toISOString(),
         from_cache: false,
-      }));
+      }), degraded: failedRead('calendar') });
     } catch (fetchErr) {
       console.error('[caldav] Refresh failed:', fetchErr);
       if (cached) {
-        return res.json(CalendarResponseSchema.parse({
+        return res.json({ ...CalendarResponseSchema.parse({
           events: cached.data,
           fetched_at: new Date(cached.fetched_at).toISOString(),
           from_cache: true,
-        }));
+        }), degraded: failedRead('calendar') });
       }
       return res.status(503).json({ error: 'Calendar data unavailable', events: [] });
     }
