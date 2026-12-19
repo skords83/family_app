@@ -1,0 +1,405 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { randomUUID, randomBytes } = require('node:crypto');
+const express = require('express');
+const { Pool } = require('pg');
+const { thermostatIds, heatingSync, heatingAction } = require('@family/shared');
+const { pool } = require('../dist/db/pool');
+const { controlSchema } = require('../dist/db/controlSchema');
+const { synchronize, viewControl, enqueue, manualBlock, validPlan } = require('../dist/lib/heatingControl');
+const { controlRouter } = require('../dist/routes/heatingControl');
+const { heatingRouter } = require('../dist/routes/heating');
+const { generateSiteSessionToken, generateParentToken } = require('../dist/middleware/auth');
+const { hashPin } = require('../dist/lib/auth');
+const iso = (n) => new Date(n).toISOString();
+const start = Date.parse('2026-12-21T07:01:00.000Z');
+let now = start;
+const nextAt = iso(start + 3600000);
+const snap = (delta = {}) => ({
+  schemaVersion: 1,
+  gatewayId: 'loki',
+  sentAt: iso(now),
+  revision: 0,
+  plan: null,
+  active: false,
+  eveningExtension: false,
+  writeEnabled: true,
+  results: [],
+  devices: thermostatIds.map((deviceId) => ({
+    deviceId,
+    observedAt: iso(now),
+    nextAt,
+    nextC: 21,
+    targetC: 18,
+    blocked: null,
+    vacationBlocked: null,
+    last: null,
+    lastAt: null,
+    lastKind: null,
+    ownedUntil: null,
+  })),
+  ...delta,
+});
+const action = {
+  type: 'setTarget',
+  deviceId: 'thermostat_samu',
+  expectedTargetC: 18,
+  expectedNextAt: nextAt,
+  expectedNextC: 21,
+  expectedRevision: 0,
+  targetC: 20.5,
+};
+const dates = { startDate: '2026-12-21', endDate: '2027-01-03' };
+const vacation = { type: 'setVacation', ...dates, expectedRevision: 0 };
+const result = (c, status, reason = null) => ({ commandId: c.commandId, status, at: iso(now), reason });
+const secret = () => randomBytes(32).toString('base64url');
+
+test('R2 strict device set, clocks, manual and vacation locks are independent', () => {
+  const sample = snap(),
+    d = sample.devices[0];
+  assert.ok(heatingSync.safeParse(sample).success);
+  assert.equal(heatingSync.safeParse({ ...sample, devices: sample.devices.slice(1) }).success, false);
+  assert.equal(heatingSync.safeParse({ ...sample, eveningExtension: true }).success, false);
+  assert.equal(heatingSync.safeParse({ ...sample, devices: sample.devices.map(() => d) }).success, false);
+  assert.equal(
+    heatingSync.safeParse({ ...sample, devices: [{ ...d, lastKind: undefined }, ...sample.devices.slice(1)] })
+      .success,
+    false,
+  );
+  const many = Array.from({ length: 2049 }, () => result({ commandId: randomUUID() }, 'pending'));
+  assert.ok(!heatingSync.safeParse(snap({ results: many })).success);
+  assert.ok(heatingSync.safeParse(snap({ results: many.slice(1), writeEnabled: false })).success);
+  for (const targetC of [17.5, 23.5, 20.2, null])
+    assert.ok(!heatingAction.safeParse({ ...action, targetC }).success);
+  for (const patch of [
+    { expectedNextC: undefined },
+    { deviceId: 'buderus_km100' },
+    { type: 'boost' },
+    { familyId: 'foreign' },
+  ])
+    assert.ok(!heatingAction.safeParse({ ...action, ...patch }).success);
+  for (const [gap, ok] of [
+    [120000, false],
+    [120001, true],
+    [86400000, true],
+    [86400001, false],
+  ])
+    assert.equal(manualBlock({ ...d, nextAt: iso(now + gap) }, now) === null, ok);
+  assert.equal(manualBlock({ ...d, vacationBlocked: 'no_transition_proof' }, now), null);
+  assert.ok(manualBlock({ ...d, blocked: 'future_reason' }, now));
+  assert.ok(manualBlock({ ...d, last: 'pending' }, now));
+  assert.equal(manualBlock(d, now + 90000), null);
+  assert.ok(manualBlock(d, now + 90001));
+});
+test('Berlin calendar limits include weekends and DST changes without adding a clock hour', () => {
+  for (const startDate of ['2027-03-01', '2027-10-01']) {
+    for (const days of [89, 90])
+      assert.equal(
+        validPlan({ startDate, endDate: iso(Date.parse(startDate) + days * 86400000).slice(0, 10) }),
+        days === 89,
+      );
+  }
+  assert.equal(heatingAction.safeParse({ ...vacation, endDate: '2027-02-29' }).success, false);
+});
+test('Isolated control queue and HTTP contract', { skip: !process.env.TEST_HEATING_PG_URL }, async (t) => {
+  const connectionString = process.env.TEST_HEATING_PG_URL;
+  assert.equal(new URL(connectionString).hostname, '127.0.0.1');
+  let db = new Pool({ connectionString });
+  const ns = 'test_heating_' + randomBytes(8).toString('hex');
+  await db.query('CREATE SCHEMA ' + ns);
+  const connect = async () => {
+    const c = await db.connect();
+    await c.query('SET search_path TO ' + ns);
+    return c;
+  };
+  const query = async (...args) => {
+    const c = await connect();
+    try {
+      return await c.query(...args);
+    } finally {
+      c.release();
+    }
+  };
+  t.mock.method(pool, 'connect', connect);
+  t.mock.method(pool, 'query', query);
+  t.after(async () => {
+    await db.query('DROP SCHEMA ' + ns + ' CASCADE');
+    await db.end();
+  });
+  await query(require('../dist/db/heatingSchema').heatingSchema);
+  await query(controlSchema);
+  await query(require('../dist/db/heatingSchema').heatingSchema);
+  await query(controlSchema);
+  const parent = randomUUID(),
+    child = randomUUID();
+  await query('CREATE TABLE users(id uuid PRIMARY KEY,role text,pin text)');
+  await query("INSERT INTO users VALUES($1,'parent',$2),($3,'child',null)", [
+    parent,
+    await hashPin('4387'),
+    child,
+  ]);
+  const token = secret(),
+    telemetry = secret();
+  Object.assign(process.env, {
+    JWT_SECRET: secret(),
+    HEATING_SOURCE: 'loki',
+    HEATING_CONTROL_ENABLED: 'true',
+    HEATING_CONTROL_WRITE: 'true',
+    FAMILY_TELEMETRY_TOKEN: telemetry,
+    FAMILY_HEATING_CONTROL_TOKEN: token,
+    ADMIN_PIN: '5830',
+  });
+  t.mock.method(Date, 'now', () => now);
+  const reset = async () => {
+    now = start;
+    await query('TRUNCATE heating_control,heating_commands');
+    await synchronize(snap());
+  };
+  const add = (a = action, k = randomUUID()) => enqueue(parent, k, a, now + 120000);
+  const step = (ms, patch = {}) => {
+    now += ms;
+    return synchronize(snap(patch));
+  };
+  await t.test(
+    'Competing parents, action replay, duplicate sync, lost response, pending past TTL, late confirmation',
+    async () => {
+      await reset();
+      const key = randomUUID();
+      const answers = await Promise.allSettled([add(action, key), add(vacation)]);
+      assert.equal(answers.filter((x) => x.status === 'fulfilled').length, 1);
+      const win = answers[0].status === 'fulfilled';
+      if (!win) {
+        await reset();
+        await add(action, key);
+      }
+      assert.equal((await add(action, key)).status, 'queued');
+      await assert.rejects(add(vacation, key), { status: 409 });
+      const c = await step(15000);
+      assert.equal(c.expectedNextC, 21);
+      assert.equal(await synchronize(snap()), null);
+      assert.deepEqual(await step(15000), c);
+      await step(15000, { results: [result(c, 'pending')] });
+      assert.equal(await step(100000), null);
+      assert.equal((await viewControl()).latest.status, 'pending');
+      await assert.rejects(add(), { status: 409 });
+      const confirmed = result(c, 'confirmed');
+      await step(10000, { results: [confirmed] });
+      assert.equal((await viewControl()).latest.status, 'confirmed');
+      await step(1000, { results: [confirmed] });
+      assert.equal((await viewControl()).blocked, null);
+      await step(1000, { results: [result(c, 'rejected', 'busy')] });
+      assert.equal((await viewControl()).blocked, 'journal_conflict');
+      assert.equal((await viewControl()).latest.status, 'confirmed');
+    },
+  );
+  await t.test(
+    '30s reserve, stale observation, expired vs unresolved, 24h outage and late proof',
+    async () => {
+      await reset();
+      await add();
+      const c = await step(45000);
+      assert.ok(c);
+      assert.equal(await step(45000), null);
+      now += 86400001;
+      assert.equal((await viewControl()).latest.status, 'unresolved');
+      await step(1, { results: [{ ...result(c, 'confirmed', 'already_set'), at: iso(start + 70000) }] });
+      assert.equal((await viewControl()).latest.status, 'confirmed');
+      await reset();
+      await add();
+      assert.equal(await step(60000), null);
+      now += 60000;
+      assert.equal((await viewControl()).latest.status, 'expired');
+      await reset();
+      await add();
+      const s = snap();
+      s.devices.find((x) => x.deviceId === action.deviceId).nextC = 20;
+      assert.equal(await step(1, { devices: s.devices }), null);
+      assert.equal((await viewControl()).latest.status, 'changed');
+    },
+  );
+  await t.test('Plan, partial ownership, cancellation and pending restoration', async () => {
+    await reset();
+    await add(vacation);
+    const c = await step(15000);
+    const s = snap();
+    s.devices[0].ownedUntil = nextAt;
+    s.devices[1].vacationBlocked = 'window_missed';
+    const stored = result(c, 'stored');
+    await step(15000, { revision: 1, plan: dates, active: true, devices: s.devices, results: [stored] });
+    assert.equal((await viewControl()).latest.status, 'stored');
+    const stop = { type: 'cancelVacation', expectedRevision: 1 };
+    await assert.rejects(add(stop), { status: 429 });
+    now += 30000;
+    await add(stop);
+    const cancel = await step(15000, { revision: 1, plan: dates, active: true, results: [stored] });
+    assert.equal(cancel.type, 'cancelVacation');
+    const d = snap().devices;
+    Object.assign(d[0], { blocked: 'busy', lastKind: 'restore', last: 'pending', lastAt: iso(now) });
+    await step(15000, { revision: 2, devices: d, results: [stored, result(cancel, 'stored')] });
+    const view = await viewControl();
+    assert.equal(view.snapshot.plan, null);
+    assert.equal(view.latest.status, 'stored');
+    assert.equal(view.snapshot.devices[0].last, 'pending');
+    await step(10, { revision: 1 });
+    assert.equal((await viewControl()).blocked, 'revision_conflict');
+  });
+  await t.test(
+    'Unknown journal rows quarantine output without dropping known results or creating fake commands',
+    async () => {
+      await reset();
+      await add();
+      const c = await step(15000);
+      assert.equal(
+        await step(1000, {
+          results: [result({ commandId: randomUUID() }, 'confirmed'), result(c, 'overridden')],
+        }),
+        null,
+      );
+      const view = await viewControl();
+      assert.equal(view.blocked, 'unknown_command');
+      assert.equal(view.latest.status, 'overridden');
+      assert.equal((await query('SELECT * FROM heating_commands')).rowCount, 1);
+      await reset();
+      await add(vacation);
+      const v = await step(1000);
+      await step(1, { results: [result(v, 'stored')] });
+      assert.equal((await viewControl()).blocked, 'journal_conflict');
+    },
+  );
+  await t.test(
+    'Identical/reordered snapshots, clock drift, same revision, disabled sender, receipt age',
+    async () => {
+      await reset();
+      const saved = snap();
+      now += 60000;
+      assert.equal(await synchronize(saved), null);
+      assert.equal((await viewControl()).blocked, 'sync_stale');
+      await assert.rejects(synchronize({ ...saved, writeEnabled: false }), { status: 409 });
+      await assert.rejects(synchronize({ ...saved, sentAt: iso(start - 1) }), { status: 409 });
+      await assert.rejects(synchronize(snap({ sentAt: iso(now + 5001) })), { status: 400 });
+      await step(1, { writeEnabled: false });
+      await assert.rejects(add(), { status: 409 });
+      await step(1, { plan: dates, active: true });
+      assert.equal((await viewControl()).blocked, 'revision_conflict');
+    },
+  );
+  await t.test('Restart, disabled delivery, journal order, equal times and atomic rollback', async () => {
+    await reset();
+    await add();
+    process.env.HEATING_CONTROL_WRITE = 'false';
+    assert.equal(await step(1000), null);
+    process.env.HEATING_CONTROL_WRITE = 'true';
+    const c = await step(1000);
+    await db.end();
+    db = new Pool({ connectionString });
+    assert.deepEqual(await step(15000), c);
+    const proof = result(c, 'pending');
+    await step(1000, { results: [proof] });
+    await step(1000, { results: [{ ...proof, status: 'confirmed' }] });
+    assert.equal((await viewControl()).blocked, 'journal_conflict');
+    await reset();
+    await add();
+    const other = await step(1000);
+    const earlier = result(other, 'pending');
+    now += 2000;
+    const done = result(other, 'confirmed');
+    await query(
+      'ALTER TABLE heating_control ADD CONSTRAINT force_failure CHECK(received_at IS NULL) NOT VALID',
+    );
+    await assert.rejects(step(1000, { results: [done] }), { code: '23514' });
+    await query('ALTER TABLE heating_control DROP CONSTRAINT force_failure');
+    assert.equal((await viewControl()).latest.status, 'offered');
+    await step(1000, { results: [done] });
+    await step(1000, { results: [earlier] });
+    assert.equal((await viewControl()).latest.status, 'confirmed');
+    assert.equal((await viewControl()).blocked, null);
+    await step(1000, { results: [result(other, 'uncertain')] });
+    assert.equal((await viewControl()).blocked, 'journal_conflict');
+  });
+  await t.test(
+    'HTTP auth, impersonation, origin, CSRF, action-bound approval, 512 KiB, rate limits and v1 separation',
+    async () => {
+      await reset();
+      now += 1;
+      const server = express()
+        .use('/api/smarthome/v1/heating', heatingRouter())
+        .use('/api', controlRouter())
+        .listen(0, '127.0.0.1');
+      await new Promise((resolve) => server.once('listening', resolve));
+      t.after(() => server.close());
+      const base = 'http://127.0.0.1:' + server.address().port + '/api/';
+      const cookie = 'family_session=' + generateSiteSessionToken(parent),
+        kid = 'family_session=' + generateSiteSessionToken(child);
+      const get = (cookie) => fetch(base + 'heating/control', { headers: { cookie } });
+      const post = (path, b, h) =>
+        fetch(base + path, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', ...h },
+          body: JSON.stringify(b),
+        });
+      const sync = (k = token, b = snap()) =>
+        post('smarthome/v2/heating/sync', b, { authorization: 'Bearer ' + k });
+      assert.equal((await get('')).status, 401);
+      assert.equal((await (await get(kid)).json()).approval, null);
+      assert.equal((await sync(telemetry)).status, 401);
+      assert.equal((await sync(generateParentToken(parent))).status, 401);
+      assert.equal(
+        (await post('smarthome/v1/heating', {}, { authorization: 'Bearer ' + token })).status,
+        401,
+      );
+      process.env.FAMILY_HEATING_CONTROL_TOKEN = telemetry;
+      assert.equal((await sync(telemetry)).status, 503);
+      process.env.FAMILY_HEATING_CONTROL_TOKEN = token;
+      process.env.HEATING_CONTROL_ENABLED = 'false';
+      assert.equal((await get(cookie)).status, 204);
+      process.env.HEATING_CONTROL_ENABLED = 'true';
+      process.env.HEATING_CONTROL_WRITE = 'false';
+      assert.equal((await (await get(cookie)).json()).approval, null);
+      process.env.HEATING_CONTROL_WRITE = 'true';
+      const { approval } = await (await get(cookie)).json();
+      const submit = (pin, h = {}, a = action) =>
+        post(
+          'heating/commands',
+          { pin, action: a },
+          {
+            cookie,
+            origin: 'https://family.skords.de',
+            'idempotency-key': approval.key,
+            'x-heating-csrf': approval.proof,
+            'x-approval-until': String(approval.until),
+            ...h,
+          },
+        );
+      assert.equal((await submit('4387', { origin: 'https://invalid.example' })).status, 403);
+      assert.equal((await submit('4387', { 'x-heating-csrf': 'bad' })).status, 403);
+      assert.equal((await submit('4387', { cookie: kid })).status, 403);
+      assert.equal(
+        (await submit(undefined, { authorization: 'Bearer ' + generateParentToken(parent) })).status,
+        400,
+      );
+      assert.equal((await submit('5830')).status, 403);
+      assert.equal((await submit('4387')).status, 202);
+      assert.equal((await submit('4387', {}, vacation)).status, 409);
+      now += 1000;
+      const heartbeat = { schemaVersion: 1, gatewayId: 'loki', sentAt: iso(now), states: [] };
+      const v1 = 'smarthome/v1/heating';
+      assert.equal((await post(v1, heartbeat, { authorization: 'Bearer ' + telemetry })).status, 204);
+      const dispatch = await (await sync()).json();
+      assert.ok(dispatch.command.commandId);
+      const reading = await fetch(base + v1, { headers: { cookie } });
+      assert.equal(reading.status, 200);
+      const body = await reading.json();
+      assert.equal(body.sentAt, heartbeat.sentAt);
+      assert.deepEqual(body.states, []);
+      assert.equal(body.command, undefined);
+      assert.deepEqual(await (await sync()).json(), { schemaVersion: 1, gatewayId: 'loki', command: null });
+      assert.equal((await sync(token, { text: 'ü'.repeat(262144) })).status, 413);
+      for (let i = 0; i < 7; i++) assert.equal((await sync()).status, 200);
+      assert.equal((await sync()).status, 429);
+      for (let i = 0; i < 7; i++) assert.equal((await submit('5830')).status, 403);
+      assert.equal((await submit('4387')).status, 429);
+      now += 120001;
+      assert.equal((await submit('4387')).status, 403);
+    },
+  );
+});

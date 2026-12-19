@@ -9,6 +9,7 @@ const pwa = withPWA({
   workboxOptions: {
     clientsClaim: true,
     runtimeCaching: [
+      { urlPattern: /\/api\/heating(?:\/|\?|$)/, handler: 'NetworkOnly' },
       { urlPattern: /\/api\/smarthome(?:\/|\?|$)/, handler: 'NetworkOnly' },
       // NFC grants and parent-only Donetick data must never be replayed from Cache Storage.
       {

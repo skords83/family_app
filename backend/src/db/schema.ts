@@ -1,6 +1,8 @@
+import { controlSchema } from './controlSchema';
 import { heatingSchema } from './heatingSchema';
 export const schema = `
 ${heatingSchema}
+${controlSchema}
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 CREATE TABLE IF NOT EXISTS users (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

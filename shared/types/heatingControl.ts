@@ -1,0 +1,91 @@
+import { z } from 'zod';
+
+export const thermostatIds = [
+  'buero',
+  'kueche',
+  'essecke',
+  'buecherecke',
+  'schlafzimmer',
+  'samu',
+  'smilla',
+  'sophine',
+  'silja',
+].map((s) => 'thermostat_' + s);
+const id = z.string().refine((v) => thermostatIds.includes(v));
+const iso = z
+  .string()
+  .regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/)
+  .refine((v) => Number.isFinite(Date.parse(v)) && new Date(v).toISOString() === v);
+const day = z
+  .string()
+  .regex(/^\d{4}-\d\d-\d\d$/)
+  .refine((v) => Number.isFinite(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v);
+export const commandKey = z.string().regex(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/);
+const revision = z.number().int().nonnegative().safe();
+const degrees = z.number().min(4).max(28).multipleOf(0.5);
+const reason = z
+  .string()
+  .regex(/^[a-z][a-z0-9_]{0,63}$/)
+  .nullable();
+const dates = { startDate: day, endDate: day };
+const plan = z.object(dates).strict();
+const device = z
+  .object({
+    deviceId: id,
+    observedAt: iso.nullable(),
+    targetC: degrees.nullable(),
+    nextAt: iso.nullable(),
+    nextC: degrees.nullable(),
+    blocked: reason,
+    vacationBlocked: reason,
+    last: z.enum(['pending', 'confirmed', 'overridden', 'uncertain']).nullable(),
+    lastAt: iso.nullable(),
+    lastKind: z.enum(['manual', 'vacation', 'restore']).nullable(),
+    ownedUntil: iso.nullable(),
+  })
+  .strict();
+const result = z
+  .object({
+    commandId: commandKey,
+    at: iso,
+    status: z.enum(['stored', 'pending', 'confirmed', 'rejected', 'overridden', 'uncertain']),
+    reason,
+  })
+  .strict();
+export const heatingSync = z
+  .object({
+    schemaVersion: z.literal(1),
+    gatewayId: z.literal('loki'),
+    sentAt: iso,
+    revision,
+    plan: plan.nullable(),
+    active: z.boolean(),
+    eveningExtension: z.literal(false),
+    writeEnabled: z.boolean(),
+    devices: z.array(device).length(9),
+    results: z.array(result).max(2048),
+  })
+  .strict()
+  .refine(
+    (s) =>
+      new Set(s.devices.map((d) => d.deviceId)).size === 9 &&
+      new Set(s.results.map((r) => r.commandId)).size === s.results.length,
+  );
+export const heatingAction = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('setTarget'),
+      deviceId: id,
+      targetC: z.number().min(18).max(23).multipleOf(0.5),
+      expectedTargetC: degrees,
+      expectedNextAt: iso,
+      expectedNextC: degrees,
+      expectedRevision: revision,
+    })
+    .strict(),
+  z.object({ type: z.literal('setVacation'), ...dates, expectedRevision: revision }).strict(),
+  z.object({ type: z.literal('cancelVacation'), expectedRevision: revision }).strict(),
+]);
+export type HeatingSync = z.infer<typeof heatingSync>;
+export type HeatingAction = z.infer<typeof heatingAction>;
+export type HeatingResult = z.infer<typeof result>;

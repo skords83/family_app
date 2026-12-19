@@ -57,6 +57,9 @@ services:
       ESP32_DEVICE_KEY: ${ESP32_DEVICE_KEY}
       APPLIANCE_WEBHOOK_SECRET: ${APPLIANCE_WEBHOOK_SECRET}
       CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      HEATING_CONTROL_ENABLED: ${HEATING_CONTROL_ENABLED:-false}
+      HEATING_CONTROL_WRITE: ${HEATING_CONTROL_WRITE:-false}
+      FAMILY_HEATING_CONTROL_TOKEN: ${FAMILY_HEATING_CONTROL_TOKEN:-}
       HEATING_SOURCE: ${HEATING_SOURCE:-homeassistant}
       FAMILY_TELEMETRY_TOKEN: ${FAMILY_TELEMETRY_TOKEN:-}
       HA_URL: ${HA_URL}
@@ -76,6 +79,11 @@ services:
       # poll, claim, login, verify selbst) ist über die Allowlist im verify-Handler
       # öffentlich erreichbar — kein separater Bypass-Router mehr nötig.
       # Only the exact telemetry POST uses bearer authentication instead of the browser session.
+      - "traefik.http.routers.family-control.rule=Host(`family.skords.de`) && Path(`/api/smarthome/v2/heating/sync`) && Method(`POST`)"
+      - "traefik.http.routers.family-control.priority=150"
+      - "traefik.http.routers.family-control.entrypoints=websecure"
+      - "traefik.http.routers.family-control.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.family-control.service=family-backend"
       - "traefik.http.routers.family-heating.rule=Host(`family.skords.de`) && Path(`/api/smarthome/v1/heating`) && Method(`POST`)"
       - "traefik.http.routers.family-heating.priority=150"
       - "traefik.http.routers.family-heating.entrypoints=websecure"

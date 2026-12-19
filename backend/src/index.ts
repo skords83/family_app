@@ -5,6 +5,7 @@ import { startRollover } from './jobs/donetickRollover';
 import dotenv from 'dotenv';
 dotenv.config();
 
+import { controlRouter } from './routes/heatingControl';
 import { heatingRouter, allowHA } from './routes/heating';
 import express from 'express';
 import cors from 'cors';
@@ -45,6 +46,7 @@ app.set('trust proxy', 1);
 const corsOrigin = process.env.CORS_ORIGIN ?? '*';
 app.use(cors({ origin: corsOrigin }));
 app.use('/api/smarthome/v1/heating', heatingRouter());
+app.use('/api', controlRouter());
 app.use(express.json({ limit: '10mb' }));
 
 // SSE — vor compression und anderen Middlewares registrieren
