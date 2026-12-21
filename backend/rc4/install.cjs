@@ -33,11 +33,23 @@ function extract(entry,bytes,dir) {
   const tar=(...args)=>execFileSync('tar',args,{cwd:dir,input:bytes,maxBuffer:8*1024*1024});
   const names=tar('-tzf','-').toString().trimEnd().split('\n');
   const prefix=names[0].split('/')[0];
-  assert(prefix && prefix!=='.' && names.every(n=>n.startsWith(prefix+'/') && !n.split('/').includes('..') && !n.includes('//')));
-  // Fresh per-package directory. Reject symbolic/hard links and special files before extraction.
+  // Some npm archives (diff, rrule) list the directory itself as "package".
+  // Only accept that bare name for a directory, never for a regular file.
   const list=tar('-tvzf','-').toString().trimEnd().split('\n');
-  assert(list.length===names.length && list.every(l=>/^[-d]/.test(l)));
+  assert(prefix && prefix!=='.' && prefix!=='..' && list.length===names.length);
+  for(const [i,n] of names.entries()){
+    const type=list[i][0];
+    assert(!list[i].includes(' link to ') && !list[i].includes(' -> '), 'Rejected archive entry in '+entry.key);
+    assert((type==='-' || type==='d') &&
+      ((n===prefix || n===prefix+'/') ? type==='d' : n.startsWith(prefix+'/')) &&
+      !n.split('/').includes('..') && !n.includes('//'),
+      'Rejected archive entry in '+entry.key+' at '+i);
+  }
   tar('-xzf','-');
+  for(const name of fs.readdirSync(dir,{recursive:true})){
+    const st=fs.lstatSync(path.join(dir,name));
+    assert(st.isDirectory() || (st.isFile() && st.nlink===1), 'Rejected archive entry in '+entry.key);
+  }
   const pkg=path.join(dir,prefix);
   const manifest=read(path.join(pkg,'package.json'));
   assert.equal(manifest.name,packageName(entry.key));
