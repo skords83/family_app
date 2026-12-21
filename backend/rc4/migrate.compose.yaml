@@ -1,0 +1,18 @@
+# Optional second compose file, explicitly requested for one migration only.
+services:
+  migrate:
+    image: localhost/family-backend-rc4:${RC4_TAG:?Verified local RC4 tag required}
+    pull_policy: never
+    profiles: [maintenance]
+    restart: "no"
+    command: ["/usr/local/bin/node", "dist/db/migrate.js"]
+    healthcheck:
+      disable: true
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:size=32m,nosuid,nodev,noexec"]
+    networks: [family_net]
+    environment:
+      DATABASE_URL: postgresql://family_migrate:${FAMILY_MIGRATE_PASSWORD_URI:?Migration password required}@postgres:5432/family_organizer

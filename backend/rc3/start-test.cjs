@@ -9,7 +9,7 @@ async function run(){
   process.env = {
     NODE_ENV:'production', DATABASE_URL:'postgres://family_app@invalid.invalid/test',
     JWT_SECRET: randomBytes(32).toString('hex'), TRUSTED_PROXY_IP:'192.0.2.3',
-    CORS_ORIGIN:'https://family.skords.de', HEATING_SOURCE:'loki',
+    CORS_ORIGIN:'https://family.skords.de', HEATING_SOURCE:'loki', FAMILY_TELEMETRY_TOKEN:randomBytes(32).toString('base64url'),
     HEATING_CONTROL_WRITE:'false', HEATING_CONTROL_P0:'true', HEATING_CONTROL_ENABLED:'false',
     PORT:'0', DONETICK_ENABLED:'false'
   };

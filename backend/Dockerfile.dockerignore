@@ -15,3 +15,6 @@
 !shared/index.ts
 !shared/types/**
 !shared/constants/**
+
+!backend/rc4/install.cjs
+!backend/rc4/modules.json

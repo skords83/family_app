@@ -6,14 +6,23 @@ ADD --checksum=sha256:dff14c9e59422138bc9317b8a6eedaf23aae8ed05b82b02a7d3a1dbf12
 ADD --checksum=sha256:5933ae84f4ad0d1e60752ff39a8016e4a649f0e6817f3cb712f82234a7e97b0f https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/ssl_client-1.38.0-r13.apk /tmp/ssl_client-1.38.0-r13.apk
 RUN --network=none ["/sbin/apk", "add", "--no-network", "--no-cache", "--upgrade", "/tmp/busybox-1.38.0-r13.apk", "/tmp/busybox-binsh-1.38.0-r13.apk", "/tmp/ssl_client-1.38.0-r13.apk"]
 RUN --network=none rm -f /tmp/busybox-1.38.0-r13.apk /tmp/busybox-binsh-1.38.0-r13.apk /tmp/ssl_client-1.38.0-r13.apk && apk info -v busybox busybox-binsh ssl_client
-WORKDIR /repo
+# Never execute the npm distribution from the upstream image.
+RUN --network=none rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-* && ! command -v npm
+FROM base AS dependencies
+WORKDIR /deps
+COPY package-lock.json ./
+COPY backend/runtime/package-lock.json ./backend/runtime/
+COPY backend/rc4/install.cjs backend/rc4/modules.json ./backend/rc4/
+RUN --network=none chown 1000:1000 /deps
+USER 1000:1000
+RUN node backend/rc4/install.cjs
+
 FROM base AS builder
-COPY package.json package-lock.json ./
+WORKDIR /repo
+COPY --from=dependencies /deps/build/ ./
+COPY package.json ./
 COPY backend/package.json ./backend/
 COPY shared/package.json ./shared/
-COPY frontend/package.json ./frontend/
-RUN npm ci --workspace=@family/backend --workspace=@family/shared --include-workspace-root=false --ignore-scripts --no-audit --no-fund
-RUN --network=none test ! -d node_modules/glob && test ! -d backend/node_modules/glob && test ! -d shared/node_modules/glob
 COPY shared/tsconfig.json shared/index.ts ./shared/
 COPY shared/types/ ./shared/types/
 COPY shared/constants/ ./shared/constants/
@@ -29,10 +38,11 @@ COPY backend/runtime/shared/package.json ./shared/
 COPY --from=builder /repo/backend/package.json /source/backend.json
 COPY --from=builder /repo/shared/package.json /source/shared.json
 COPY --from=builder /repo/package.json /source/root.json
-COPY --from=builder /repo/package-lock.json /source/lock.json
+COPY package-lock.json /source/lock.json
 COPY backend/check-runtime.cjs /source/check-runtime.cjs
 RUN --network=none node /source/check-runtime.cjs
-RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm ls --omit=dev --all && rm -f node_modules/.package-lock.json package-lock.json
+COPY --from=dependencies /deps/runtime/ ./
+RUN --network=none rm package-lock.json
 COPY --from=builder /repo/shared/dist ./shared/dist
 COPY --from=builder /repo/backend/dist ./backend/dist
 # Preserve the actual linked ELF files, without apk, npm, shell or BusyBox.

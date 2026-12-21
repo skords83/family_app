@@ -1,3 +1,4 @@
+import { validateHeatingMode } from './lib/heatingPolicy';
 import { configureHttp, browserOrigin } from './lib/httpPolicy';
 import { shopRouter, legacyGuard } from './routes/shop';
 import { initializeShop, syncShop } from './lib/shop';
@@ -43,8 +44,7 @@ const production = process.env.NODE_ENV === 'production';
 configureHttp(app, undefined, production);
 if (production && (!process.env.JWT_SECRET?.trim() || !process.env.DATABASE_URL))
   throw Error('Missing production configuration');
-if (production && (process.env.HEATING_CONTROL_WRITE !== 'false' || process.env.HEATING_CONTROL_P0 !== 'true'))
-  throw Error('RC3 requires explicit P0 and disabled heating writes');
+if (production) validateHeatingMode(process.env);
 if (process.env.NODE_ENV === 'production' && !process.env.TRUSTED_PROXY_IP)
   throw new Error('Production requires the direct Traefik peer IP');
 

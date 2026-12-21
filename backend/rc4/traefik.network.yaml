@@ -1,0 +1,14 @@
+# Merge this entry into Traefik's existing networks mapping. Keep every existing network.
+services:
+  traefik:
+    networks:
+      family_edge:
+        ipv4_address: ${FAMILY_EDGE_PROXY_IP:?Reserved Traefik IP required}
+networks:
+  family_edge:
+    name: family_edge
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: ${FAMILY_EDGE_SUBNET:?Unused private IPv4 subnet required}
