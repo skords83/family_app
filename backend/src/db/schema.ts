@@ -79,7 +79,7 @@ DO $$ DECLARE
 BEGIN
   SELECT conname INTO v_ck
   FROM pg_constraint
-  WHERE conrelid = 'task_templates'::regclass
+  WHERE conrelid = to_regclass('task_templates')
     AND contype = 'c'
     AND conname LIKE '%recurrence%'
   LIMIT 1;

@@ -1,3 +1,4 @@
+import { p0, validMode, writing } from '../lib/heatingPolicy';
 import { Router, json, RequestHandler, ErrorRequestHandler } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { parse } from 'cookie';
@@ -19,6 +20,8 @@ function equal(a: string, b: string) {
 }
 function configured() {
   const token = process.env.FAMILY_HEATING_CONTROL_TOKEN;
+  const telemetry = process.env.FAMILY_TELEMETRY_TOKEN;
+  if (!validMode() || !telemetry || !/^[-_a-zA-Z0-9]{43}$/.test(telemetry)) return null;
   return token && /^[-_a-zA-Z0-9]{43}$/.test(token) && !equal(token, process.env.FAMILY_TELEMETRY_TOKEN ?? '')
     ? token
     : null;
@@ -56,10 +59,21 @@ export function controlRouter() {
       standardHeaders: true,
       legacyHeaders: false,
     }),
-    json({ limit: 524288, inflate: false }),
+    (req, res, next) => {
+      if (req.originalUrl.includes('?')) return res.sendStatus(400);
+      return json({ limit: p0() ? 16384 : 524288, inflate: false })(req, res, next);
+    },
     async (req, res, next) => {
       try {
         if (req.body?.gatewayId && req.body.gatewayId !== 'loki') return res.sendStatus(403);
+        // Reject cardinality violations before allocating per-element schema issues.
+        if (
+          !Array.isArray(req.body?.devices) ||
+          req.body.devices.length !== 9 ||
+          !Array.isArray(req.body.results) ||
+          req.body.results.length > (p0() ? 0 : 2048)
+        )
+          return res.sendStatus(400);
         const parsed = heatingSync.safeParse(req.body);
         if (!parsed.success) return res.sendStatus(400);
         const command = await synchronize(parsed.data);
@@ -91,7 +105,7 @@ export function controlRouter() {
       const key = randomUUID(),
         until = Date.now() + 120000;
       const approval =
-        res.locals.interactive && configured() && process.env.HEATING_CONTROL_WRITE === 'true'
+        res.locals.interactive && configured() && writing()
           ? { key, until, proof: csrf(res.locals.session, key, until) }
           : null;
       res.json({ ...data, approval });
@@ -103,8 +117,7 @@ export function controlRouter() {
     '/heating/commands',
     family,
     (req, res, next) => {
-      if (!res.locals.interactive || process.env.HEATING_CONTROL_WRITE !== 'true' || !configured())
-        return res.sendStatus(403);
+      if (!res.locals.interactive || !writing() || !configured()) return res.sendStatus(403);
       if (req.get('Origin') !== origin || req.get('Sec-Fetch-Site') === 'cross-site')
         return res.sendStatus(403);
       if (!req.is('application/json')) return res.sendStatus(415);

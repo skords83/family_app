@@ -97,6 +97,7 @@ test(
   async (t) => {
     const { PGlite } = require('@electric-sql/pglite');
     const db = new PGlite();
+    await db.exec(require('../dist/db/support').supportSchema);
     t.after(() => db.close());
     const { pool } = require('../dist/db/pool');
     t.mock.method(pool, 'query', (sql, args) => db.query(sql, args));

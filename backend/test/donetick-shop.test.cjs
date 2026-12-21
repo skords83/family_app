@@ -174,6 +174,7 @@ test('Board shows only posted credits matching both child and completion', {
 }, async (t) => {
   const { PGlite } = require('@electric-sql/pglite');
   const db = new PGlite();
+  await db.exec(require('../dist/db/support').supportSchema);
   t.after(() => db.close());
   const { pool } = require('../dist/db/pool');
   const source = require('../dist/lib/donetick');

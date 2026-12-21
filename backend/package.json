@@ -2,7 +2,7 @@
   "name": "@family/backend",
   "version": "1.0.0",
   "scripts": {
-    "dev": "ts-node-dev --respawn src/index.ts",
+    "dev": "node --watch -r ts-node/register src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
     "migrate": "ts-node src/db/migrate.ts",
@@ -14,14 +14,13 @@
     "cookie": "^0.7.2",
     "cors": "^2.8.5",
     "dotenv": "^16.0.0",
-    "express": "^4.18.0",
+    "express": "4.22.3",
     "express-rate-limit": "^8.5.2",
     "jsonwebtoken": "^9.0.0",
     "node-cron": "^3.0.0",
     "node-ical": "^0.17.0",
     "pg": "^8.11.0",
-    "rrule": "^2.8.1",
-    "uuid": "^9.0.0"
+    "rrule": "^2.8.1"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",
@@ -32,9 +31,7 @@
     "@types/node": "^20.0.0",
     "@types/node-cron": "^3.0.0",
     "@types/pg": "^8.10.0",
-    "@types/uuid": "^9.0.0",
     "ts-node": "^10.9.0",
-    "ts-node-dev": "^2.0.0",
     "typescript": "^5.0.0"
   }
 }

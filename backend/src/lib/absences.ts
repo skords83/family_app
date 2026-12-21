@@ -66,24 +66,9 @@ export async function pendingDishwasher(origin: string, t: Chore, links: Links) 
     throw new SyncError('Erlediger unklar. Bitte direkt in Donetick prüfen.');
   return performer;
 }
-let ready: Promise<unknown> | undefined;
-async function setup() {
-  if (!ready)
-    ready = pool
-      .query(
-        `CREATE TABLE IF NOT EXISTS family_absences(
- child text NOT NULL,day date NOT NULL,mode text NOT NULL,period uuid NOT NULL,PRIMARY KEY(child,day))`,
-      )
-      .catch((e) => {
-        ready = undefined;
-        throw e;
-      });
-  await ready;
-}
 // Keep a short catch-up window for offline rollover, never truncate active periods.
 let cleanedOn = '';
 export async function absences() {
-  await setup();
   const today = getTodayInAppTz();
   if (cleanedOn !== today) {
     await pool.query(
@@ -111,7 +96,6 @@ absenceRouter.use(requireParentAuth);
 absenceRouter.all('/', async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   try {
-    await setup();
     const today = getTodayInAppTz();
     const { rows: children } = await pool.query("SELECT id,name FROM users WHERE role='child' ORDER BY name");
     if (req.method === 'POST') {

@@ -1,3 +1,5 @@
+import { heatingSync } from '@family/shared';
+import { p0, validMode, writing } from './heatingPolicy';
 import { randomUUID, createHash } from 'node:crypto';
 import { isDeepStrictEqual as equal } from 'node:util';
 import type { PoolClient } from 'pg';
@@ -31,7 +33,7 @@ export class ControlError extends Error {
     super(reason);
   }
 }
-const writing = () => process.env.HEATING_CONTROL_WRITE === 'true';
+
 const iso = (ts: number) => new Date(ts).toISOString();
 const day = (ts: number) => formatDateInAppTz(new Date(ts));
 export function validPlan(p: { startDate: string; endDate: string }) {
@@ -126,6 +128,7 @@ function summary(row?: Row) {
 }
 export function viewControl() {
   return transaction(async (db, g, now) => {
+    if (p0()) await assertObservationScope(db, g);
     const row = await current(db, now);
     return {
       serverAt: iso(now),
@@ -139,6 +142,7 @@ export function viewControl() {
 }
 export function enqueue(actor: string, key: string, a: Action, until: number) {
   return transaction(async (db, g, now) => {
+    if (!writing()) throw new ControlError(403, 'disabled');
     if (now >= until) throw new ControlError(403, 'expired');
     const parent = await db.query("SELECT id FROM users WHERE id=$1 AND role='parent' FOR SHARE", [actor]);
     if (!parent.rows.length) throw new ControlError(403, 'parent');
@@ -204,12 +208,58 @@ async function reconcile(db: PoolClient, g: Gateway, s: Sync) {
     ]);
   }
 }
+function observation(s: Sync) {
+  return (
+    s.revision === 0 &&
+    !s.plan &&
+    !s.active &&
+    !s.writeEnabled &&
+    !s.eveningExtension &&
+    s.results.length === 0 &&
+    s.devices.every(
+      (d) => d.ownedUntil === null && d.last === null && d.lastKind === null && d.lastAt === null,
+    )
+  );
+}
+function reportHash(s: Sync) {
+  return createHash('sha256').update(JSON.stringify(s)).digest('hex');
+}
+// Under the same row lock as enqueue and reconciliation. Never turn an old
+// journal into a fresh P0 baseline, even when there is no currently open command.
+async function assertObservationScope(db: PoolClient, g: Gateway) {
+  if (
+    g.conflict !== null ||
+    g.last_action !== null ||
+    (await db.query('SELECT 1 FROM heating_commands WHERE scope=$1 LIMIT 1', [scope])).rows.length
+  )
+    throw new ControlError(409, 'p0_history');
+  if (g.snapshot === null) {
+    if (g.received_at !== null || g.journal_hash !== null) throw new ControlError(409, 'p0_history');
+    return;
+  }
+  const old = heatingSync.safeParse({ ...g.snapshot, results: [] });
+  if (
+    typeof g.snapshot !== 'object' ||
+    'results' in g.snapshot ||
+    !old.success ||
+    !observation(old.data) ||
+    !g.received_at ||
+    reportHash(old.data) !== g.journal_hash
+  )
+    throw new ControlError(409, 'p0_history');
+}
+
 export function synchronize(s: Sync) {
   return transaction(async (db, g, now) => {
     const sent = Date.parse(s.sentAt);
     const old = g.snapshot;
     const { results, ...next } = s;
-    const hash = createHash('sha256').update(JSON.stringify(s)).digest('hex');
+    const hash = reportHash(s);
+    if (!validMode()) throw new ControlError(503, 'configuration');
+    if (p0()) {
+      if (!observation(s) || now - sent >= 60000) throw new ControlError(400, 'p0_status_only');
+      await assertObservationScope(db, g);
+    }
     if (
       sent > now + 5000 ||
       s.results.some((r) => Date.parse(r.at) > sent + 5000) ||

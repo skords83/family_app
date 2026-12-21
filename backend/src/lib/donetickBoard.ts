@@ -6,18 +6,8 @@ import { formatDateInAppTz, getTodayInAppTz } from '../utils/date';
 import { emitSSE } from '../sse';
 
 const url = () => checkedOrigin(process.env.DONETICK_URL ?? '', process.env.DONETICK_API_TOKEN ?? '');
-let ready: Promise<unknown> | undefined;
-async function setup() {
-  if (!ready)
-    ready = pool.query('CREATE TABLE IF NOT EXISTS donetick_board (origin text PRIMARY KEY)').catch((e) => {
-      ready = undefined;
-      throw e;
-    });
-  await ready;
-}
 export async function boardEnabled() {
   if (process.env.DONETICK_ENABLED !== 'true') return false;
-  await setup();
   return (await pool.query('SELECT origin FROM donetick_board WHERE origin=$1', [url()])).rows.length > 0;
 }
 export function regularId(id: number) {
@@ -114,7 +104,6 @@ export async function readBoard(includeCredits = false) {
   return { today, tasks, needsParents, schoolHint: hint(today, school) };
 }
 export async function setBoard(enabled: boolean) {
-  await setup();
   const origin = url();
   if (enabled) {
     if (!process.env.DONETICK_WRITE_TOKEN?.trim()) throw new SyncError('Schreibschlüssel fehlt.');

@@ -58,7 +58,8 @@ test('Calendar visibility, cache isolation and parent settings', { skip: process
   assert.equal((await list())[1].visible, true);
   const old = (await db.query('SELECT data FROM widget_cache')).rows[0].data;
   for (const c of sources) assert.equal((await set(c.id, false)).status, 200);
-  await db.query("INSERT INTO widget_cache(widget_type,data) VALUES ('calendar',$1)", [JSON.stringify(old)]);
+  // A background refresh can already have repopulated this row. Force the stale fixture.
+  await db.query("INSERT INTO widget_cache(widget_type,data) VALUES ('calendar',$1) ON CONFLICT (widget_type) DO UPDATE SET data=EXCLUDED.data", [JSON.stringify(old)]);
   reports.length = 0;
   assert.deepEqual((await read()).events, []);
   assert.deepEqual(reports, []);

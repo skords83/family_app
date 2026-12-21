@@ -1,11 +1,11 @@
 name: Build & Push Docker Images
 
 on:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -29,8 +29,11 @@ jobs:
         with:
           context: .
           file: ./backend/Dockerfile
+          provenance: mode=max
+          sbom: true
+          build-args: VCS_REF=${{ github.sha }}
           push: true
-          tags: ghcr.io/${{ github.repository_owner }}/family-backend:latest
+          tags: ghcr.io/${{ github.repository_owner }}/family-backend:${{ github.sha }}
           no-cache: true
 
       - name: Build & push frontend
@@ -38,18 +41,5 @@ jobs:
         with:
           context: ./frontend
           push: true
-          tags: ghcr.io/${{ github.repository_owner }}/family-frontend:latest
+          tags: ghcr.io/${{ github.repository_owner }}/family-frontend:${{ github.sha }}
           no-cache: true
-
-      - name: Redeploy on server
-        uses: appleboy/ssh-action@v1.0.3
-        with:
-          host: ${{ secrets.SSH_HOST }}
-          username: root
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          script: |
-            set -eu
-            cd /var/lib/docker/volumes/docker_dockhand_data/_data/stacks/Sleipnir/family
-            docker compose --project-name family config --quiet
-            docker compose --project-name family pull
-            docker compose --project-name family up -d --wait --wait-timeout 120

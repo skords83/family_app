@@ -1,0 +1,17 @@
+**
+!package.json
+!package-lock.json
+!frontend/package.json
+!backend/package.json
+!backend/check-runtime.cjs
+!backend/runtime/package.json
+!backend/runtime/package-lock.json
+!backend/runtime/backend/package.json
+!backend/runtime/shared/package.json
+!backend/tsconfig.json
+!backend/src/**
+!shared/package.json
+!shared/tsconfig.json
+!shared/index.ts
+!shared/types/**
+!shared/constants/**

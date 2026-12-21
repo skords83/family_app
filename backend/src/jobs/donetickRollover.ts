@@ -121,7 +121,6 @@ export function runRollover() {
   return running;
 }
 export async function startRollover() {
-  await pool.query(rolloverSchema);
   const run = () => {
     void runRollover().catch(() => console.warn('Donetick rollover failed'));
   };

@@ -1,5 +1,3 @@
-version: '3.9'
-
 networks:
   family_net:
     driver: bridge
@@ -28,10 +26,15 @@ services:
       retries: 5
 
   backend:
-    image: ghcr.io/skords83/family-backend:latest
+    image: ghcr.io/skords83/family-backend@sha256:${APPROVED_BACKEND_SHA256:?RC3 digest required}
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: ["/tmp:size=32m,nosuid,nodev,noexec"]
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql://family:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD fehlt in .env}@postgres:5432/family_organizer
+      DATABASE_URL: postgresql://family_app:${FAMILY_APP_PASSWORD_URI:?App password required}@postgres:5432/family_organizer
       CALDAV_URL: ${CALDAV_URL}
       CALDAV_USER: ${CALDAV_USER}
       CALDAV_PASS: ${CALDAV_PASS}
@@ -51,17 +54,19 @@ services:
       WEATHER_LON: ${WEATHER_LON}
       WASTE_ICAL_URL: ${WASTE_ICAL_URL}
       ADMIN_PIN: ${ADMIN_PIN}
-      JWT_SECRET: ${JWT_SECRET}
+      JWT_SECRET: ${JWT_SECRET:?JWT secret required}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-4h}
       SITE_SESSION_EXPIRES_IN: ${SITE_SESSION_EXPIRES_IN:-30d}
       ESP32_DEVICE_KEY: ${ESP32_DEVICE_KEY}
       APPLIANCE_WEBHOOK_SECRET: ${APPLIANCE_WEBHOOK_SECRET}
-      CORS_ORIGIN: ${CORS_ORIGIN:-*}
-      HEATING_CONTROL_ENABLED: ${HEATING_CONTROL_ENABLED:-false}
-      HEATING_CONTROL_WRITE: ${HEATING_CONTROL_WRITE:-false}
-      FAMILY_HEATING_CONTROL_TOKEN: ${FAMILY_HEATING_CONTROL_TOKEN:-}
-      HEATING_SOURCE: ${HEATING_SOURCE:-homeassistant}
-      FAMILY_TELEMETRY_TOKEN: ${FAMILY_TELEMETRY_TOKEN:-}
+      CORS_ORIGIN: https://family.skords.de
+      TRUSTED_PROXY_IP: ${TRUSTED_PROXY_IP:?Direkte Traefik-IP erforderlich}
+      HEATING_CONTROL_P0: "true"
+      HEATING_CONTROL_ENABLED: "false"
+      HEATING_CONTROL_WRITE: "false"
+      FAMILY_HEATING_CONTROL_TOKEN: ""
+      HEATING_SOURCE: loki
+      FAMILY_TELEMETRY_TOKEN: ${FAMILY_TELEMETRY_TOKEN:?v1 token required}
       HA_URL: ${HA_URL}
       HA_TOKEN: ${HA_TOKEN}
     # Keine Host-Ports: Zugriff nur über Traefik, sonst ließe sich die
@@ -70,8 +75,9 @@ services:
       postgres:
         condition: service_healthy
     networks:
-      - family_net
-      - proxy
+      family_net: {}
+      proxy:
+        aliases: [family-rc3-auth]
     labels:
       - "traefik.enable=true"
 
@@ -79,11 +85,6 @@ services:
       # poll, claim, login, verify selbst) ist über die Allowlist im verify-Handler
       # öffentlich erreichbar — kein separater Bypass-Router mehr nötig.
       # Only the exact telemetry POST uses bearer authentication instead of the browser session.
-      - "traefik.http.routers.family-control.rule=Host(`family.skords.de`) && Path(`/api/smarthome/v2/heating/sync`) && Method(`POST`)"
-      - "traefik.http.routers.family-control.priority=150"
-      - "traefik.http.routers.family-control.entrypoints=websecure"
-      - "traefik.http.routers.family-control.tls.certresolver=letsencrypt"
-      - "traefik.http.routers.family-control.service=family-backend"
       - "traefik.http.routers.family-heating.rule=Host(`family.skords.de`) && Path(`/api/smarthome/v1/heating`) && Method(`POST`)"
       - "traefik.http.routers.family-heating.priority=150"
       - "traefik.http.routers.family-heating.entrypoints=websecure"
@@ -93,20 +94,21 @@ services:
       - "traefik.http.routers.family-backend.entrypoints=websecure"
       - "traefik.http.routers.family-backend.tls.certresolver=letsencrypt"
       - "traefik.http.routers.family-backend.middlewares=family-forwardauth"
-      - "traefik.http.middlewares.family-forwardauth.forwardauth.address=http://backend:3001/api/auth/verify"
-      - "traefik.http.middlewares.family-forwardauth.forwardauth.trustForwardHeader=true"
+      - "traefik.http.middlewares.family-forwardauth.forwardauth.address=http://family-rc3-auth:3001/api/auth/verify"
+      - "traefik.http.middlewares.family-forwardauth.forwardauth.trustForwardHeader=false"
 
       - "traefik.http.services.family-backend.loadbalancer.server.port=3001"
       - "traefik.docker.network=proxy"
 
   frontend:
-    image: ghcr.io/skords83/family-frontend:latest
+    image: ghcr.io/skords83/family-frontend@sha256:9c412a38c221c52048f2a961146956dd85f2d5294a1f2e2af44fcc50762d1b9c
     restart: unless-stopped
     environment:
       NEXT_PUBLIC_API_URL: ""
       BACKEND_URL: http://backend:3001
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     networks:
       - family_net
       - proxy
@@ -116,7 +118,7 @@ services:
       - "traefik.http.routers.family-frontend.entrypoints=websecure"
       - "traefik.http.routers.family-frontend.tls.certresolver=letsencrypt"
       - "traefik.http.routers.family-frontend.middlewares=family-forwardauth"
-      - "traefik.http.middlewares.family-forwardauth.forwardauth.address=http://backend:3001/api/auth/verify"
-      - "traefik.http.middlewares.family-forwardauth.forwardauth.trustForwardHeader=true"
+      - "traefik.http.middlewares.family-forwardauth.forwardauth.address=http://family-rc3-auth:3001/api/auth/verify"
+      - "traefik.http.middlewares.family-forwardauth.forwardauth.trustForwardHeader=false"
       - "traefik.http.services.family-frontend.loadbalancer.server.port=3000"
       - "traefik.docker.network=proxy"
