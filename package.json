@@ -1,9 +1,37 @@
 {
   "name": "family-organizer",
   "private": true,
-  "workspaces": ["frontend", "backend", "shared"],
+  "workspaces": [
+    "frontend",
+    "backend",
+    "shared"
+  ],
   "scripts": {
     "dev:frontend": "npm run dev --workspace=frontend",
     "dev:backend": "npm run dev --workspace=backend"
+  },
+  "overrides": {
+    "node-ical": {
+      "axios": "1.22.0",
+      "uuid": "11.1.1"
+    },
+    "node-cron": {
+      "uuid": "11.1.1"
+    },
+    "express": {
+      "proxy-addr": "2.0.8",
+      "body-parser": "1.20.9",
+      "qs": "6.17.2"
+    },
+    "body-parser": {
+      "qs": "6.17.2"
+    },
+    "express-rate-limit": {
+      "ip-address": "10.7.7"
+    },
+    "jsonwebtoken": {
+      "semver": "7.8.6"
+    },
+    "brace-expansion@1": "1.1.22"
   }
 }

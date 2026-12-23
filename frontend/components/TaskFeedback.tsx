@@ -15,7 +15,7 @@ export function TaskFeedback({
   birthdate?: string | null;
 }) {
   const [notice, show] = useState<Receipt>();
-  const seen = useRef<Set<string>>();
+  const seen = useRef<Set<string> | undefined>(undefined);
   useEffect(() => {
     if (receipt) show(receipt);
   }, [receipt]);

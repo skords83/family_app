@@ -1,3 +1,5 @@
+import { validateHeatingMode } from './lib/heatingPolicy';
+import { configureHttp, browserOrigin } from './lib/httpPolicy';
 import { shopRouter, legacyGuard } from './routes/shop';
 import { initializeShop, syncShop } from './lib/shop';
 import { restoreKiosk } from './lib/donetickKiosk';
@@ -5,11 +7,12 @@ import { startRollover } from './jobs/donetickRollover';
 import dotenv from 'dotenv';
 dotenv.config();
 
+import { controlRouter } from './routes/heatingControl';
 import { heatingRouter, allowHA } from './routes/heating';
 import express from 'express';
 import cors from 'cors';
 import { pool } from './db/pool';
-import { schema } from './db/schema';
+import { assertRuntime } from './db/roles';
 import { usersRouter } from './routes/users';
 import { donetickRouter } from './routes/donetick';
 import { tasksRouter } from './routes/tasks';
@@ -37,15 +40,18 @@ import { sseHandler } from './sse';
 const app = express();
 const PORT = process.env.PORT ?? 3001;
 
-// Laeuft immer hinter genau einem Reverse-Proxy-Hop (Traefik) - ohne das hier sieht
-// jede IP-basierte Logik (z.B. express-rate-limit) fuer alle Clients dieselbe interne
-// Traefik-Adresse statt der echten Client-IP.
-app.set('trust proxy', 1);
+const production = process.env.NODE_ENV === 'production';
+configureHttp(app, undefined, production);
+if (production && (!process.env.JWT_SECRET?.trim() || !process.env.DATABASE_URL))
+  throw Error('Missing production configuration');
+if (production) validateHeatingMode(process.env);
+if (process.env.NODE_ENV === 'production' && !process.env.TRUSTED_PROXY_IP)
+  throw new Error('Production requires the direct Traefik peer IP');
 
-const corsOrigin = process.env.CORS_ORIGIN ?? '*';
-app.use(cors({ origin: corsOrigin }));
+app.use(cors({ origin: browserOrigin() }));
 app.use('/api/smarthome/v1/heating', heatingRouter());
-app.use(express.json({ limit: '10mb' }));
+app.use('/api', controlRouter());
+app.use(express.json({ limit: '10mb', inflate: false }));
 
 // SSE — vor compression und anderen Middlewares registrieren
 app.get('/api/events', sseHandler);
@@ -71,24 +77,18 @@ app.use('/api/widgets/birthdays', birthdaysWidgetRouter);
 app.use('/api/widgets/homeassistant', allowHA, homeassistantRouter);
 app.use('/api/widgets/appliances', appliancesRouter);
 
-app.get('/api/health', (_req, res) => {
+app.get('/api/health', async (_req, res) => {
+  try {
+    await pool.query('SELECT 1 FROM public.users LIMIT 0');
+  } catch {
+    return res.sendStatus(503);
+  }
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
-async function runMigrations(): Promise<void> {
-  const client = await pool.connect();
-  try {
-    console.log('Running database migrations...');
-    await client.query(schema);
-    console.log('Migrations completed.');
-  } finally {
-    client.release();
-  }
-}
-
 async function start(): Promise<void> {
   try {
-    await runMigrations();
+    await assertRuntime(pool);
     await startSchoolDays();
     startSchoolCalendar();
     await initializeShop();
@@ -124,11 +124,13 @@ async function start(): Promise<void> {
     startWasteCron();
     startContactsCron();
 
-    app.listen(PORT, () => {
+    const server = app.listen(PORT, () => {
       console.log(`Family Organizer backend running on port ${PORT}`);
     });
+    server.headersTimeout = 15000;
+    server.requestTimeout = 60000;
   } catch (err) {
-    console.error('Failed to start server:', err);
+    console.error('Startup failed. Check role, migrations and configuration.', (err as {code?:string})?.code);
     process.exit(1);
   }
 }

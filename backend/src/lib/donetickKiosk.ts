@@ -19,9 +19,6 @@ function site(req: Request) {
 export async function restoreKiosk() {
   grant = undefined;
   kiosk = undefined;
-  await pool.query(`CREATE TABLE IF NOT EXISTS donetick_kiosk (
- singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
- device_hash text NOT NULL, session_hash text NOT NULL)`);
   kiosk = (await pool.query<Kiosk>('SELECT device_hash, session_hash FROM donetick_kiosk WHERE singleton'))
     .rows[0];
 }

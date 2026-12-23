@@ -80,7 +80,6 @@ function source() {
 let active = false;
 export const shopActive = () => active;
 export async function initializeShop() {
-  await pool.query(shopSchema);
   await cleanPractice(pool);
   active = !!(await pool.query('SELECT started FROM family_shop')).rows[0].started;
 }

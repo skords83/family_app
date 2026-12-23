@@ -165,7 +165,7 @@ test(
   'Postgres ledger guards replays, changed data, cutover and pending approvals',
   { skip: process.env.TEST_PGLITE !== '1' },
   async (t) => {
-    const { PGlite } = require('@electric-sql/pglite');
+    const { PGlite } = require('./database.cjs');
     const { creditHistory } = require('../dist/lib/donetickHistory');
     const db = new PGlite();
     t.after(() => db.close());
@@ -210,7 +210,7 @@ test(
   'Recovery spans outages longer than the preview and replays partial batches safely',
   { skip: process.env.TEST_PGLITE !== '1' },
   async (t) => {
-    const { PGlite } = require('@electric-sql/pglite');
+    const { PGlite } = require('./database.cjs');
     const { catchUp } = require('../dist/lib/donetickRecovery');
     const db = new PGlite();
     t.after(() => db.close());
@@ -264,7 +264,7 @@ test(
   'Two archived one-offs: direct 5, rejected 0, pending 0, approved 5, identical replay 0',
   { skip: process.env.TEST_PGLITE !== '1' },
   async (t) => {
-    const { PGlite } = require('@electric-sql/pglite');
+    const { PGlite } = require('./database.cjs');
     const { fetchHistorySnapshot, fetchSnapshot } = require('../dist/lib/donetick');
     const { creditHistory } = require('../dist/lib/donetickHistory');
     const db = new PGlite();

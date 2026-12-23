@@ -1,0 +1,19 @@
+FROM localhost/heating-rc4a-lab:3dfeb4c-4897b775bdee AS runtime
+FROM scratch
+COPY --from=runtime /usr/local/bin/node /usr/local/bin/node
+COPY --from=runtime /lib/ /lib/
+COPY --from=runtime /usr/lib/ /usr/lib/
+COPY --from=runtime /etc/ssl/ /etc/ssl/
+COPY --from=runtime /tmp/ /tmp/
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0 PATH=/usr/local/bin HOME=/tmp
+LABEL org.opencontainers.image.revision=@REVISION@ \
+      org.opencontainers.image.version=@VERSION@ \
+      org.opencontainers.image.created=@CREATED@ \
+      de.skords.source.base=3dfeb4cc2a39ea9388c1cb4ae6c3fb553bf09f80
+WORKDIR /app
+COPY server.cjs ./
+COPY out/ ./out/
+USER 1001:1001
+RUN --network=none ["/usr/local/bin/node","-e","const fs=require('node:fs');require('node:assert').equal(process.getuid(),1001);for(const n of ['index','user','heating','login','admin'])fs.accessSync('out/'+n+'.html');if(fs.existsSync('node_modules'))process.exit(1)"]
+EXPOSE 3000
+CMD ["/usr/local/bin/node","server.cjs"]

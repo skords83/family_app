@@ -1,14 +1,17 @@
 'use client';
 
+import { useState } from 'react';
+import Link from 'next/link';
 import { useClientDateStr } from '@/hooks/useClientDate';
-
-type Slot = 'Breakfast' | 'Lunch' | 'Dinner' | 'Snack';
+import { Freshness } from './CalendarWidget';
+import { planMeals, type Slot } from './dayPlan';
 
 interface PlannedRecipe {
   id: string;
   date: string;
   slot: Slot;
   recipeName: string | null;
+  imageUrl?: string | null;
 }
 
 interface MealsWidgetProps {
@@ -16,6 +19,10 @@ interface MealsWidgetProps {
   degraded?: boolean;
   fetched_at?: string;
   loading?: boolean;
+  /** Re-render trigger from the dashboard clock (HH:MM). */
+  clock?: string;
+  /** Injected for tests; defaults to the current time. */
+  now?: Date;
 }
 
 const SLOT_LABELS: Record<Slot, string> = {
@@ -30,96 +37,103 @@ const SLOT_ICONS: Record<Slot, { icon: string; color: string }> = {
   Dinner: { icon: 'ti-moon-stars', color: '#6366f1' },
   Snack: { icon: 'ti-cookie', color: '#e85d3a' },
 };
-const SLOT_ORDER: Slot[] = ['Breakfast', 'Lunch', 'Dinner', 'Snack'];
-
-/** Ortszeit-sicheres YYYY-MM-DD — nie toISOString() (UTC-Versatz!). */
-function toLocalDateStr(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
+const card = { background: 'var(--family-surface)', border: '0.5px solid var(--family-border)' };
 
 function isStale(fetchedAt?: string, maxAgeMs = 60 * 60 * 1000): boolean {
   if (!fetchedAt) return false;
   return Date.now() - new Date(fetchedAt).getTime() > maxAgeMs;
 }
 
-export default function MealsWidget({ byDate = {}, degraded, fetched_at, loading }: MealsWidgetProps) {
+// The image comes with the plan the dashboard already loaded; only the
+// highlighted meal shows it, and a broken image falls back to the slot icon.
+function Thumb({ url, slot }: { url?: string | null; slot: Slot }) {
+  const [broken, setBroken] = useState(false);
+  if (!url || broken)
+    return (
+      <span className="grid place-items-center rounded-lg flex-shrink-0 bg-white" style={{ width: 34, height: 34 }}>
+        <i className={`ti ${SLOT_ICONS[slot].icon}`} aria-hidden="true" style={{ fontSize: 20, color: SLOT_ICONS[slot].color }} />
+      </span>
+    );
+  return (
+    <img
+      src={url}
+      alt=""
+      loading="lazy"
+      onError={() => setBroken(true)}
+      className="rounded-lg object-cover flex-shrink-0"
+      style={{ width: 34, height: 34 }}
+    />
+  );
+}
+
+export default function MealsWidget({ byDate = {}, degraded, fetched_at, loading, now: fixedNow }: MealsWidgetProps) {
   // null on server render → kein Hydration-Mismatch
   const todayStr = useClientDateStr();
 
-  if (loading) {
+  if (loading || !todayStr) {
     return (
-      <div className="rounded-2xl p-4 animate-pulse" style={{ background: 'var(--family-surface)', border: '0.5px solid var(--family-border)' }}>
-        <div className="h-4 rounded w-24 mb-3" style={{ background: '#e8e4de' }} />
-        {[0, 1].map(i => (
-          <div key={i} className="mb-3">
-            <div className="h-3 rounded w-16 mb-2" style={{ background: '#e8e4de' }} />
-            <div className="h-6 rounded mb-1" style={{ background: '#e8e4de' }} />
-          </div>
-        ))}
+      <div className="rounded-2xl p-4 flex-shrink-0" style={{ ...card, height: 96 }} aria-busy="true">
+        <div className="h-3 rounded w-20 mb-3" style={{ background: '#e8e4de' }} />
+        <div className="h-8 rounded" style={{ background: '#e8e4de' }} />
       </div>
     );
   }
 
   const stale = degraded || isStale(fetched_at, 15 * 60_000);
-
-  // Vor Hydration: leere Shell ohne datumsabhängigen Inhalt
-  if (!todayStr) {
-    return (
-      <div className="rounded-2xl p-4" style={{ background: 'var(--family-surface)', border: '0.5px solid var(--family-border)' }}>
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="text-[10px] font-sans font-semibold uppercase tracking-wider" style={{ color: '#a09d99' }}>
-            Essensplan
-          </h3>
-        </div>
-      </div>
-    );
-  }
-
-  // Nur heute anzeigen
-  const todaySlots = byDate[todayStr] ?? {};
-  const presentSlots = SLOT_ORDER.filter(s => todaySlots[s]?.length);
+  const meals = planMeals(byDate[todayStr] ?? {}, fixedNow ?? new Date());
 
   return (
-    <div className="rounded-2xl p-4" style={{ background: 'var(--family-surface)', border: '0.5px solid var(--family-border)' }}>
-      {/* Header */}
-      <div className="flex items-center justify-between mb-3">
-        <h3 className="text-[10px] font-sans font-semibold uppercase tracking-wider" style={{ color: '#a09d99' }}>
-          Essensplan
-        </h3>
-        <div className="flex items-center gap-1.5">
-          {(fetched_at || degraded) && (
-            <>
-              <span style={{ width: 6, height: 6, borderRadius: '50%', background: stale ? '#e0a020' : '#3a9a6e', flexShrink: 0, display: 'inline-block' }} />
-              <span className="text-[10px] font-sans" style={{ color: '#a09d99' }}>
-                {degraded ? (fetched_at ? 'Abruf gestört' : 'nicht verfügbar') : stale ? 'veraltet' : 'aktuell'}
-              </span>
-            </>
-          )}
-        </div>
+    <section aria-label="Essen heute" className="rounded-2xl flex-shrink-0" style={{ ...card, padding: '12px 16px' }}>
+      <div className="flex items-center justify-between mb-1.5">
+        <Link href="/meals" className="text-[10px] font-sans font-semibold uppercase tracking-wider" style={{ color: '#a09d99' }}>
+          Essen heute ›
+        </Link>
+        <Freshness fetched_at={fetched_at} degraded={degraded} stale={stale} />
       </div>
 
-      {presentSlots.length === 0 ? (
-        <p className="text-sm font-sans py-4 text-center" style={{ color: '#a09d99' }}>
-          Kein Essensplan verfügbar
-        </p>
+      {meals.length === 0 ? (
+        <Link href="/meals" className="block text-sm font-sans" style={{ color: '#8a8680' }}>
+          {degraded && !fetched_at ? 'Essensplan nicht verfügbar' : 'Heute nichts geplant'}
+        </Link>
       ) : (
-        <div className="space-y-1">
-          {presentSlots.map(slot => (
-            <div key={slot} className="flex items-center gap-2 rounded-lg px-3 py-2" style={{ background: 'var(--family-surface2)' }}>
-              <i className={`ti ${SLOT_ICONS[slot].icon} flex-shrink-0`} aria-hidden="true" style={{ fontSize: 15, color: SLOT_ICONS[slot].color }} />
-              <div>
-                <p className="text-[10px] font-sans font-medium" style={{ color: '#6b6760' }}>{SLOT_LABELS[slot]}</p>
-                <p className="text-xs font-sans" style={{ color: '#1a1814' }}>
-                  {todaySlots[slot]!.map(r => r.recipeName ?? '–').join(', ')}
-                </p>
+        <Link href="/meals" className="block space-y-1">
+          {meals.map(({ slot, items, next, past }) => {
+            const names = items.map((r) => r.recipeName ?? '–').join(', ');
+            return next ? (
+              <div
+                key={slot}
+                data-next
+                className="flex items-center gap-2.5 rounded-xl px-2.5 py-1.5"
+                style={{ background: 'var(--family-surface2)', borderLeft: `3px solid ${SLOT_ICONS[slot].color}` }}
+              >
+                <Thumb url={items.find((r) => r.imageUrl)?.imageUrl} slot={slot} />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[10px] font-sans font-semibold uppercase tracking-wide" style={{ color: '#6b6760' }}>
+                    {SLOT_LABELS[slot]}
+                  </p>
+                  <p className="font-sans font-semibold leading-tight truncate" style={{ color: '#1a1814', fontSize: 16 }} title={names}>
+                    {names}
+                  </p>
+                </div>
               </div>
-            </div>
-          ))}
-        </div>
+            ) : (
+              <div key={slot} className="flex items-center gap-2 px-2.5 py-0.5" style={{ opacity: past ? 0.5 : 1 }}>
+                <i
+                  className={`ti ${SLOT_ICONS[slot].icon} flex-shrink-0`}
+                  aria-hidden="true"
+                  style={{ fontSize: 15, color: SLOT_ICONS[slot].color }}
+                />
+                <span className="text-[12px] font-sans flex-shrink-0" style={{ color: '#6b6760', minWidth: 58 }}>
+                  {SLOT_LABELS[slot]}
+                </span>
+                <span className="text-[13px] font-sans truncate" style={{ color: '#1a1814' }}>
+                  {names}
+                </span>
+              </div>
+            );
+          })}
+        </Link>
       )}
-    </div>
+    </section>
   );
 }

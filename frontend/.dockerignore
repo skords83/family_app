@@ -1,0 +1,10 @@
+# Build context hygiene: only sources and the lockfile reach the image build.
+node_modules
+.next
+out
+.env*
+*.log
+*.tsbuildinfo
+tests/screenshots
+Dockerfile
+.dockerignore

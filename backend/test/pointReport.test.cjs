@@ -6,7 +6,7 @@ test(
   'Berlin posting days, cutover, shared redemptions, refunds, reserves and corrections',
   { skip: process.env.TEST_PGLITE !== '1' },
   async (t) => {
-    const { PGlite } = require('@electric-sql/pglite');
+    const { PGlite } = require('./database.cjs');
     const db = new PGlite();
     t.after(() => db.close());
     await db.exec(

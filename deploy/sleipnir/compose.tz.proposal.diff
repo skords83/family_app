@@ -1,0 +1,10 @@
+--- a/compose.yaml
++++ b/compose.yaml
+@@ -87,6 +87,7 @@
+       HA_TOKEN: ${HA_TOKEN}
+       NODE_ENV: production
+       PORT: '3001'
++      TZ: Europe/Berlin
+     depends_on:
+       postgres:
+         condition: service_healthy

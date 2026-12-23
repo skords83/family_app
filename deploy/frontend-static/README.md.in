@@ -1,0 +1,73 @@
+# Familien-App Frontend @VERSION@ – Bereitstellungspaket (nur Frontend)
+
+**Keine Deployment-Freigabe.** Dieses Paket bereitet nur vor. Release-Hinweise: `RELEASE.md`.
+
+| | |
+|---|---|
+| Image-Tag | `localhost/family-frontend-static:@VERSION@` |
+| Build-Commit | `@REVISION@` |
+| Build-Datum | @CREATED@ (`SOURCE_DATE_EPOCH=@EPOCH@`) |
+| Laufzeit | Node und Systembibliotheken aus `localhost/heating-rc4a-lab:3dfeb4c-4897b775bdee` |
+| Erzeugt mit | `scripts/build-frontend-static.sh` aus dem Repo, keine externen Patches |
+
+## Inhalt
+
+- `context/`: Docker-Build-Kontext mit `Dockerfile`, `server.cjs` (= `frontend/server.cjs`) und `out/` (statischer Export)
+- `prepare.sh`: baut auf Sleipnir `frontend.tar`, Prüfsumme, Config- und Manifest-Digest und führt den Trivy-Scan aus
+- `kurztest.sh`: isolierter Kurztest ohne Netzwerk, read-only, ohne Traefik, Backend und DB
+- `smoke.cjs`: Browser-Smoke mit synthetischer API (`frontend/tests/static-smoke.cjs`)
+- `source/`: `package.json` und exaktes `package-lock.json` des Frontends
+- `compose.diff`: die einzige Compose-Änderung (eine Zeile)
+- `nachweis/`: `sources.json` (Git-Blob-IDs), `build-info.json`, `out-dateien.sha256`, API-Pfade, Testprotokolle, Screenshots
+- `SHA256SUMS`: Prüfsummen aller Dateien außer sich selbst
+
+Das Docker-Image-Archiv entsteht auf Sleipnir, weil das Laufzeit-Basisimage nur dort liegt.
+Tar-SHA256, Config- und Manifest-Digest gibt `prepare.sh` aus. Danach liegen sie im Ergebnisordner
+als `frontend.tar.sha256`, `config.digest` und `manifest.digest`. Bitte notieren.
+
+## Schritt für Schritt auf Sleipnir (nur Vorbereitung und Kurztest)
+
+```bash
+scp Familien-App-@VERSION@.zip root@sleipnir:/root/
+ssh root@sleipnir
+cd /root && unzip -q Familien-App-@VERSION@.zip && cd Familien-App-@VERSION@
+sha256sum --quiet -c SHA256SUMS && echo OK
+docker ps --filter name=frontend --format '{{.Names}} {{.Image}} {{.Status}}'   # Ist-Stand notieren
+bash prepare.sh --prepare          # gibt "Ergebnisse /root/frontend-@VERSION@.XXXXXXXX" aus
+bash kurztest.sh /root/frontend-@VERSION@.XXXXXXXX
+```
+
+Bei `REVIEW` aus Trivy die Befunde getrennt nach Image und Lockdatei einordnen. Weiter erst nach der Bewertung.
+
+Der Kurztest prüft:
+- Archiv-Prüfsumme, Config-Digest, Labels und Layer-Diff-IDs
+- Laden ohne Überschreiben und Docker-Roundtrip
+- isolierten Start als UID 1001 und den Healthcheck mit dem Compose-Kommando
+- statische Seiten und die Weiterleitung `/user/ID` → `/user?id=ID`
+- Aufgabengruppen und NFC-Freigabe im Profil-Bundle
+- Heizungsmodul mit Ferienmodus und Sperre
+- Service Worker (`no-store`, Heizung, Smarthome und Donetick `NetworkOnly`) und immutable Chunks
+- Versionsanzeige und dass das Frontend kein `/api` ausliefert
+
+## Spätere Umstellung (erst nach ausdrücklicher Freigabe)
+
+In der Dockhand-Compose nur die Frontend-Image-Zeile ändern (`compose.diff`). Backend, Postgres,
+Traefik-Labels, Healthcheck, Netze und Umgebung bleiben unverändert. Den Stack in Dockhand speichern und
+ausrollen. Nur `frontend` bekommt ein neues Image. Keine Pulls oder automatischen Updates, denn das Image ist nur lokal.
+Danach prüfen:
+- `frontend` ist healthy.
+- Dashboard und ein Kinderprofil laden.
+- Admin → System zeigt `@VERSION@ · Commit @SHORT@`.
+
+Auf den Endgeräten die Seite neu laden, damit der Service Worker aktualisiert wird. Falls die alte Ansicht bleibt,
+in Chromium die Website-Daten der App löschen. Anmeldung, NFC-Freigabe, Punkte und Elternbestätigung einmal echt prüfen.
+
+## Rollback
+
+1. Die Compose-Zeile in Dockhand auf das vorherige Image zurücksetzen (siehe `RELEASE.md`).
+2. Speichern und ausrollen.
+3. Prüfen, dass `frontend` healthy ist.
+4. Den Service Worker auf den Endgeräten wie oben aktualisieren.
+
+Daten- oder Schemaschritte sind nicht nötig, weil das Paket nur das Frontend betrifft. `prepare.sh` und
+`kurztest.sh` überschreiben keine vorhandenen Tags.

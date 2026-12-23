@@ -1,3 +1,4 @@
+import { useControl } from './Control';
 type Value = number | null;
 const flags = {
   windowModeActive: 'Fensterfunktion',
@@ -62,6 +63,7 @@ export default function LokiHeating({
   now: number;
   unavailable: boolean;
 }) {
+  const control = useControl(now);
   const find = (id: string) => data.states.find((d) => d.deviceId === id);
   const station = find('buderus_km100');
   const stale = (at: string, seconds: number) => now - Date.parse(at) >= seconds * 1000;
@@ -101,6 +103,7 @@ export default function LokiHeating({
           <span className="text-sm text-stone-700">Soll {num(d?.targetC)}</span>
         </div>
         {foot(d, id === 'buero' ? 60 : 30)}
+        {control.device('thermostat_' + id)}
         {active.length > 0 && (
           <p className="text-sm font-semibold text-amber-900 mt-1">{active.join(' · ')}</p>
         )}
@@ -155,6 +158,7 @@ export default function LokiHeating({
           </p>
         </div>
       </div>
+      {control.banner}
       <section>
         <h2 className="font-bold mb-2">Raumfühler</h2>
         <div className="grid gap-3 md:grid-cols-3">

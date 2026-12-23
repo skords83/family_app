@@ -95,8 +95,9 @@ test(
   'Parent preview, activation, skipped rotations, duplicate runs, timeout and shutdown',
   { skip: process.env.TEST_PGLITE !== '1' },
   async (t) => {
-    const { PGlite } = require('@electric-sql/pglite');
+    const { PGlite } = require('./database.cjs');
     const db = new PGlite();
+    await db.exec(require('../dist/db/support').supportSchema);
     t.after(() => db.close());
     const { pool } = require('../dist/db/pool');
     t.mock.method(pool, 'query', (sql, args) => db.query(sql, args));

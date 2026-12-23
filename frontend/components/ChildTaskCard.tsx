@@ -1,7 +1,19 @@
 import { TaskIcon } from './TaskPresentation';
+import type { Kind } from './taskGroups';
+
+const weekday = new Intl.DateTimeFormat('de-DE', { weekday: 'long', timeZone: 'UTC' });
+// "von Montag" reads easier than a date; fall back to the date beyond a week.
+function dayLabel(date: string, today: string) {
+  const d = Date.parse(date + 'T12:00:00Z');
+  const days = Math.round((Date.parse(today + 'T12:00:00Z') - d) / 86_400_000);
+  if (days === 1) return 'gestern';
+  if (days > 1 && days < 7) return weekday.format(d);
+  return date.split('-').reverse().slice(0, 2).join('.') + '.';
+}
 
 type Task = {
   title: string;
+  date?: string;
   available: boolean;
   pending: boolean;
   blocked: boolean;
@@ -59,21 +71,23 @@ function Sign({ name }: { name: keyof typeof signs }) {
 
 export function ChildTaskCard({
   task,
-  old,
+  kind,
   now,
+  today,
   unlocked,
   busy,
   onDone,
 }: {
   task: Task;
-  old: boolean;
+  kind: Kind;
   now: string;
+  today: string;
   unlocked: boolean;
   busy: boolean;
   onDone: () => void;
 }) {
-  const later = !old && task.start && now < task.start;
-  const expired = !old && task.due && now > task.due;
+  // Catch-up tasks also respect today's start time on the server.
+  const later = kind === 'later' || (kind === 'catchup' && !!task.start && now < task.start);
   // Only the server can enable the action. Local times explain unavailable tasks.
   const state = task.blocked
     ? 'help'
@@ -81,7 +95,7 @@ export function ChildTaskCard({
       ? 'wait'
       : unlocked && task.available
         ? 'check'
-        : expired
+        : kind === 'expired'
           ? 'time'
           : later
             ? 'later'
@@ -93,18 +107,21 @@ export function ChildTaskCard({
     wait: 'Wartet auf Eltern',
     check: 'Erledigt',
     time: 'Zeit vorbei',
-    later: 'Ab ' + task.start,
+    later: task.start ? 'Ab ' + task.start : 'Später',
     scan: 'Figur auflegen',
   };
+  const past = !!task.date && task.date < today;
   const details =
     state === 'wait'
       ? 'Du bist fertig'
       : state === 'help'
         ? 'Bitte gemeinsam prüfen'
-        : old
-          ? 'Nachholen'
+        : kind === 'catchup'
+          ? 'Nachholen' + (task.date ? ' · von ' + dayLabel(task.date, today) : '')
           : state === 'time'
-            ? 'Bis ' + task.due
+            ? past
+              ? 'Nicht mehr möglich · von ' + dayLabel(task.date!, today)
+              : 'Bis ' + task.due
             : [task.start && state !== 'later' && 'ab ' + task.start, task.due && 'bis ' + task.due]
                 .filter(Boolean)
                 .join(' · ');

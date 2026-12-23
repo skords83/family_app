@@ -124,7 +124,7 @@ export default function PageHeader({ navigationUsers, schoolHint, title, variant
                 key={user.id}
                 user={user}
                 size="topbar"
-                onClick={() => router.push(`/user/${user.id}`)}
+                onClick={() => router.push(`/user?id=${user.id}`)}
               />
             ))}
           </div>

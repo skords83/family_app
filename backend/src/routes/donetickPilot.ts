@@ -135,20 +135,6 @@ pilotRouter.post('/lock', (req, res) => {
 });
 
 // Durable exclusion on the observed version, including competing approve/reject.
-// A timeout may already have advanced the rotation. Never blindly repeat a POST.
-export const journalSQL = `CREATE TABLE IF NOT EXISTS donetick_pilot_requests(
- origin text NOT NULL, chore bigint NOT NULL, version bigint NOT NULL,
- action text NOT NULL, state text NOT NULL DEFAULT 'unknown', created_at timestamptz NOT NULL DEFAULT now(),
- PRIMARY KEY(origin,chore,version))`;
-let ready: Promise<unknown> | undefined;
-async function journal() {
-  if (!ready)
-    ready = pool.query(journalSQL).catch((err) => {
-      ready = undefined;
-      throw err;
-    });
-  await ready;
-}
 function scanError(req: Request, res: Response) {
   return res.status(403).json({
     error: paired(req)
@@ -181,7 +167,6 @@ async function run(req: Request, res: Response, parent: boolean) {
   const [{ snapshot, raw }, children] = await Promise.all([
     fetchTaskData(origin, process.env.DONETICK_API_TOKEN ?? ''),
     pool.query<Child>("SELECT id,name FROM users WHERE role='child'"),
-    journal(),
   ]);
   const links = linkChildren(children.rows, snapshot.members, process.env.DONETICK_USER_MAP ?? '');
   const actor = grant ? { kind: 'child' as const, sessionUserId: grant.child } : { kind: 'parent' as const };

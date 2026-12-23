@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { boardBase } from '@/hooks/useDonetickBoard';
 import { useDonetickRefresh } from '@/hooks/useDonetickRefresh';
+import { BuildInfo } from '@/components/BuildInfo';
 
 type Data = {
   at: string;
@@ -19,7 +20,7 @@ export default function SystemStatus({
   const [data, set] = useState<Data>();
   const [error, warn] = useState(false);
   const [busy, wait] = useState(false);
-  const request = useRef<AbortController>();
+  const request = useRef<AbortController | undefined>(undefined);
   const load = useCallback(async () => {
     if (request.current) return;
     const controller = (request.current = new AbortController());
@@ -68,6 +69,7 @@ export default function SystemStatus({
             {busy ? 'Lädt …' : 'Aktualisieren'}
           </button>
         </div>
+        <BuildInfo />
         {error && (
           <p role="alert" className="text-red-800 font-semibold">
             Status nicht erreichbar. Angezeigte Daten können veraltet sein. Neuer Versuch folgt.

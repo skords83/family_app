@@ -1,6 +1,8 @@
+import { controlSchema } from './controlSchema';
 import { heatingSchema } from './heatingSchema';
 export const schema = `
 ${heatingSchema}
+${controlSchema}
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 CREATE TABLE IF NOT EXISTS users (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -77,7 +79,7 @@ DO $$ DECLARE
 BEGIN
   SELECT conname INTO v_ck
   FROM pg_constraint
-  WHERE conrelid = 'task_templates'::regclass
+  WHERE conrelid = to_regclass('task_templates')
     AND contype = 'c'
     AND conname LIKE '%recurrence%'
   LIMIT 1;

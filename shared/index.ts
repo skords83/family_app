@@ -6,3 +6,5 @@ export * from './types/norish';
 export * from './types/calendar';
 export * from './types/homeassistant';
 export * from './types/auth';
+
+export * from './types/heatingControl';

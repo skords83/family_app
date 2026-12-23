@@ -68,7 +68,7 @@ export default function TaskColumns({ users, tasks, onComplete, compact = false 
             {/* Header */}
             <div className="flex items-center gap-2.5 mb-3">
               <Link
-                href={`/user/${user.id}`}
+                href={`/user?id=${user.id}`}
                 className="flex items-center gap-2.5 flex-1 min-w-0 active:opacity-70 transition-opacity"
                 title={`${user.name}s Aufgaben`}
               >

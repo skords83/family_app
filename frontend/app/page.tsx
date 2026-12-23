@@ -1,5 +1,5 @@
 'use client';
-import { chronological, TaskIcon } from '@/components/TaskPresentation';
+import { TaskList, type DailyRow } from '@/components/DashboardTaskList';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
@@ -80,100 +80,6 @@ const PASTELS: Record<string, string> = {
   '#ec4899': '#fdf2f8',
   '#6366f1': '#eef2ff',
 };
-
-type DailyRow = TaskInstance & { pending?: boolean; date?: string };
-function TaskList({
-  rows,
-  clock,
-  today,
-  remote,
-}: {
-  rows: DailyRow[];
-  clock: string;
-  today?: string;
-  remote: boolean;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [height, setHeight] = useState(180);
-  useEffect(() => {
-    const node = ref.current;
-    if (!node) return;
-    const observer = new ResizeObserver(([entry]) => setHeight(Math.floor(entry.contentRect.height)));
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
-  const rowHeight = Math.min(36, Math.max(25, Math.floor(height / Math.max(1, rows.length))));
-  const limit =
-    rows.length * rowHeight <= height ? rows.length : Math.max(0, Math.floor((height - 21) / rowHeight));
-  const status = (t: DailyRow) =>
-    t.pending
-      ? 'Wartet auf Eltern'
-      : today && t.date && t.date < today
-        ? 'Nachholen'
-        : t.due_time && clock > t.due_time
-          ? 'Abgelaufen'
-          : t.available_from && clock < t.available_from
-            ? 'ab ' + t.available_from
-            : '';
-  const ordered = [...rows].sort(chronological);
-  // Keep actionable tasks visible on short displays, preserving time order.
-  const visible =
-    ordered.length > limit
-      ? [...ordered]
-          .sort(
-            (a, b) =>
-              Number(a.pending || status(a) === 'Abgelaufen') -
-              Number(b.pending || status(b) === 'Abgelaufen'),
-          )
-          .slice(0, limit)
-          .sort(chronological)
-      : ordered;
-  return (
-    <div ref={ref} className="min-h-0 flex-1 overflow-hidden">
-      {visible.map((t) => {
-        const label = status(t),
-          locked = label.startsWith('ab ');
-        return (
-          <div
-            key={t.id}
-            className="flex items-center gap-2"
-            style={{
-              height: rowHeight,
-              fontSize: 'clamp(14px,1.08vw,20px)',
-              color: locked ? '#545052' : '#242127',
-            }}
-          >
-            <TaskIcon title={t.title} />
-            <span className="flex-1 truncate" title={t.title}>
-              {t.title}
-            </span>
-            <span
-              className="shrink-0 flex items-center gap-1"
-              style={{ fontSize: '0.88em', color: t.pending ? '#834b14' : '#545052' }}
-            >
-              {locked && (
-                <svg
-                  aria-label="Gesperrt"
-                  width="15"
-                  height="16"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                >
-                  <rect x="2.5" y="7" width="11" height="8" rx="2" />
-                  <path d="M5 7V4a3 3 0 016 0v3" />
-                </svg>
-              )}
-              {label || (remote ? t.due_time && 'bis ' + t.due_time : t.points + ' Pkt.')}
-            </span>
-          </div>
-        );
-      })}
-      {limit < rows.length && <div className="text-sm font-semibold">+ {rows.length - limit} weitere</div>}
-    </div>
-  );
-}
 
 // Avatar mit Fortschritts-Ring — das einzige Fortschritts-Signal pro Person
 function AvatarRing({ user, pct, size = 56 }: { user: User; pct: number; size?: number }) {
@@ -327,7 +233,7 @@ export default function HomePage() {
       if (userId) {
         const key = scannedUser?.role === 'parent' ? 'parent' : String(userId);
         sessionStorage.setItem('nfc_unlocked_for', key);
-        router.push(`/user/${userId}`);
+        router.push(`/user?id=${userId}`);
       }
     },
     [router],
@@ -369,18 +275,20 @@ export default function HomePage() {
           overflow: 'hidden',
         }}
       >
-        {/* ── LINKS: HEUTE (Kalender + Essensplan + Müll) ── */}
-        <div style={{ minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {/* ── LINKS: HEUTE (Hinweise, Termine, Essen, Müll) ──
+            Every block takes the height of its content. Only the calendar may
+            shrink and scroll inside, so a long day never pushes meals or the
+            waste hint out of view, and an empty day takes a single line. */}
+        <div style={{ minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {/* Renders nothing without birthdays – no empty gap. Flex items keep their content height. */}
           <BirthdayWidget data={birthdays} loading={loading} />
           <CalendarWidget
             events={calendar.events} degraded={calendar.degraded}
             fetched_at={calendar.fetched_at}
             loading={loading}
-            daysAhead={1}
+            clock={currentTime}
           />
-          <div style={{ flexShrink: 0 }}>
-            <MealsWidget degraded={meals.degraded} byDate={meals.byDate} fetched_at={meals.fetched_at} loading={loading} />
-          </div>
+          <MealsWidget degraded={meals.degraded} byDate={meals.byDate} fetched_at={meals.fetched_at} loading={loading} clock={currentTime} />
           <div style={{ flexShrink: 0 }}>
             <WasteWidget data={waste} fetched_at={waste?.fetched_at} loading={loading} />
           </div>
@@ -406,7 +314,7 @@ export default function HomePage() {
                 return (
                   <Link
                     key={user.id}
-                    href={'/user/' + user.id}
+                    href={'/user?id=' + user.id}
                     className="rounded-2xl flex flex-col min-h-0 overflow-hidden border border-black/5 active:opacity-75"
                     style={{
                       padding: 'clamp(10px,1vw,20px)',
@@ -429,8 +337,9 @@ export default function HomePage() {
                             (count ? ' · ' : '') + user.points + ' Pkt.'}
                         </div>
                       </div>
-                      <span className="text-sm font-semibold text-stone-700">
-                        {open.length ? 'Aufgaben öffnen' : 'Profil'} ›
+                      {/* The whole card is the link; narrow cards keep only the arrow. */}
+                      <span className="text-sm font-semibold text-stone-700 shrink-0">
+                        <span className="hidden min-[1200px]:inline">{open.length ? 'Aufgaben öffnen ' : 'Profil '}</span>›
                       </span>
                     </div>
                     {open.length ? (
@@ -461,7 +370,7 @@ export default function HomePage() {
                 <Link
                   className="flex flex-1 items-center gap-3 rounded-xl px-3 py-1.5 bg-white border border-black/5"
                   key={user.id}
-                  href={'/user/' + user.id}
+                  href={'/user?id=' + user.id}
                 >
                   <AvatarRing user={user} pct={0} size={36} />
                   <strong className="flex-1 truncate">{user.name}</strong>

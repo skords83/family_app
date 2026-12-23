@@ -1,9 +1,10 @@
 'use client';
 import { TaskFeedback } from './TaskFeedback';
-import { ChildTaskCard } from './ChildTaskCard';
+import { ChildTaskBoard } from './ChildTaskBoard';
 import { chronological, TaskIcon } from '@/components/TaskPresentation';
 import type { BoardTask } from '@/hooks/useDonetickBoard';
 import { useDonetickRefresh } from '@/hooks/useDonetickRefresh';
+import { useBerlinClock } from '@/hooks/useBerlinClock';
 import { useState, useEffect, useRef, useCallback } from 'react';
 type Row = {
   id: number;
@@ -215,10 +216,8 @@ export function DonetickPilot({
     },
     profile ? 8000 : 30000,
   );
+  const clock = useBerlinClock();
   if (daily) {
-    const done = rows
-      .filter((t) => t.completed_at)
-      .sort((a, b) => Date.parse(a.completed_at!) - Date.parse(b.completed_at!));
     const list =
       report?.tasks ??
       rows
@@ -236,19 +235,21 @@ export function DonetickPilot({
           blocked: false,
           version: 0,
         }));
+    // A task still open in the fresher NFC report is never listed as done.
+    const open = new Set(list.map((t) => 'dt-' + t.id));
+    const done = rows
+      .filter((t) => t.completed_at && !open.has(t.id))
+      .sort((a, b) => Date.parse(a.completed_at!) - Date.parse(b.completed_at!));
     const sorted = [...list].sort(chronological);
-    const now = new Intl.DateTimeFormat('de-DE', {
-      timeZone: 'Europe/Berlin',
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-    }).format(new Date());
+    const now = clock.time;
+    // The device clock moves on at midnight even before the next report arrives.
+    const today = report?.today && report.today > clock.today ? report.today : clock.today;
     return (
       <section className="rounded-2xl bg-white border p-4 space-y-3">
         {!authFetch && <TaskFeedback rows={rows} receipt={receipt} birthdate={birthdate} />}
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-bold">
-            {authFetch ? 'Offene Bestätigungen' : 'Deine Aufgaben'} · {list.length}
+            {authFetch ? 'Offene Bestätigungen · ' + list.length : 'Deine Aufgaben'}
           </h3>
           <button type="button" className={button} disabled={busy} onClick={() => execute()}>
             Aktualisieren
@@ -258,26 +259,21 @@ export function DonetickPilot({
         <p role="status" className="text-sm empty:hidden">
           {busy ? 'Lade …' : message}
         </p>
-        {report && !list.length && (
-          <p>{authFetch ? 'Keine offenen Bestätigungen.' : 'Keine offenen Aufgaben.'}</p>
+        {authFetch && report && !list.length && <p>Keine offenen Bestätigungen.</p>}
+        {!authFetch && (
+          <ChildTaskBoard
+            list={list}
+            done={done}
+            today={today}
+            now={now}
+            unlocked={!!report}
+            busy={busy}
+            loaded={!!report || rows.length > 0}
+            onDone={(row) => execute('do', list.find((t) => t.id === row.id)!)}
+          />
         )}
-        {sorted.map((row) => {
-          const old =
-            row.date <
-            (report?.today ??
-              new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date()));
-          if (!authFetch)
-            return (
-              <ChildTaskCard
-                key={row.id}
-                task={row}
-                old={old}
-                now={now}
-                unlocked={!!report}
-                busy={busy}
-                onDone={() => execute('do', row)}
-              />
-            );
+        {authFetch && sorted.map((row) => {
+          const old = row.date < today;
           const expired = !row.available && !row.pending && !old && row.due && now > row.due;
           const label = row.blocked
             ? 'Verlauf in Donetick prüfen'
@@ -331,7 +327,7 @@ export function DonetickPilot({
             </div>
           );
         })}
-        {done.length > 0 && (
+        {authFetch && done.length > 0 && (
           <div className="border-t pt-3 space-y-2">
             <strong>Heute erledigt · {done.length}</strong>
             {done.map((t) => (

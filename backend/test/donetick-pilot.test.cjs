@@ -10,14 +10,15 @@ test(
   'Paired kiosk and simulated Donetick over HTTP with durable journal',
   { skip: process.env.TEST_PGLITE !== '1' },
   async (t) => {
-    const { PGlite } = require('@electric-sql/pglite');
+    const { PGlite } = require('./database.cjs');
     const db = new PGlite();
+    await db.exec(require('../dist/db/support').supportSchema);
     t.after(() => db.close());
     await db.exec(
       "CREATE TABLE users(id text,name text,role text,nfc_uid text,avatar text,photo text,color text,birthdate date);INSERT INTO users(id,name,role,nfc_uid) VALUES('a','Alex','child','tag-a'),('b','Kim','child','tag-b')",
     );
     t.mock.method(pool, 'query', (sql, args) => db.query(sql, args));
-    await db.exec("CREATE TABLE family_absences(child text,day date,mode text,period uuid,PRIMARY KEY(child,day)); INSERT INTO family_absences VALUES ('a','2026-10-12','sick',gen_random_uuid())");
+    await db.exec("CREATE TABLE IF NOT EXISTS family_absences(child text,day date,mode text,period uuid,PRIMARY KEY(child,day)); INSERT INTO family_absences VALUES ('a','2026-10-12','sick',gen_random_uuid())");
     const { restoreKiosk } = require('../dist/lib/donetickKiosk');
     await restoreKiosk();
     const serve = async (app) => {

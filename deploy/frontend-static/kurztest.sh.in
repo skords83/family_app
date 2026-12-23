@@ -1,0 +1,131 @@
+#!/bin/bash
+# Frontend-Kurztest @VERSION@ auf Sleipnir. Isoliert: Container ohne Netzwerk, read-only, ohne Traefik,
+# ohne Volumes, ohne Backend und ohne Datenbank. Lädt das Image lokal, ändert keine Compose.
+# Aufruf: bash kurztest.sh <Ergebnisordner von prepare.sh>
+set -euo pipefail
+umask 077
+[[ $# == 1 && -f "$1/frontend.tar" && -f "$1/config.digest" ]] || { echo 'Aufruf: bash kurztest.sh <Ergebnisordner von prepare.sh>'; exit 2; }
+cd "$1"
+unset DOCKER_CONTEXT DOCKER_HOST
+export DOCKER_CONTEXT=default
+[[ $(docker context inspect default --format '{{.Endpoints.docker.Host}}') == unix:///var/run/docker.sock ]]
+tag=localhost/family-frontend-static:@VERSION@
+rev=@REVISION@
+cfg=$(cat config.digest)
+log=$(mktemp "$PWD/smoke.XXXXXXXX.log")
+exec > >(tee -a "$log") 2>&1
+echo "Protokoll $log"
+cid=''; saved=''
+cleanup(){ [[ -n $cid ]] && docker rm -f "$cid" >/dev/null 2>&1; [[ -n $saved ]] && rm -f "$saved"; true; }
+trap cleanup EXIT
+trap 'echo ABBRUCH; exit 130' INT TERM
+
+# 1. Image-Integrität
+python3 -IB - "$tag" "$cfg" "$rev" <<'PY'
+import hashlib,json,tarfile,sys,pathlib,gzip
+tag,cfg,rev=sys.argv[1:]
+def check(ok,what):
+ if not ok:raise SystemExit('STOP '+what)
+p=pathlib.Path('frontend.tar');h=hashlib.sha256()
+with p.open('rb') as f:
+ for b in iter(lambda:f.read(1048576),b''):h.update(b)
+check(pathlib.Path('frontend.tar.sha256').read_text().split()==[h.hexdigest(),'frontend.tar'],'SHA256')
+with tarfile.open(p) as t:
+ read=lambda n:t.extractfile(n).read()
+ row,=json.loads(read('manifest.json'))
+ check(tag in row['RepoTags'],'tag')
+ raw=read(row['Config']);check('sha256:'+hashlib.sha256(raw).hexdigest()==cfg,'config digest')
+ c=json.loads(raw);cc=c['config'];L=cc['Labels']
+ check(c['architecture']=='amd64' and cc['User']=='1001:1001' and cc['Cmd']==['/usr/local/bin/node','server.cjs'],'config')
+ check(L['org.opencontainers.image.revision']==rev and L['org.opencontainers.image.version']=='@VERSION@','labels')
+ diffs=c['rootfs']['diff_ids'];check(len(row['Layers'])==len(diffs),'layer count')
+ for key,expected in zip(row['Layers'],diffs):
+  f=t.extractfile(key);magic=f.read(2);f.seek(0)
+  s=gzip.GzipFile(fileobj=f) if magic==b'\x1f\x8b' else f
+  hh=hashlib.sha256()
+  for chunk in iter(lambda:s.read(1048576),b''):hh.update(chunk)
+  check('sha256:'+hh.hexdigest()==expected,'layer diff id')
+print('PASS Archiv, Prüfsumme, Image-Konfiguration, Labels und Tag')
+PY
+
+# 2. Laden (nur lokaler Tag, kein Überschreiben) und Roundtrip
+if docker image inspect "$tag" >/dev/null 2>&1; then
+  echo 'Lokaler Tag existiert, prüfe Identität ohne Überschreiben.'
+else
+  docker image load -i frontend.tar
+fi
+id=$(docker image inspect "$tag" --format '{{.Id}}')
+saved=$(mktemp "$PWD/verify.XXXXXXXX.tar")
+docker image save "$tag" > "$saved"
+python3 -IB - "$saved" "$cfg" "$tag" <<'PY'
+import sys,json,hashlib,tarfile
+with tarfile.open(sys.argv[1]) as t:
+ row,=json.load(t.extractfile("manifest.json"))
+ if sys.argv[3] not in row["RepoTags"] or "sha256:"+hashlib.sha256(t.extractfile(row["Config"]).read()).hexdigest()!=sys.argv[2]:
+  raise SystemExit("STOP Docker roundtrip")
+PY
+echo "PASS Docker roundtrip $id"
+
+# 3. Isolierter Containerstart
+cid=$(docker create --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true --memory 256m --pids-limit 64 --label traefik.enable=false --name frontend-kurztest "$id")
+[[ $(docker inspect "$cid" --format '{{.HostConfig.NetworkMode}} {{.HostConfig.ReadonlyRootfs}} {{len .Mounts}} {{.Config.User}}') == 'none true 0 1001:1001' ]]
+docker start "$cid" >/dev/null
+
+# 4. Healthcheck exakt wie in der Compose
+for i in $(seq 1 25); do
+  docker exec "$cid" /usr/local/bin/node -e "require('node:http').get('http://127.0.0.1:3000/heating',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))" && break
+  [[ $i == 25 ]] && { echo 'STOP Healthcheck'; exit 1; }
+  sleep 0.2
+done
+echo 'PASS Healthcheck (Compose-Kommando)'
+
+# 5. Seiten, Weiterleitungen, Kinderprofile, Heizung, Service Worker, API-Abgrenzung, Version
+docker exec -i "$cid" /usr/local/bin/node - <<'JS'
+const a=require('node:assert/strict');
+const base='http://127.0.0.1:3000';
+async function get(path,code=200,method='GET'){
+ const r=await fetch(base+path,{method,redirect:'manual',signal:AbortSignal.timeout(3000)});
+ a.equal(r.status,code,method+' '+path);
+ return r;
+}
+const text=async(p,c)=>(await get(p,c)).text();
+(async()=>{
+ a.equal(process.getuid(),1001);
+ for(const p of ['/','/login','/admin','/user?id=probe','/heating','/calendar','/meals','/weather'])a.match(await text(p),/<html/i,p);
+ console.log('PASS statische Seiten');
+ for(const id of ['probe','kind_1','A-b_9']){
+  const r=await get('/user/'+id,302);a.equal(r.headers.get('location'),'/user?id='+id);
+  a.equal((await get('/user/'+id+'/',302)).headers.get('location'),'/user?id='+id);
+ }
+ await get('/user/../etc/passwd',404);
+ console.log('PASS Profil-Weiterleitungen /user/ID -> /user?id=ID');
+ const user=await text('/user?id=probe');
+ const userJs=[...user.matchAll(/src="(\/_next\/static\/chunks\/[^"]+\.js)"/g)].map(m=>m[1]);
+ a.ok(userJs.some(p=>p.includes('/app/user/page-')),'user chunk');
+ let uj='';for(const p of userJs)uj+=await text(p);
+ for(const k of ['Jetzt erledigen','Noch nachholen','Kommt sp\\xe4ter','Geschafft','Zeit vorbei','nfc_unlocked_for'])a.ok(uj.includes(k),k);
+ console.log('PASS Kinderprofil mit Aufgabenpriorisierung und NFC-Freigabe im Bundle');
+ const heating=await text('/heating');
+ const hp=heating.match(/src="(\/_next\/static\/chunks\/app\/heating\/page-[a-z0-9]+\.js)"/)[1];
+ const hj=await text(hp);
+ for(const k of ['setTarget','setVacation','cancelVacation','Elternfreigabe'])a.ok(hj.includes(k),k);
+ console.log('PASS Heizungsmodul inkl. Ferienmodus und Elternfreigabe-Sperre im Bundle');
+ const sw=await get('/sw.js');a.match(sw.headers.get('content-type'),/javascript/);
+ const swt=await sw.text();for(const r of ['heating','smarthome','donetick'])a.ok(swt.includes('/\\/api\\/'+r+'(?:\\/|\\?|$)/,new e.NetworkOnly'),'sw '+r+' NetworkOnly');
+ a.equal(sw.headers.get('cache-control'),'private, no-store');
+ const chunk=(await get(hp)).headers.get('cache-control');a.equal(chunk,'public, max-age=31536000, immutable');
+ console.log('PASS Service Worker (no-store, API NetworkOnly) und immutable Chunks');
+ const admin=await text('/admin');
+ const js=[...admin.matchAll(/src="(\/_next\/static\/chunks\/[^"]+\.js)"/g)].map(m=>m[1]);
+ let found='';for(const p of js){const t=await text(p);if(t.includes('@REVISION@')||t.includes('@SHORT@')){found=p;a.ok(t.includes('@VERSION@'),'version');a.ok(t.includes('@CREATED_NOZ@'),'build date');break}}
+ a.ok(found,'Versionsanzeige im Elternbereich');
+ console.log('PASS Versionsanzeige @VERSION@ / @SHORT@ / @CREATED@');
+ await get('/api/heating/control',404);
+ await get('/api/users',404);
+ await get('/server.cjs',404);
+ for(const m of ['POST','PUT','PATCH','DELETE'])await get('/api/users',405,m);
+ console.log('PASS API-Abgrenzung: Frontend liefert keine /api, schreibt nichts');
+})().catch(e=>{console.error('FAIL',e.message);process.exitCode=1});
+JS
+docker rm -f "$cid" >/dev/null; cid=''
+echo 'PASS Frontend-Kurztest @VERSION@. Image bleibt nur lokal getaggt. Keine Compose-Änderung, kein Deployment.'

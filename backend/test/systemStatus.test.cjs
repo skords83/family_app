@@ -62,7 +62,7 @@ test(
   'The points cursor stays at the last complete sync even after an unsuccessful attempt',
   { skip: process.env.TEST_PGLITE !== '1' },
   async (t) => {
-    const { PGlite } = require('@electric-sql/pglite');
+    const { PGlite } = require('./database.cjs');
     const db = new PGlite();
     t.after(() => db.close());
     t.mock.method(pool, 'query', (sql, args) => db.query(sql, args));

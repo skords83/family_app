@@ -78,7 +78,7 @@ test(
   'persist dates, tolerate outages and clear removed events',
   { skip: process.env.TEST_PGLITE !== '1' },
   async (t) => {
-    const { PGlite } = require('@electric-sql/pglite');
+    const { PGlite } = require('./database.cjs');
     const db = new PGlite();
     t.after(() => db.close());
     await db.exec('CREATE TABLE widget_cache(widget_type text unique,data jsonb,fetched_at timestamptz)');
