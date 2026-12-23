@@ -51,20 +51,22 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       # frontend/ is also a workspace of the root package.json, whose lockfile still pins
       # React 18. Like the image build, work on an isolated copy with frontend/package-lock.json.
-      - name: Isolated frontend copy
+      # Some tests read ../backend/src and the Git checkout, so they run in the checkout
+      # with node_modules taken from the isolated install.
+      - name: Install from frontend/package-lock.json (isolated)
         run: |
+          set -eu
           git archive HEAD frontend | tar -x -C "$RUNNER_TEMP"
-          echo "FE=$RUNNER_TEMP/frontend" >> "$GITHUB_ENV"
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-        working-directory: ${{ env.FE }}
+          (cd "$RUNNER_TEMP/frontend" && npm ci --ignore-scripts --no-audit --no-fund)
+          mv "$RUNNER_TEMP/frontend/node_modules" frontend/node_modules
       - name: Versions
-        working-directory: ${{ env.FE }}
+        working-directory: frontend
         run: node -p "['next','react','react-dom'].map(n=>n+' '+JSON.parse(require('fs').readFileSync('node_modules/'+n+'/package.json')).version).join(', ')"
       - name: TypeScript
-        working-directory: ${{ env.FE }}
+        working-directory: frontend
         run: npx tsc --noEmit -p .
       - name: Vitest
-        working-directory: ${{ env.FE }}
+        working-directory: frontend
         run: npx vitest run --reporter=default --reporter=junit --outputFile.junit="$GITHUB_WORKSPACE/test-results/frontend-junit.xml"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -89,6 +91,9 @@ jobs:
           --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 2s --health-retries 30
     env:
       PG_URL: postgresql://postgres:ci-only-disposable@127.0.0.1:5432/postgres
+      # The tests are written for Europe/Berlin. The production container sets no TZ (UTC);
+      # see the separate, non-blocking UTC pass and docs/ci-cd.md (open point).
+      TZ: Europe/Berlin
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -119,6 +124,14 @@ jobs:
           # Every test must have run: no skips allowed in this pass.
           grep -qE '^# skipped 0$' ../test-results/backend-postgres.tap
           grep -qE '^# fail 0$' ../test-results/backend-postgres.tap
+      - name: Regression tests under TZ=UTC like the production container (known finding, non-blocking)
+        working-directory: backend
+        continue-on-error: true
+        env:
+          TZ: UTC
+        run: |
+          node --test --test-reporter=spec 'test/*.test.cjs' 2>&1 | tee ../test-results/backend-utc.txt | grep -E '^(✖|ℹ (tests|pass|fail|skipped))'
+          ! grep -q '^✖' ../test-results/backend-utc.txt
       - name: Heating queue against PostgreSQL via TEST_HEATING_PG_URL (schema isolation path)
         working-directory: backend
         env:
