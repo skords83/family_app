@@ -50,6 +50,19 @@ const EXPECTED = {
   folded: [['2026-12-23T07:30:00.000Z', '2026-12-23T09:00:00.000Z', 'Langer Titel', false]],
 };
 
+// Open-ended series: compared between 15.11.2026 and 25.01.2027 only.
+// Every Wednesday 15:50–16:35 Berlin (CET = 14:50Z), except 23.12. and 30.12.
+const OPEN_FROM = '2026-11-15';
+const OPEN_TO = '2027-01-25';
+const W = day => [`${day}T14:50:00.000Z`, `${day}T15:35:00.000Z`, 'Geigen', false];
+const WEEKLY_WITHOUT_HOLIDAYS = ['2026-11-18', '2026-11-25', '2026-12-02', '2026-12-09', '2026-12-16',
+  '2027-01-06', '2027-01-13', '2027-01-20'].map(W);
+const OPEN_ENDED = {
+  prodUtcWeekly: WEEKLY_WITHOUT_HOLIDAYS,
+  prodUtcWeeklyMultiExdate: WEEKLY_WITHOUT_HOLIDAYS,
+  tzidMultiExdate: WEEKLY_WITHOUT_HOLIDAYS,
+};
+
 // The production container ran in UTC; the result must not depend on the process timezone.
 for (const tz of ['Europe/Berlin', 'UTC', 'America/New_York', 'Asia/Tokyo']) {
   test(`Recurring events, exceptions and DST are independent of TZ=${tz}`, () => {
@@ -61,6 +74,16 @@ for (const tz of ['Europe/Berlin', 'UTC', 'America/New_York', 'Asia/Tokyo']) {
     for (const [name, expected] of Object.entries(EXPECTED)) {
       assert.deepEqual(byStart(out[name]), byStart(expected), `${name} under TZ=${tz}`);
     }
+    for (const [name, expected] of Object.entries(OPEN_ENDED)) {
+      const window = out[name].filter(e => e[0] >= OPEN_FROM && e[0] < OPEN_TO);
+      assert.deepEqual(byStart(window), byStart(expected), `${name} under TZ=${tz}`);
+    }
+    // Production record explicitly: holidays hidden, January at 15:50 Berlin.
+    const berlin = e => new Date(e[0]).toLocaleString('sv-SE', { timeZone: 'Europe/Berlin' }).slice(0, 16);
+    const shown = out.prodUtcWeekly.map(berlin);
+    assert.ok(!shown.some(s => s.startsWith('2026-12-23') || s.startsWith('2026-12-30')), `holidays hidden under TZ=${tz}`);
+    assert.ok(shown.includes('2027-01-13 15:50'), `January lesson at 15:50 Berlin under TZ=${tz}`);
+    assert.ok(!shown.some(s => s.endsWith('16:50')), `no 16:50 shift under TZ=${tz}`);
   });
 }
 

@@ -48,7 +48,15 @@ const short = uid => require('node:crypto').createHash('sha256').update(uid).dig
   for (const [uid, cals] of uids) if (new Set(cals).size > 1) console.log(`\n!! uid#${short(uid)} liegt in mehreren Kalendern: ${[...new Set(cals)].join(', ')}`);
 
   const port = process.env.PORT || 3001;
-  const body = await fetch(`http://127.0.0.1:${port}/api/widgets/calendar`).then(r => r.json());
+  const res = await fetch(`http://127.0.0.1:${port}/api/widgets/calendar`);
+  if (!res.ok) {
+    // In production configureHttp() answers every request that does not come from the trusted
+    // Traefik peer with 403 (only GET /api/health is allowed from 127.0.0.1). This is the network
+    // guard, not a login problem; the CalDAV output above is complete. Check the app in the browser.
+    console.log(`\n== Backend GET: HTTP ${res.status} (${res.status === 403 ? 'nur ueber Traefik erreichbar, CalDAV-Ausgabe oben ist vollstaendig' : await res.text()})`);
+    return;
+  }
+  const body = await res.json();
   console.log(`\n== Backend GET: fetched_at=${body.fetched_at} from_cache=${body.from_cache} degraded=${body.degraded} synced_at=${body.synced_at ?? '-'} stale=${body.stale ?? '-'}`);
   for (const e of body.events ?? []) {
     const local = new Date(e.start).toLocaleString('sv-SE', { timeZone: 'Europe/Berlin' });

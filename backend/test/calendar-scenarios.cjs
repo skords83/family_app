@@ -52,6 +52,23 @@ const scenarios = {
   singleCancelled: cal(ev('UID:gone@test', 'DTSTART:20261223T090000Z', 'SUMMARY:Abgesagt', 'STATUS:CANCELLED')),
   folded: cal(ev('UID:fold@test', 'DTSTART;TZID=Europe/Berlin:20261223T083000', 'DTEND;TZID=Europe/Berlin:20261223T1',
     ' 00000', 'SUMMARY:Lang', ' er Titel', 'BEGIN:VALARM', 'TRIGGER:-PT15M', 'SUMMARY:Alarm', 'END:VALARM')),
+
+  // ── Open-ended series (checked within a date range, see OPEN_ENDED in calendar-sync.test.cjs) ──
+  // Anonymised production record (Dec 2026): weekly lesson stored by the client in UTC,
+  // 15:50–16:35 Berlin, no COUNT/UNTIL, two exceptions in one comma-separated EXDATE.
+  // The node-ical/rrule parser showed it at 16:50 under TZ=Europe/Berlin and kept 23.12./30.12.
+  prodUtcWeekly: cal(ev('UID:anon-weekly@test', 'DTSTAMP:20261211T114032Z', 'DTSTART:20261118T145000Z',
+    'DTEND:20261118T153500Z', 'RRULE:FREQ=WEEKLY;BYDAY=WE', 'EXDATE:20261223T145000Z,20261230T145000Z',
+    'LAST-MODIFIED:20261211T114032Z', 'SUMMARY:Geigen')),
+  // Same record with the exceptions spread over several EXDATE properties, one value repeated.
+  prodUtcWeeklyMultiExdate: cal(ev('UID:anon-weekly-multi@test', 'DTSTART:20261118T145000Z', 'DTEND:20261118T153500Z',
+    'RRULE:FREQ=WEEKLY;BYDAY=WE', 'EXDATE:20261223T145000Z', 'EXDATE:20261230T145000Z', 'EXDATE:20261223T145000Z,20261230T145000Z',
+    'SUMMARY:Geigen')),
+  // Several EXDATE properties with TZID, repeated values and a list (series with explicit time zone).
+  tzidMultiExdate: cal(ev('UID:anon-tzid-multi@test', 'DTSTART;TZID=Europe/Berlin:20261118T155000',
+    'DTEND;TZID=Europe/Berlin:20261118T163500', 'RRULE:FREQ=WEEKLY;BYDAY=WE',
+    'EXDATE;TZID=Europe/Berlin:20261223T155000', 'EXDATE;TZID=Europe/Berlin:20261223T155000',
+    'EXDATE;TZID=Europe/Berlin:20261230T155000,20261223T155000', 'SUMMARY:Geigen')),
 };
 
 if (require.main === module) {
