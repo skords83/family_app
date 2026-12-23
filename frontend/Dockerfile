@@ -18,8 +18,9 @@ ARG BUILD_DATE
 ARG SOURCE_DATE_EPOCH
 ENV NEXT_TELEMETRY_DISABLED=1 APP_VERSION=$APP_VERSION GIT_COMMIT=$GIT_COMMIT \
     BUILD_DATE=$BUILD_DATE SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH
-# The build itself needs no network: no font or asset downloads.
-RUN --network=none set -eu; \
+# Network only for next/font/google (Inter, fetched at build time and inlined into out/).
+# Reproducibility risk documented in docs/ci-cd.md; remedy: next/font/local with vendored files.
+RUN set -eu; \
     echo "$GIT_COMMIT" | grep -Eq '^[0-9a-f]{40}$'; \
     echo "$APP_VERSION" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'; \
     npm run build; \

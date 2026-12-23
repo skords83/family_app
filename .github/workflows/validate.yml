@@ -181,7 +181,7 @@ jobs:
           BUILD_DATE: ${{ steps.meta.outputs.build_date }}
           SOURCE_DATE_EPOCH: ${{ steps.meta.outputs.epoch }}
         run: |
-          set -eu
+          set -euo pipefail
           docker buildx build --platform linux/amd64 --load --pull --tag family-frontend:ci \
             --build-arg APP_VERSION --build-arg GIT_COMMIT="$GITHUB_SHA" --build-arg BUILD_DATE --build-arg SOURCE_DATE_EPOCH \
             frontend 2>&1 | tee frontend-build.log
