@@ -1,0 +1,65 @@
+#!/bin/bash
+# Frontend @VERSION@: baut auf Sleipnir das Frontend-Archiv. Kein Laden, kein Containerstart, kein Deployment.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")"
+sha256sum --quiet -c SHA256SUMS
+[[ $# == 1 && "$1" == --prepare ]] || { echo 'Aufruf: bash prepare.sh --prepare'; exit 2; }
+unset DOCKER_CONTEXT DOCKER_HOST BUILDX_BUILDER BUILDKIT_HOST
+export DOCKER_CONTEXT=default
+[[ $(docker context inspect default --format '{{.Endpoints.docker.Host}}') == unix:///var/run/docker.sock ]]
+[[ $(uname -m) == x86_64 ]]
+lab=localhost/heating-rc4a-lab:3dfeb4c-4897b775bdee
+[[ $(docker image inspect "$lab" --format '{{.Id}}') == sha256:5882fe69452e0b589fffec3df67486fd639dd24837faf595e0484e51c5113f74 ]] || { echo 'STOP RC4a image mismatch';exit 1; }
+[[ $(docker image inspect "$lab" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}') == 3dfeb4cc2a39ea9388c1cb4ae6c3fb553bf09f80 ]]
+tag=localhost/family-frontend-static:@VERSION@
+if docker image inspect "$tag" >/dev/null 2>&1; then echo "STOP $tag existiert bereits lokal. Nicht überschreiben."; exit 1; fi
+here=$PWD
+work=$(mktemp -d "$HOME/frontend-@VERSION@.XXXXXXXX")
+echo "Ergebnisse $work"
+docker buildx build --builder default --network=none --pull=false --platform linux/amd64 --provenance=false --sbom=false --tag "$tag" --output "type=docker,dest=$work/frontend.tar" context
+cd "$work"
+sha256sum frontend.tar >frontend.tar.sha256
+python3 -IB - <<'PY'
+import json,tarfile,hashlib
+with tarfile.open('frontend.tar') as t:
+ row,=json.load(t.extractfile('manifest.json'))
+ raw=t.extractfile(row['Config']).read()
+ cfg=json.loads(raw)
+ c=cfg['config'];L=c['Labels']
+ if cfg['architecture']!='amd64' or cfg['os']!='linux' or c['User']!='1001:1001' or c['Cmd']!=['/usr/local/bin/node','server.cjs'] \
+  or L['org.opencontainers.image.revision']!='@REVISION@' or L['org.opencontainers.image.version']!='@VERSION@' \
+  or L['de.skords.source.base']!='3dfeb4cc2a39ea9388c1cb4ae6c3fb553bf09f80':raise SystemExit('STOP config')
+ if 'localhost/family-frontend-static:@VERSION@' not in (row.get('RepoTags') or []):raise SystemExit('STOP tag')
+ d='sha256:'+hashlib.sha256(raw).hexdigest()
+ print('Frontend config '+d)
+ open('config.digest','w').write(d+'\n')
+ if 'index.json' in t.getnames():
+  desc,=json.load(t.extractfile('index.json'))['manifests']
+  print('Manifest '+desc['digest'])
+  open('manifest.digest','w').write(desc['digest']+'\n')
+PY
+mkdir -m 700 inventory cache
+cp "$here"/source/package*.json inventory/
+trivy=(docker run --rm --cap-drop ALL --security-opt=no-new-privileges:true -v "$work/frontend.tar:/image.tar:ro" -v "$work/inventory:/inventory:ro" -v "$work/cache:/cache" docker.io/aquasec/trivy@sha256:2549d88efbca87517ad102cbd43e741624b5ecd04cb86fa17798774f5a80844c)
+opts=(--cache-dir /cache --scanners vuln --list-all-pkgs --format json)
+"${trivy[@]}" image --input /image.tar "${opts[@]}" > image.json
+"${trivy[@]}" fs --skip-db-update --include-dev-deps "${opts[@]}" /inventory > dependencies.json
+python3 -IB - <<'PY'
+import json,collections
+review=False
+for report in ('image','dependencies'):
+ d=json.load(open(report+'.json'))
+ r=d.get('Results') or []
+ pkgs={(p['Name'],p['Version']) for x in r for p in x.get('Packages') or []}
+ if report=='dependencies' and not {('next','16.5.3'),('react','19.3.1'),('react-dom','19.3.1')}<=pkgs: raise SystemExit('STOP unvollständiges Inventar')
+ if report=='image' and any(n=='next' for n,_ in pkgs):raise SystemExit('STOP Next server unexpected')
+ v=collections.Counter((i['Severity'],i['PkgName'],i['InstalledVersion'],i.get('FixedVersion','')) for x in r for i in x.get('Vulnerabilities') or [])
+ print(report,len(pkgs),'packages',sum(v.values()),'findings')
+ for k,n in sorted(v.items()):print(n,*k)
+ if report=='image' and not pkgs:print('Statisches Image ohne erkannten Paketbestand. JS separat bewertet.')
+ review |= bool(v)
+if review:raise SystemExit('REVIEW. Kein Import oder Deployment.')
+print('Scan beendet. Kein Import oder Deployment.')
+PY
+echo "Weiter: bash $here/kurztest.sh $work"

@@ -4,7 +4,7 @@
   "scripts": {
     "dev": "next dev --webpack -p 3000",
     "build": "next build --webpack",
-    "start": "node ../context/server.cjs",
+    "start": "node server.cjs",
     "test": "vitest run"
   },
   "dependencies": {
