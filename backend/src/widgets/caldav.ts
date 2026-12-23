@@ -504,12 +504,25 @@ function refreshCalendar(visibility: Awaited<ReturnType<typeof getVisibility>>, 
   return request;
 }
 
-export async function syncFamilyCalendar() {
-  try {
-    await refreshCalendar(await getVisibility());
-  } catch {
-    familyUnavailable();
-  }
+// Background syncs (started without await, e.g. after a visibility change).
+const backgroundSyncs = new Set<Promise<void>>();
+
+export function syncFamilyCalendar(): Promise<void> {
+  const sync = (async () => {
+    try {
+      await refreshCalendar(await getVisibility());
+    } catch {
+      familyUnavailable();
+    }
+  })();
+  backgroundSyncs.add(sync);
+  void sync.finally(() => backgroundSyncs.delete(sync));
+  return sync;
+}
+
+/** Test hook: resolves once no background sync is running any more. */
+export async function settleCalendarSync() {
+  while (backgroundSyncs.size) await Promise.allSettled([...backgroundSyncs]);
 }
 
 export function startSchoolCalendar() {
