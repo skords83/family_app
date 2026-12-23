@@ -45,7 +45,7 @@ def take(report,where,filter_os=False,shipped=True):
   pk=set()
   for r in results(report):
     for p in r.get('Packages') or []:
-      if filter_os and r.get('Class')=='os-pkgs' and p['Name'] not in shipped_os: continue
+      if filter_os and (r.get('Class')!='os-pkgs' or p['Name'] not in shipped_os): continue
       pk.add((p['Name'],p.get('Version','')))
     for v in r.get('Vulnerabilities') or []:
       os_pkg=r.get('Class')=='os-pkgs'

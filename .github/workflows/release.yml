@@ -1,0 +1,119 @@
+# Release: validation → publication of the exact tested images → (optional) deployment.
+#
+# Tags (ghcr.io/<owner>/family-frontend and family-backend):
+#   <commit sha40>   every main build, immutable (refuses to overwrite)
+#   main-<sha7>      every main build (APP_VERSION), immutable
+#   <version>        tag push v<version> (APP_VERSION), immutable
+#   latest           only for builds of refs/heads/main
+# Feature branches never reach this workflow (validate.yml writes only test-* tags).
+#
+# Deployment runs only when ALL of these hold:
+#   - ref is refs/heads/main and validation + publication succeeded
+#   - repository variable FAMILY_AUTO_DEPLOY is exactly 'true' (absent = off)
+#   - the GitHub environment 'production' approves the job (required reviewers)
+# It transmits only immutable digests; deploy/sleipnir/deploy.sh refuses unlocked heating
+# configuration, schema mismatches and rolls back on failed health checks.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/validate.yml
+
+  publish:
+    name: Publish to GHCR
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      frontend: ${{ steps.push.outputs.frontend }}
+      backend: ${{ steps.push.outputs.backend }}
+      version: ${{ needs.validate.outputs.app_version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tested-images
+          path: images
+      - name: Push the tested images
+        id: push
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.validate.outputs.app_version }}
+          FRONTEND_ID: ${{ needs.validate.outputs.frontend_id }}
+          BACKEND_ID: ${{ needs.validate.outputs.backend_id }}
+        run: |
+          set -eu
+          (cd images && sha256sum -c images.tar.gz.sha256)
+          gunzip -c images/images.tar.gz | docker load
+          # The pushed images are byte-identical to the smoke-tested and scanned ones.
+          [[ $(docker image inspect family-frontend:ci --format '{{.Id}}') == "$FRONTEND_ID" ]]
+          [[ $(docker image inspect family-backend:ci --format '{{.Id}}') == "$BACKEND_ID" ]]
+          owner=$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          # main: sha40 + main-<sha7> + latest. Tag v<version>: only <version> (the commit
+          # was usually already published from main under its sha40).
+          if [[ $GITHUB_REF == refs/heads/main ]]; then fixed=("$GITHUB_SHA" "$VERSION"); else fixed=("$VERSION"); fi
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for n in frontend backend; do
+            repo=ghcr.io/$owner/family-$n
+            for t in "${fixed[@]}"; do
+              [[ $t != test-* && $t != latest ]]
+              if docker manifest inspect "$repo:$t" >/dev/null 2>&1; then
+                echo "::error::$repo:$t exists already. Release tags are immutable."; exit 1
+              fi
+            done
+            tags=("${fixed[@]}"); [[ $GITHUB_REF == refs/heads/main ]] && tags+=(latest)
+            for t in "${tags[@]}"; do docker tag family-$n:ci "$repo:$t"; docker push -q "$repo:$t"; done
+            digest=$(docker image inspect "$repo:${fixed[0]}" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep "^$repo@sha256:")
+            echo "$n=$digest" >> "$GITHUB_OUTPUT"
+            echo "| family-$n | \`${tags[*]}\` | \`$digest\` |" >> "$GITHUB_STEP_SUMMARY"
+          done
+          docker logout ghcr.io
+
+  deploy:
+    name: Deploy to Sleipnir
+    needs: publish
+    if: github.ref == 'refs/heads/main' && vars.FAMILY_AUTO_DEPLOY == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Deploy immutable digests
+        env:
+          SSH_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          SSH_USER: ${{ vars.DEPLOY_SSH_USER || 'root' }}
+          FRONTEND: ${{ needs.publish.outputs.frontend }}
+          BACKEND: ${{ needs.publish.outputs.backend }}
+        run: |
+          set -eu
+          [[ -n $SSH_KNOWN_HOSTS ]] || { echo '::error::SSH_KNOWN_HOSTS fehlt (kein Trust-on-first-use).'; exit 1; }
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          ssh -i ~/.ssh/deploy -o BatchMode=yes -o StrictHostKeyChecking=yes "$SSH_USER@$SSH_HOST" \
+            "f=\$(mktemp) && cat > \"\$f\" && bash \"\$f\" deploy '$FRONTEND' '$BACKEND'; rc=\$?; rm -f \"\$f\"; exit \$rc" \
+            < deploy/sleipnir/deploy.sh
+          rm -f ~/.ssh/deploy
