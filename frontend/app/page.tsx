@@ -7,6 +7,7 @@ import { CinemaStrip } from '@/components/CinemaStrip';
 import { useLegacyList } from '@/hooks/useLegacyList';
 import { useDonetickBoard } from '@/hooks/useDonetickBoard';
 import { useSSE } from '@/hooks/useSSE';
+import { calendarFromResponse } from '@/components/widgets/calendarFeed';
 import type { SSEEvent } from '@/hooks/useSSE';
 import CalendarWidget from '@/components/widgets/CalendarWidget';
 import MealsWidget from '@/components/widgets/MealsWidget';
@@ -168,19 +169,25 @@ export default function HomePage() {
   const [applianceToasts, setApplianceToasts] = useState<ApplianceNotification[]>([]);
   const toastIdRef = useRef(0);
 
+  const fetchCalendar = useCallback(async () => {
+    try {
+      const body = await fetch(`${API_BASE}/api/widgets/calendar`).then((r) => r.json());
+      setCalendar(old => calendarFromResponse(old, body));
+    } catch {
+      setCalendar(old => calendarFromResponse(old, null));
+    }
+  }, []);
+
   const fetchAll = useCallback(async () => {
     try {
-      const [ur, cr, mr, wasteR, birthdaysR] = await Promise.allSettled([
+      const [ur, , mr, wasteR, birthdaysR] = await Promise.allSettled([
         fetch(`${API_BASE}/api/users?progress=0`).then((r) => r.json()),
-        fetch(`${API_BASE}/api/widgets/calendar`).then((r) => r.json()),
+        fetchCalendar(),
         fetch(`${API_BASE}/api/widgets/meals?range=month`).then((r) => r.json()),
         fetch(`${API_BASE}/api/widgets/waste/today`).then((r) => r.json()),
         fetch(`${API_BASE}/api/widgets/birthdays`).then((r) => r.json()),
       ]);
       if (ur.status === 'fulfilled' && Array.isArray(ur.value)) setUsers(ur.value);
-      if (cr.status === 'fulfilled' && cr.value?.events && !cr.value.error)
-        setCalendar({ events: cr.value.events, fetched_at: cr.value.fetched_at, degraded: cr.value.degraded });
-      else setCalendar(old => ({ ...old, degraded: true }));
       if (mr.status === 'fulfilled' && mr.value?.byDate)
         setMeals({ byDate: mr.value.byDate, fetched_at: mr.value.fetched_at, degraded: mr.value.from_cache });
       else setMeals(old => ({ ...old, degraded: true }));
@@ -191,7 +198,14 @@ export default function HomePage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fetchCalendar]);
+
+  // Calendar separately and more often: the backend answers from its cache
+  // (synced every 2 min); SSE calendar_updated triggers an immediate reload.
+  useEffect(() => {
+    const iv = setInterval(() => void fetchCalendar(), 60_000);
+    return () => clearInterval(iv);
+  }, [fetchCalendar]);
 
   useEffect(() => {
     fetchAll();
@@ -246,6 +260,7 @@ export default function HomePage() {
     config_updated: handleConfigUpdated,
     nfc_scan: handleNfcScan,
     appliance_done: handleApplianceDone,
+    calendar_updated: fetchCalendar,
   });
 
   const source: DailyRow[] = board.legacyTasks ? tasks : board.tasks;

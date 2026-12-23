@@ -17,7 +17,8 @@ test('Calendar visibility, cache isolation and parent settings', { skip: process
   });
   const { generateParentToken } = require('../dist/middleware/auth');
   const app = express();
-  app.use(express.json(), require('../dist/widgets/caldav').caldavRouter);
+  const caldav = require('../dist/widgets/caldav');
+  app.use(express.json(), caldav.caldavRouter);
   const server = app.listen(0, '127.0.0.1');
   t.after(() => server.close());
   await require('node:events').once(server, 'listening');
@@ -34,7 +35,7 @@ test('Calendar visibility, cache isolation and parent settings', { skip: process
     assert.equal(init.method, 'REPORT');
     reports.push(url);
     if (empty) return new Response("<D:multistatus/>", { status: 207 });
-    return new Response(`<C:calendar-data>BEGIN:VEVENT\r\nUID:test\r\nSUMMARY:Test\r\nDTSTART:${stamp}\r\nDTEND:${stamp}\r\nEND:VEVENT</C:calendar-data>`, { status: 207 });
+    return new Response(`<C:calendar-data>BEGIN:VEVENT\r\nUID:test-${url}\r\nSUMMARY:Test\r\nDTSTART:${stamp}\r\nDTEND:${stamp}\r\nEND:VEVENT</C:calendar-data>`, { status: 207 });
   });
   const base = 'http://127.0.0.1:' + server.address().port;
   const headers = { Authorization: 'Bearer ' + generateParentToken(), 'Content-Type': 'application/json' };
@@ -58,6 +59,9 @@ test('Calendar visibility, cache isolation and parent settings', { skip: process
   assert.equal((await list())[1].visible, true);
   const old = (await db.query('SELECT data FROM widget_cache')).rows[0].data;
   for (const c of sources) assert.equal((await set(c.id, false)).status, 200);
+  // Each PATCH starts a background sync with the visibility of that moment (the first one still
+  // reads calendar 1). Let them finish so their REPORTs are not attributed to the read below.
+  await caldav.settleCalendarSync();
   // A background refresh can already have repopulated this row. Force the stale fixture.
   await db.query("INSERT INTO widget_cache(widget_type,data) VALUES ('calendar',$1) ON CONFLICT (widget_type) DO UPDATE SET data=EXCLUDED.data", [JSON.stringify(old)]);
   reports.length = 0;

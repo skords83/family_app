@@ -13,6 +13,7 @@ export type SSEEventType =
   | 'nfc_scan'
   | 'appliance_done'
   | 'donetick_updated'
+  | 'calendar_updated'
   | 'ping';
 
 export interface SSEEvent {

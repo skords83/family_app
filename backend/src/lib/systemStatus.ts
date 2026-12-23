@@ -21,7 +21,7 @@ export async function systemStatus(
   // Read only timestamps and flags. No external calls, event details or credentials.
   const [widgets, sync] = await Promise.all([
     pool.query(
-      "SELECT widget_type, fetched_at FROM widget_cache WHERE widget_type IN ('weather','calendar','meals_month')",
+      "SELECT widget_type, fetched_at, data->>'synced_at' AS synced_at FROM widget_cache WHERE widget_type IN ('weather','calendar','meals_month')",
     ),
     active
       ? pool.query(
@@ -87,15 +87,32 @@ export async function systemStatus(
           ? 'Für einen anderen Browser oder eine frühere Sitzung.'
           : 'Kopplung am Wanddisplay prüfen.',
     },
-    ...(['calendar', 'meals_month', 'weather'] as const).map((key, i) =>
+    // Calendar: last complete read of the source vs. age of the data shown on the displays.
+    row(
+      'Kalender · Abruf',
+      widgets.rows.find((r) => r.widget_type === 'calendar')?.synced_at ?? undefined,
+      10,
+      failedRead('calendar'),
+      failedRead('calendar')
+        ? 'Abruf fehlgeschlagen oder unvollständig. Angezeigt wird der letzte erfolgreiche Stand.'
+        : 'Letzter vollständig erfolgreicher Abruf aller Kalender (alle 2 Minuten)',
+    ),
+    row(
+      'Kalender · Anzeige',
+      stamp('calendar'),
+      10,
+      false,
+      'Zeitpunkt des zwischengespeicherten Stands, den die Displays erhalten',
+    ),
+    ...(['meals_month', 'weather'] as const).map((key, i) =>
       row(
-        ['Kalender', 'Norish', 'Wetter'][i],
+        ['Norish', 'Wetter'][i],
         stamp(key),
-        key === 'calendar' ? 10 : 15,
+        15,
         failedRead(key),
         failedRead(key)
           ? 'Abruf fehlgeschlagen oder unvollständig.'
-          : ['Kalenderdaten', 'Essensplan für diesen Monat', 'Wetterdaten'][i],
+          : ['Essensplan für diesen Monat', 'Wetterdaten'][i],
       ),
     ),
     ...school.sources.map((s) =>

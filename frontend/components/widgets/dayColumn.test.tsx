@@ -4,6 +4,7 @@ import CalendarWidget from './CalendarWidget';
 import MealsWidget from './MealsWidget';
 import WasteWidget from './WasteWidget';
 import { planCalendarDay, planMeals, startsIn, type DayEvent } from './dayPlan';
+import { calendarFromResponse } from './calendarFeed';
 
 vi.mock('@/hooks/useClientDate', () => ({ useClientDateStr: () => '2026-12-23' }));
 vi.mock('next/link', () => ({
@@ -95,7 +96,38 @@ it('calendar: stale and failed data are marked, nothing is invented', () => {
   expect(screen.getByText('Termine derzeit nicht verfügbar')).toBeTruthy();
   cleanup();
   render(<CalendarWidget events={[]} fetched_at={at('10:00').toISOString()} now={at('12:00')} />);
-  expect(screen.getByText('veraltet')).toBeTruthy();
+  expect(screen.getByText('möglicherweise veraltet · 10:00')).toBeTruthy();
+});
+
+it('calendar: a successful sync replaces the list, an outage keeps it marked as possibly outdated', () => {
+  const lesson = ev('Geigen', '16:50', '17:35');
+  const shop = ev('Einkaufen', '08:30', '10:00');
+  const synced = at('11:58').toISOString();
+  let state = calendarFromResponse({}, { events: [shop, lesson], fetched_at: synced, synced_at: synced, stale: false });
+  expect(state).toEqual({ events: [shop, lesson], degraded: false, fetched_at: synced });
+
+  // Instance deleted in the source: gone after the next successful sync, nothing kept from before.
+  state = calendarFromResponse(state, { events: [shop], fetched_at: synced, synced_at: synced, stale: false });
+  expect(state.events!.map((e) => e.title)).toEqual(['Einkaufen']);
+
+  // Backend serves its last good data: shown with the time of the last successful source read.
+  const later = at('12:20').toISOString();
+  state = calendarFromResponse(state, { events: [shop], fetched_at: later, synced_at: synced, stale: true });
+  expect(state).toEqual({ events: [shop], degraded: true, fetched_at: synced });
+  render(<CalendarWidget {...state} now={at('12:00')} />);
+  expect(screen.getByText('möglicherweise veraltet · 11:58')).toBeTruthy();
+  expect(screen.queryByText('Geigen')).toBeNull();
+  cleanup();
+
+  // Backend unreachable (or 503 without data): keep the last list, mark it.
+  expect(calendarFromResponse(state, null)).toEqual({ ...state, degraded: true });
+  expect(calendarFromResponse(state, { error: 'Calendar data unavailable', events: [] })).toEqual({ ...state, degraded: true });
+
+  // Recovery clears the marker.
+  state = calendarFromResponse(state, { events: [shop], fetched_at: later, synced_at: later, stale: false });
+  expect(state.degraded).toBe(false);
+  render(<CalendarWidget {...state} now={at('12:20')} />);
+  expect(screen.queryByText(/möglicherweise veraltet/)).toBeNull();
 });
 
 const recipe = (slot: 'Breakfast' | 'Lunch' | 'Dinner', recipeName: string, imageUrl: string | null = null) => ({

@@ -49,7 +49,8 @@ test('Stale data, failed reads, recovery, remote pairing and incomplete sync are
   assert.equal(get('Punkte').status, 'Prüfen');
   assert.match(get('Punkte').info, /2 Einträge/);
   assert.equal(get('Wetter').status, 'Prüfen');
-  assert.equal(get('Kalender').status, 'Veraltet');
+  assert.equal(get('Kalender · Anzeige').status, 'Veraltet');
+  assert.equal(get('Kalender · Abruf').status, 'Kein Stand');
   assert.equal(get('Norish').status, 'Kein Stand');
   assert.equal(get('NFC').status, 'Kopplung hinterlegt');
   observe('board', true);
@@ -67,7 +68,7 @@ test(
     t.after(() => db.close());
     t.mock.method(pool, 'query', (sql, args) => db.query(sql, args));
     await db.exec(`
- CREATE TABLE widget_cache(widget_type text, fetched_at timestamptz);
+ CREATE TABLE widget_cache(widget_type text, fetched_at timestamptz, data jsonb);
  CREATE TABLE family_shop(singleton boolean, problem text);
  CREATE TABLE donetick_sync_progress(instance text, checked_until timestamptz);
  INSERT INTO family_shop VALUES(true,'sensitive diagnostic');
