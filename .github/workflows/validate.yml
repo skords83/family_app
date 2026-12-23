@@ -40,9 +40,6 @@ jobs:
     name: Frontend (TypeScript, Vitest)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: frontend
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,11 +49,23 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      # frontend/ is also a workspace of the root package.json, whose lockfile still pins
+      # React 18. Like the image build, work on an isolated copy with frontend/package-lock.json.
+      - name: Isolated frontend copy
+        run: |
+          git archive HEAD frontend | tar -x -C "$RUNNER_TEMP"
+          echo "FE=$RUNNER_TEMP/frontend" >> "$GITHUB_ENV"
       - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: ${{ env.FE }}
+      - name: Versions
+        working-directory: ${{ env.FE }}
+        run: node -p "['next','react','react-dom'].map(n=>n+' '+JSON.parse(require('fs').readFileSync('node_modules/'+n+'/package.json')).version).join(', ')"
       - name: TypeScript
+        working-directory: ${{ env.FE }}
         run: npx tsc --noEmit -p .
       - name: Vitest
-        run: npx vitest run --reporter=default --reporter=junit --outputFile.junit=../test-results/frontend-junit.xml
+        working-directory: ${{ env.FE }}
+        run: npx vitest run --reporter=default --reporter=junit --outputFile.junit="$GITHUB_WORKSPACE/test-results/frontend-junit.xml"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -98,7 +107,7 @@ jobs:
         working-directory: backend
         run: |
           mkdir -p ../test-results
-          node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=../test-results/backend-unit.xml test/
+          node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=../test-results/backend-unit.xml 'test/*.test.cjs'
       - name: Database tests against isolated PostgreSQL 16
         working-directory: backend
         env:
@@ -106,7 +115,7 @@ jobs:
           TEST_PG_URL: ${{ env.PG_URL }}
         run: |
           set -o pipefail
-          node --test --test-concurrency=1 --test-timeout=180000 --test-reporter=tap test/ | tee ../test-results/backend-postgres.tap
+          node --test --test-concurrency=1 --test-timeout=180000 --test-reporter=tap 'test/*.test.cjs' | tee ../test-results/backend-postgres.tap
           # Every test must have run: no skips allowed in this pass.
           grep -qE '^# skipped 0$' ../test-results/backend-postgres.tap
           grep -qE '^# fail 0$' ../test-results/backend-postgres.tap
@@ -179,9 +188,10 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Browser smoke test against the container (synthetic API, no backend)
-        working-directory: frontend
         run: |
           set -eu
+          git archive HEAD frontend | tar -x -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/frontend"
           npm ci --ignore-scripts --no-audit --no-fund
           npx playwright install --with-deps chromium
           cid=$(docker run -d --read-only --cap-drop ALL --security-opt no-new-privileges:true -p 127.0.0.1:31637:3000 family-frontend:ci)
