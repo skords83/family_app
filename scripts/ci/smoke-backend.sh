@@ -91,6 +91,9 @@ refuse 'P0=false + WRITE=true ohne Freigabe' -e HEATING_CONTROL_P0=false -e HEAT
 refuse 'ENABLED=true ohne v2-Token' -e HEATING_CONTROL_ENABLED=true
 refuse 'veraltete Freigabe bei gesperrter Steuerung' -e HEATING_CONTROL_RELEASE=approved
 refuse 'fehlende Heizungsflags' -e HEATING_CONTROL_P0= -e HEATING_CONTROL_ENABLED= -e HEATING_CONTROL_WRITE=
+refuse 'Produktionsmodus mit v2-Token = v1-Token' -e HEATING_CONTROL_ENABLED=true -e FAMILY_HEATING_CONTROL_TOKEN="$tok1"
+refuse 'Produktionsmodus mit v2-Token 42 Zeichen' -e HEATING_CONTROL_ENABLED=true -e FAMILY_HEATING_CONTROL_TOKEN="${tok2:0:42}"
+refuse 'Produktionsmodus mit WRITE=true' -e HEATING_CONTROL_ENABLED=true -e FAMILY_HEATING_CONTROL_TOKEN="$tok2" -e HEATING_CONTROL_WRITE=true
 
 # 6. Production-like locked start, healthcheck from the image
 docker run -d --name family-ci-backend-$$ --ip $subnet.10 "${hardening[@]}" "${locked[@]}" \
@@ -129,4 +132,69 @@ docker restart family-ci-backend-$$ >/dev/null
 wait_healthy
 heating_checks
 echo 'PASS nach Neustart: weiterhin gesperrt, Warteschlange unverändert'
+
+# 8. Production heating mode on Sleipnir: P0=true, ENABLED=true, WRITE=false, RELEASE=disabled,
+#    independent v2 token. Node-RED status sync must work authenticated, must never receive a
+#    command, and a non-empty command queue must stop the sync (409 p0_history).
+docker rm -f family-ci-backend-$$ >/dev/null
+production=(-e HEATING_CONTROL_ENABLED=true -e FAMILY_HEATING_CONTROL_TOKEN="$tok2")
+docker run -d --name family-ci-backend-$$ --ip $subnet.10 "${hardening[@]}" "${locked[@]}" "${production[@]}" \
+  --health-interval 2s --health-start-period 5s "$image" >/dev/null
+wait_healthy
+echo 'PASS Backend healthy im Produktionsmodus (P0, ENABLED=true, WRITE=false, v2-Token)'
+sync(){ # <expected-status> <token|-> <expect: command-null|error:<code>|any> [variant: status|write|results|text]
+  docker run --rm --network "$net" --ip $proxy --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+    --entrypoint /usr/local/bin/node "$image" -e "
+const [want,tok,expect,variant]=process.argv.slice(1);
+const sentAt=new Date().toISOString();
+const ids=['buero','kueche','essecke','buecherecke','schlafzimmer','samu','smilla','sophine','silja'].map(s=>'thermostat_'+s);
+const body={schemaVersion:1,gatewayId:'loki',sentAt,revision:0,plan:null,active:false,eveningExtension:false,
+  writeEnabled:variant==='write',results:variant==='results'?[{commandId:'00000000-0000-4000-8000-000000000001',at:sentAt,status:'stored',reason:null}]:[],
+  devices:ids.map(deviceId=>({deviceId,observedAt:sentAt,targetC:20,nextAt:null,nextC:null,blocked:null,vacationBlocked:null,
+    last:null,lastAt:null,lastKind:null,ownedUntil:null}))};
+const headers={'content-type':variant==='text'?'text/plain':'application/json','x-forwarded-for':'192.0.2.7'};
+if(tok!=='-')headers.authorization='Bearer '+tok;
+fetch('http://$subnet.10:3001/api/smarthome/v2/heating/sync',{method:'POST',headers,body:JSON.stringify(body)})
+.then(async r=>{const t=await r.text();
+  if(String(r.status)!==want){console.error('sync '+r.status+' != '+want+' '+t);process.exit(1)}
+  if(expect==='command-null'){const j=JSON.parse(t);
+    if(j.command!==null||j.gatewayId!=='loki'||j.schemaVersion!==1||Object.keys(j).length!==3){console.error('unexpected body '+t);process.exit(1)}}
+  else if(expect.startsWith('error:')&&JSON.parse(t).error!==expect.slice(6)){console.error('unexpected error '+t);process.exit(1)}})
+.catch(e=>{console.error(e.message);process.exit(1)})" "$@"
+}
+queue(){ psql -tA -c "SELECT count(*)||'|'||count(*) FILTER (WHERE status='queued' AND offered_at IS NULL) FROM heating_commands"; }
+sync 401 - any
+sync 401 "$tok1" any
+sync 401 "${tok2:0:42}x" any
+echo 'PASS v2-Sync ohne / mit falschem / mit v1-Token: 401'
+sync 415 "$tok2" any text
+sync 200 "$tok2" command-null
+[[ $(queue) == '0|0' ]] || { echo "FAIL Warteschlange nach Sync: $(queue)"; exit 1; }
+[[ $(psql -tA -c "SELECT (snapshot IS NOT NULL)::text||(conflict IS NULL)::text||(last_action IS NULL)::text FROM heating_control WHERE scope='local:loki'") == truetruetrue ]] \
+  || { echo 'FAIL Status-Snapshot nicht gespeichert'; exit 1; }
+sleep 1; sync 200 "$tok2" command-null
+echo 'PASS authentifizierte Node-RED-Synchronisation: 200, command=null, Snapshot gespeichert, Warteschlange leer'
+sync 400 "$tok2" error:p0_status_only write
+sync 400 "$tok2" any results
+echo 'PASS P0 nimmt nur Status an: writeEnabled=true und Befehlsergebnisse abgelehnt'
+probe $proxy POST /api/heating/commands 401
+[[ $(queue) == '0|0' ]] || { echo "FAIL Warteschlange: $(queue)"; exit 1; }
+echo 'PASS keine Befehlsannahme ohne Sitzung, Warteschlange bleibt leer'
+
+# 8b. Deliberately non-empty queue: a queued command (as if left over from an earlier release)
+psql -c "WITH c AS (SELECT gen_random_uuid() AS id, now() AS t)
+  INSERT INTO heating_commands(command_id,scope,actor,request_key,payload,created_at,expires_at,status)
+  SELECT id,'local:loki',gen_random_uuid(),gen_random_uuid(),
+    jsonb_build_object('type','cancelVacation','expectedRevision',0,'commandId',id,
+      'issuedAt',to_char(t AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),
+      'expiresAt',to_char((t+interval '10 minutes') AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')),
+    t,t+interval '10 minutes','queued' FROM c"
+[[ $(queue) == '1|1' ]] || { echo "FAIL Testbefehl nicht angelegt: $(queue)"; exit 1; }
+sync 409 "$tok2" error:p0_history
+[[ $(queue) == '1|1' ]] || { echo "FAIL Befehl wurde angefasst: $(queue)"; exit 1; }
+docker restart family-ci-backend-$$ >/dev/null
+wait_healthy
+sync 409 "$tok2" error:p0_history
+[[ $(queue) == '1|1' ]] || { echo "FAIL Befehl nach Neustart angefasst: $(queue)"; exit 1; }
+echo 'PASS nicht leere Warteschlange: Sync 409 p0_history, Befehl nie ausgeliefert (queued, offered_at leer), auch nach Neustart'
 echo "PASS Backend-Smoke $image"

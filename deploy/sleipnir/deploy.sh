@@ -9,7 +9,8 @@
 # Requirements (see docs/ci-cd.md): the stack compose uses ${FAMILY_FRONTEND_IMAGE} and
 # ${FAMILY_BACKEND_IMAGE} (deploy/sleipnir/compose.proposal.diff). The script
 #   - never changes heating flags, Node-RED, Traefik, volumes or the database schema,
-#   - refuses to run unless the rendered backend config keeps heating control locked,
+#   - refuses to run unless the rendered backend config keeps the heating actuator locked
+#     (P0, WRITE=false, RELEASE=disabled; v2 sync token must stay valid if ENABLED=true),
 #   - refuses images whose schema label differs from the database (no implicit migration),
 #   - refuses frontend/backend images from different commits,
 #   - backs up compose, .env, previous image digests and a pg_dump before switching,
@@ -29,24 +30,40 @@ compose_file=$(ls compose.yaml compose.yml docker-compose.yaml docker-compose.ym
 exec 9>"$STACK/.deploy.lock"
 flock -n 9 || die 'Ein anderes Deployment läuft.'
 
-# Rendered config: heating lock, image variables. Values only, nothing is printed.
-check_config(){
-  dc config --format json | python3 -I -c '
-import json,sys
+# Rendered config: heating actuator lock, image variables. Values only, no secret is printed.
+# Accepted (mirrors backend/src/lib/heatingPolicy.ts, which refuses to start otherwise):
+#   P0=true, WRITE=false, RELEASE=disabled, SOURCE=loki and either
+#   ENABLED=false (gateway off) or ENABLED=true with an independent 43-char v2 token
+#   (production mode: Node-RED status sync authenticated, actuator output blocked by P0).
+check_heating(){ # [compose options, e.g. -f <file> --env-file <file>]: default is the live stack
+  dc "$@" config --format json | python3 -I -c '
+import json,re,sys
 c=json.load(sys.stdin)["services"]
-env=c["backend"].get("environment") or {}
-want={"HEATING_CONTROL_P0":"true","HEATING_CONTROL_ENABLED":"false","HEATING_CONTROL_WRITE":"false",
+env={k:("" if v is None else str(v)) for k,v in (c["backend"].get("environment") or {}).items()}
+tok=lambda k: re.fullmatch(r"[-_a-zA-Z0-9]{43}", env.get(k,"")) is not None
+want={"HEATING_CONTROL_P0":"true","HEATING_CONTROL_WRITE":"false",
       "HEATING_CONTROL_RELEASE":"disabled","HEATING_SOURCE":"loki"}
-bad=[k for k,v in want.items() if str(env.get(k))!=v]
-if (env.get("FAMILY_HEATING_CONTROL_TOKEN") or "")!="": bad.append("FAMILY_HEATING_CONTROL_TOKEN")
-if bad: raise SystemExit("Heizungssteuerung nicht gesperrt: "+", ".join(bad))
+bad=[k for k,v in want.items() if env.get(k)!=v]
+en=env.get("HEATING_CONTROL_ENABLED")
+if en not in ("true","false"): bad.append("HEATING_CONTROL_ENABLED")
+if not tok("FAMILY_TELEMETRY_TOKEN"): bad.append("FAMILY_TELEMETRY_TOKEN (Format)")
+if en=="true":
+  if not tok("FAMILY_HEATING_CONTROL_TOKEN"): bad.append("FAMILY_HEATING_CONTROL_TOKEN (Format)")
+  elif env["FAMILY_HEATING_CONTROL_TOKEN"]==env.get("FAMILY_TELEMETRY_TOKEN"): bad.append("FAMILY_HEATING_CONTROL_TOKEN (= v1-Token)")
+if bad: raise SystemExit("Heizungskonfiguration nicht im zulässigen Sperrmodus: "+", ".join(bad))
 for s in ("backend","frontend"):
   hc=(c[s].get("healthcheck") or {})
   if hc.get("disable"): raise SystemExit("Healthcheck deaktiviert: "+s)
-print("Heizung gesperrt (P0, ENABLED=false, WRITE=false, RELEASE=disabled, kein v2-Token)")
+mode="Node-RED-Sync aktiv, v2-Token gesetzt" if en=="true" else "Gateway aus"
+print(f"Heizung: Aktorausgabe gesperrt (P0=true, WRITE=false, RELEASE=disabled; ENABLED={en}, {mode})")
 ' || die 'Konfiguration verletzt die Heizungssperre.'
-  grep -q '\${FAMILY_BACKEND_IMAGE' "$compose_file" && grep -q '\${FAMILY_FRONTEND_IMAGE' "$compose_file" \
-    || die "$compose_file nutzt noch keine FAMILY_*_IMAGE-Variablen (siehe compose.proposal.diff)"
+}
+check_images_vars(){
+  grep -q '\${FAMILY_BACKEND_IMAGE' "$compose_file" && grep -q '\${FAMILY_FRONTEND_IMAGE' "$compose_file"
+}
+check_config(){
+  check_heating
+  check_images_vars || die "$compose_file nutzt noch keine FAMILY_*_IMAGE-Variablen (siehe compose.proposal.diff)"
 }
 
 running_check(){ # after up: running containers must be healthy, locked and on the expected images
@@ -57,8 +74,10 @@ running_check(){ # after up: running containers must be healthy, locked and on t
   done
   [[ $(docker inspect "$(dc ps -q backend)" --format '{{.Image}}') == "$(docker image inspect "$be" --format '{{.Id}}')" ]] || return 1
   [[ $(docker inspect "$(dc ps -q frontend)" --format '{{.Image}}') == "$(docker image inspect "$fe" --format '{{.Id}}')" ]] || return 1
-  docker inspect "$(dc ps -q backend)" --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -qx 'HEATING_CONTROL_WRITE=false' || return 1
-  docker inspect "$(dc ps -q backend)" --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -qx 'HEATING_CONTROL_ENABLED=false' || return 1
+  local env; env=$(docker inspect "$(dc ps -q backend)" --format '{{range .Config.Env}}{{println .}}{{end}}')
+  for kv in HEATING_CONTROL_P0=true HEATING_CONTROL_WRITE=false HEATING_CONTROL_RELEASE=disabled HEATING_SOURCE=loki; do
+    grep -qx "$kv" <<<"$env" || return 1
+  done
 }
 
 db_schema(){ dc exec -T postgres psql -X -U family -d family_organizer -tA -c 'SELECT max(version) FROM public.family_schema'; }
@@ -80,11 +99,16 @@ restore(){ # <backup-dir>
 }
 
 case ${1:-} in
-check)
-  check_config; current_images; log "DB-Schema $(db_schema)"; exit 0 ;;
+check) # read-only; reports a missing image-variable switch instead of stopping
+  check_heating
+  check_images_vars && log 'Compose nutzt FAMILY_*_IMAGE.' || log "HINWEIS $compose_file nutzt noch keine FAMILY_*_IMAGE-Variablen (vor dem ersten Deploy umstellen, siehe compose.proposal.diff)"
+  current_images; log "DB-Schema $(db_schema)"; exit 0 ;;
 rollback)
   [[ $# == 2 && -d $2 ]] || die 'Aufruf: deploy.sh rollback <backup-dir>'
-  restore "$2"; check_config; log 'Rollback abgeschlossen. Datenbank unverändert (Dump im Backup).'; exit 0 ;;
+  [[ -f $2/.env && -f $2/$compose_file ]] || die "Backup $2 unvollständig"
+  # Check the backup itself before anything is copied or restarted.
+  check_heating --project-directory "$STACK" -f "$2/$compose_file" --env-file "$2/.env"
+  restore "$2"; check_heating; log 'Rollback abgeschlossen. Datenbank unverändert (Dump im Backup).'; exit 0 ;;
 deploy)
   [[ $# == 3 ]] || die 'Aufruf: deploy.sh deploy <frontend-digest-ref> <backend-digest-ref>' ;;
 *) sed -n 2,8p "$0"; exit 2 ;;
