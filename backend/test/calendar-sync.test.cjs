@@ -61,6 +61,8 @@ const OPEN_ENDED = {
   prodUtcWeekly: WEEKLY_WITHOUT_HOLIDAYS,
   prodUtcWeeklyMultiExdate: WEEKLY_WITHOUT_HOLIDAYS,
   tzidMultiExdate: WEEKLY_WITHOUT_HOLIDAYS,
+  // 18.12. and 25.12. excluded exactly; 01.01. only has a 14:50 EXDATE and therefore stays.
+  prodTzidOffExdate: ['2027-01-01', '2027-01-08', '2027-01-15', '2027-01-22'].map(W),
 };
 
 // The production container ran in UTC; the result must not depend on the process timezone.

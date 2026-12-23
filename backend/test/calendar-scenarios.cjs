@@ -69,6 +69,14 @@ const scenarios = {
     'DTEND;TZID=Europe/Berlin:20261118T163500', 'RRULE:FREQ=WEEKLY;BYDAY=WE',
     'EXDATE;TZID=Europe/Berlin:20261223T155000', 'EXDATE;TZID=Europe/Berlin:20261223T155000',
     'EXDATE;TZID=Europe/Berlin:20261230T155000,20261223T155000', 'SUMMARY:Geigen')),
+  // Anonymised production record (Dec 2026): Friday series 15:50 Berlin whose EXDATE list also holds
+  // repeated values one hour off (14:50). Only exact matches are exceptions; the off values must not
+  // be "corrected", so 01.01.2027 (EXDATE 14:50 only) stays visible. The source calendar decides.
+  prodTzidOffExdate: cal(ev('UID:anon-friday@test', 'DTSTART;TZID=Europe/Berlin:20261218T155000',
+    'DTEND;TZID=Europe/Berlin:20261218T163500', 'SEQUENCE:10', 'RRULE:FREQ=WEEKLY',
+    'EXDATE;TZID=Europe/Berlin:20261225T155000,20261218T145000,20261218T145000,20261218T145000,20261218T145000,' +
+      '20261218T155000,20270101T145000,20270101T145000',
+    'LAST-MODIFIED:20261218T005031Z', 'STATUS:CONFIRMED', 'SUMMARY:Geigen')),
 };
 
 if (require.main === module) {
