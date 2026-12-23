@@ -482,8 +482,9 @@ export default function UserPage() {
         </div>
       </div>
 
-      {/* Two-column grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_420px]" style={{ gap: 14, alignItems: 'start' }}>
+      {/* Two columns only where the task list keeps ~800px (1280 kitchen display and up).
+          Below, tasks use the full width and points/rewards follow underneath. */}
+      <div className="grid grid-cols-1 min-[1200px]:grid-cols-[minmax(0,1fr)_400px]" style={{ gap: 14, alignItems: 'start' }}>
 
         {/* LEFT — Aufgaben + Kalender */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -688,8 +689,12 @@ export default function UserPage() {
 
           {board.shop && user.role === 'child' && <FamilyShop key={userId} profile={userId} birthdate={user.birthdate} scan={scanRevision} />}
           {board.legacyRewards && <>
-          {/* Points summary */}
-          <div className="rounded-2xl p-5" style={{ background: '#fff', border: '0.5px solid rgba(0,0,0,0.07)' }}>
+          {/* Points summary. In the single-column layout the profile header already
+              shows the points; the card only stays when it adds the "still possible" note. */}
+          <div
+            className={'rounded-2xl p-5' + (board.enabled !== false || !tasks.length ? ' hidden min-[1200px]:block' : '')}
+            style={{ background: '#fff', border: '0.5px solid rgba(0,0,0,0.07)' }}
+          >
             <p className="text-[10px] font-sans font-semibold uppercase tracking-wider mb-2" style={{ color: '#a09d99' }}>
               <i className="ti ti-star" style={{ fontSize: 13, color: '#c9a020', verticalAlign: -1, marginRight: 4 }} />
               Punkte
@@ -728,7 +733,8 @@ export default function UserPage() {
               </div>
             )}
 
-            <div className="space-y-2">
+            {/* Two columns while the rewards sit full-width below the tasks. */}
+            <div className="grid gap-2 md:grid-cols-2 min-[1200px]:grid-cols-1">
               {/* Rejected today — show briefly so child knows */}
               {rejectedToday.map(c => (
                 <div key={c.id} className="flex items-center gap-3 rounded-xl px-4 py-3"

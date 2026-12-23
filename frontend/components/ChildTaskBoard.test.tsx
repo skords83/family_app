@@ -67,8 +67,13 @@ it('splits into now, catch-up, later and done', () => {
   expect(within(section('Jetzt erledigen')!).getByText('Brotdose')).toBeTruthy();
   const back = section('Noch nachholen')!;
   expect(within(back).getByText('Nachholen · von gestern')).toBeTruthy();
-  expect(within(back).getByText('Nicht mehr möglich · von gestern')).toBeTruthy();
-  expect(within(back).getByText('Zeit vorbei')).toBeTruthy();
+  expect(within(back).getByLabelText('1 Aufgaben')).toBeTruthy();
+  expect(within(back).queryByText('Wäsche')).toBeNull();
+  const over = section('Zeit vorbei')!;
+  expect(within(over).getByLabelText('1 Aufgaben')).toBeTruthy();
+  expect(within(over).queryByText('Wäsche')).toBeNull();
+  fireEvent.click(within(over).getByRole('button'));
+  expect(within(over).getByText('Nicht mehr möglich · von gestern')).toBeTruthy();
   const finished = section('Geschafft')!;
   expect(within(finished).getByText('Wartet auf Eltern')).toBeTruthy();
   expect(within(finished).getByText('+5 Pkt.')).toBeTruthy();
@@ -128,8 +133,10 @@ it('expired task without server permission has no button, catch-up waits for tod
     ],
     { unlocked: true },
   );
+  const over = section('Zeit vorbei')!;
+  fireEvent.click(within(over).getByRole('button'));
+  expect(within(over).getAllByText('Zeit vorbei')).toHaveLength(2);
   expect(screen.queryByRole('button', { name: /als erledigt/ })).toBeNull();
-  expect(screen.getByText('Zeit vorbei')).toBeTruthy();
   expect(screen.getByText('Ab 15:00')).toBeTruthy();
   expect(screen.getByText('Nachholen · von Montag')).toBeTruthy();
 });
@@ -148,4 +155,46 @@ it('empty day and completed day', () => {
 it('shows nothing misleading while still loading', () => {
   show([], { loaded: false });
   expect(screen.queryByText('Heute keine Aufgaben.')).toBeNull();
+});
+
+it('orders the groups now, catch-up, later, done, over; every task exactly once', () => {
+  const list = [
+    row({ title: 'Brotdose', start: '13:00', due: '15:00' }),
+    row({ title: 'Geige üben', date: '2026-12-22', start: null }),
+    row({ title: 'Wäsche', date: '2026-12-22', start: null }),
+    row({ title: 'Zähneputzen morgens', start: '06:00', due: '08:00' }),
+    row({ title: 'Bett machen', start: '16:00' }),
+    row({ title: 'Hausaufgaben', pending: true }),
+  ];
+  show(list, { done: [done('Zimmer aufräumen', 5)], unlocked: true });
+  const order = [...document.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'));
+  expect(order).toEqual(['Jetzt erledigen', 'Noch nachholen', 'Kommt später', 'Geschafft', 'Zeit vorbei']);
+  // Catch-up open, later and over folded by default.
+  expect(within(section('Kommt später')!).getByRole('button').getAttribute('aria-expanded')).toBe('false');
+  const over = section('Zeit vorbei')!;
+  expect(within(over).getByRole('button').getAttribute('aria-expanded')).toBe('false');
+  expect(within(over).getByLabelText('2 Aufgaben')).toBeTruthy();
+  fireEvent.click(within(section('Kommt später')!).getByRole('button'));
+  fireEvent.click(within(over).getByRole('button'));
+  for (const t of list) expect(screen.getAllByText(t.title)).toHaveLength(1);
+  // Over is neutral: no action, no warning colours.
+  expect(within(over).queryByRole('button', { name: /als erledigt/ })).toBeNull();
+  expect(over.innerHTML).not.toMatch(/red-|rose-/);
+});
+
+it('hides empty catch-up and over groups', () => {
+  show([row({ title: 'Brotdose', start: '13:00', due: '15:00' })]);
+  expect(section('Noch nachholen')).toBeNull();
+  expect(section('Zeit vorbei')).toBeNull();
+});
+
+it('moves a task from now to over when its window closes', () => {
+  const list = [row({ title: 'Brotdose', start: '13:00', due: '15:00' })];
+  const { rerender } = render(
+    <ChildTaskBoard list={list} done={[]} today={today} now="14:59" unlocked={false} busy={false} loaded onDone={vi.fn()} />,
+  );
+  expect(within(section('Jetzt erledigen')!).getByText('Brotdose')).toBeTruthy();
+  rerender(<ChildTaskBoard list={list} done={[]} today={today} now="15:01" unlocked={false} busy={false} loaded onDone={vi.fn()} />);
+  expect(section('Jetzt erledigen')).toBeNull();
+  expect(within(section('Zeit vorbei')!).getByLabelText('1 Aufgaben')).toBeTruthy();
 });

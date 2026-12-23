@@ -94,7 +94,7 @@ async function advance(ms: number) {
   await flush();
 }
 
-it('moves a task from later to now to catch-up as the window opens and closes, without reload', async () => {
+it('moves a task from later to now to over as the window opens and closes, without reload', async () => {
   nfc = false;
   render(<DonetickPilot daily profile="u1" rows={[board()]} />);
   await flush();
@@ -106,7 +106,9 @@ it('moves a task from later to now to catch-up as the window opens and closes, w
   expect(region('Kommt später')).toBeNull();
   // 15:01
   await advance(2 * 3_600_000 + 60_000);
-  expect(within(region('Noch nachholen')!).getByText('Zeit vorbei')).toBeTruthy();
+  // A closed window that cannot be caught up lands in the neutral, folded "Zeit vorbei".
+  expect(region('Noch nachholen')).toBeNull();
+  expect(within(region('Zeit vorbei')!).getByLabelText('1 Aufgaben')).toBeTruthy();
   expect(region('Jetzt erledigen')).toBeNull();
 });
 

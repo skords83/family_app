@@ -1,233 +1,169 @@
 'use client';
 
+import Link from 'next/link';
 import { useClientDateStr } from '@/hooks/useClientDate';
-
-interface CalendarEvent {
-  id: string;
-  title: string;
-  start: string;
-  end: string;
-  allDay: boolean;
-  color?: string;
-  calendarName?: string;
-  recurring?: boolean;
-}
+import { planCalendarDay, startsIn, type DayEvent } from './dayPlan';
 
 interface CalendarWidgetProps {
-  events?: CalendarEvent[];
+  events?: DayEvent[];
   degraded?: boolean;
   fetched_at?: string;
   loading?: boolean;
-  daysAhead?: number;
+  /** Re-render trigger from the dashboard clock (HH:MM). */
+  clock?: string;
+  /** Injected for tests; defaults to the current time. */
+  now?: Date;
 }
+
+const MAX_TOMORROW = 3;
+const card = { background: '#fff', border: '0.5px solid rgba(0,0,0,0.07)' };
 
 function isStale(fetchedAt?: string, maxAgeMs = 10 * 60 * 1000): boolean {
   if (!fetchedAt) return false;
   return Date.now() - new Date(fetchedAt).getTime() > maxAgeMs;
 }
 
-function toLocalDateStr(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+const time = (iso: string) => new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+
+export function Freshness({ fetched_at, degraded, stale }: { fetched_at?: string; degraded?: boolean; stale: boolean }) {
+  if (!fetched_at && !degraded) return null;
+  return (
+    <span className="flex items-center gap-1.5 text-[10px] font-sans" style={{ color: '#a09d99' }}>
+      <span
+        style={{ width: 6, height: 6, borderRadius: '50%', background: stale ? '#e0a020' : '#3a9a6e', display: 'inline-block' }}
+      />
+      {degraded ? (fetched_at ? 'Abruf gestört' : 'nicht verfügbar') : stale ? 'veraltet' : 'aktuell'}
+    </span>
+  );
 }
 
-function groupEventsByDay(
-  events: CalendarEvent[],
-  todayStr: string,
-  daysAhead: number
-): Map<string, CalendarEvent[]> {
-  const map = new Map<string, CalendarEvent[]>();
-  const now = new Date();
-
-  for (const event of events) {
-    const startDate = new Date(event.start);
-    const dateStr = toLocalDateStr(startDate);
-
-    // Vergangene Termine heute noch anzeigen (aber nicht überfahrene timed events)
-    if (dateStr === todayStr && !event.allDay) {
-      const endDate = new Date(event.end);
-      if (endDate < now) continue; // bereits vorbei → überspringen
-    }
-
-    if (!map.has(dateStr)) map.set(dateStr, []);
-    map.get(dateStr)!.push(event);
-  }
-
-  // Innerhalb jedes Tages sortieren: Ganztags zuerst, dann nach Uhrzeit
-  for (const [, dayEvents] of map) {
-    dayEvents.sort((a, b) => {
-      if (a.allDay && !b.allDay) return -1;
-      if (!a.allDay && b.allDay) return 1;
-      return new Date(a.start).getTime() - new Date(b.start).getTime();
-    });
-  }
-
-  return map;
-}
-
-function formatDateLabel(dateStr: string, todayStr: string, tomorrowStr: string): string {
-  if (dateStr === todayStr) return 'Heute';
-  if (dateStr === tomorrowStr) return 'Morgen';
-  const date = new Date(dateStr + 'T00:00:00');
-  return date.toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'long' }).toUpperCase();
-}
-
-function formatEventTime(event: CalendarEvent): string {
-  if (event.allDay) return 'Ganztags';
-  return new Date(event.start).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-}
-
-export default function CalendarWidget({ events = [], degraded, fetched_at, loading, daysAhead = 7 }: CalendarWidgetProps) {
+export default function CalendarWidget({ events = [], degraded, fetched_at, loading, now: fixedNow }: CalendarWidgetProps) {
   const todayStr = useClientDateStr();
 
-  // Loading-Skeleton
-  if (loading) {
+  if (loading || !todayStr) {
     return (
-      <div
-        className="rounded-2xl p-5 flex-1 min-h-0"
-        style={{ background: 'var(--family-surface)', border: '0.5px solid var(--family-border)' }}
-      >
-        <div style={{ background: '#e8e4de', borderRadius: 4, height: 12, width: 80, marginBottom: 16 }} />
-        {[0, 1, 2].map(i => (
-          <div key={i} style={{ marginBottom: 12 }}>
-            <div style={{ background: '#e8e4de', borderRadius: 4, height: 10, width: 60, marginBottom: 8 }} />
-            <div style={{ background: '#e8e4de', borderRadius: 10, height: 56 }} />
-          </div>
-        ))}
+      <div className="rounded-2xl p-4 flex-shrink-0" style={{ ...card, height: 120 }} aria-busy="true">
+        <div style={{ background: '#e8e4de', borderRadius: 4, height: 10, width: 70, marginBottom: 14 }} />
+        <div style={{ background: '#e8e4de', borderRadius: 8, height: 40 }} />
       </div>
     );
   }
 
+  const now = fixedNow ?? new Date();
   const stale = degraded || isStale(fetched_at, 10 * 60_000);
-
-  // SSR-Shell vor Hydration
-  if (!todayStr) {
-    return (
-      <div
-        className="rounded-2xl p-5 flex-1 min-h-0"
-        style={{ background: 'var(--family-surface)', border: '0.5px solid var(--family-border)' }}
-      >
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-[10px] font-sans font-semibold uppercase tracking-wider" style={{ color: '#a09d99' }}>
-            Kalender
-          </h3>
-        </div>
-      </div>
-    );
-  }
-
-  const tomorrowDate = new Date(todayStr + 'T00:00:00');
-  tomorrowDate.setDate(tomorrowDate.getDate() + 1);
-  const tomorrowStr = toLocalDateStr(tomorrowDate);
-
-  const grouped = groupEventsByDay(events, todayStr, daysAhead);
-
-  const days: string[] = [];
-  for (let i = 0; i < daysAhead; i++) {
-    const d = new Date(todayStr + 'T00:00:00');
-    d.setDate(d.getDate() + i);
-    days.push(toLocalDateStr(d));
-  }
-  const hasEvents = days.some(d => grouped.has(d));
+  const day = planCalendarDay(events, todayStr, now);
+  const nothingToday = !day.allDay.length && !day.upcoming.length;
+  const tomorrow = day.tomorrow.slice(0, MAX_TOMORROW);
 
   return (
-    // flex-1 + min-h-0: Widget füllt die Spalte und scrollt intern
-    <div
-      className="rounded-2xl p-5 flex flex-col"
+    // Height follows the content; only a long day scrolls inside the card.
+    <section
+      aria-label="Termine heute"
+      className="rounded-2xl flex flex-col"
       style={{
-        background: '#fff',
-        border: '0.5px solid rgba(0,0,0,0.07)',
-        flex: 1,
-        minHeight: 0,
+        ...card,
+        padding: '12px 16px',
+        flex: '0 1 auto',
+        // Never squeeze below the next event (plus the all-day line).
+        minHeight: day.upcoming.length ? (day.allDay.length ? 140 : 104) : 0,
         overflow: 'hidden',
       }}
     >
-      {/* Header — fixiert */}
-      <div className="flex items-center justify-between mb-4 flex-shrink-0">
-        <h3 className="text-[10px] font-sans font-semibold uppercase tracking-wider" style={{ color: '#a09d99' }}>
-          Kalender
-        </h3>
-        <div className="flex items-center gap-1.5">
-          {(fetched_at || degraded) && (
-            <>
-              <span
-                style={{
-                  width: 6,
-                  height: 6,
-                  borderRadius: '50%',
-                  background: stale ? '#e0a020' : '#3a9a6e',
-                  flexShrink: 0,
-                  display: 'inline-block',
-                }}
-              />
-              <span className="text-[10px] font-sans" style={{ color: '#a09d99' }}>
-                {degraded ? (fetched_at ? 'Abruf gestört' : 'nicht verfügbar') : stale ? 'veraltet' : 'aktuell'}
-              </span>
-            </>
-          )}
-        </div>
+      <div className="flex items-center justify-between mb-1.5 flex-shrink-0">
+        <Link href="/calendar" className="text-[10px] font-sans font-semibold uppercase tracking-wider" style={{ color: '#a09d99' }}>
+          Termine heute
+          {day.past > 0 && <span className="normal-case tracking-normal font-normal"> · {day.past} vorbei</span>}
+        </Link>
+        <Freshness fetched_at={fetched_at} degraded={degraded} stale={stale} />
       </div>
 
-      {/* Scrollbarer Inhalt */}
-      <div className="flex-1 min-h-0 overflow-y-auto">
-        {!hasEvents ? (
-          <p className="text-sm font-sans py-4 text-center" style={{ color: '#a09d99' }}>
-            {degraded ? 'Termine derzeit unvollständig' : 'Keine Termine heute'}
-          </p>
-        ) : (
-          <div className="space-y-4">
-            {days.map(day => {
-              const dayEvents = grouped.get(day);
-              if (!dayEvents?.length) return null;
-              return (
-                <div key={day}>
-                  <p
-                    className="text-[10px] font-sans font-semibold uppercase tracking-wider mb-2"
-                    style={{ color: '#a09d99' }}
-                  >
-                    {formatDateLabel(day, todayStr, tomorrowStr)}
+      <div className="min-h-0 overflow-y-auto hide-scrollbar space-y-1.5">
+        {day.allDay.length > 0 && (
+          <div className="flex flex-wrap gap-1.5" aria-label="Ganztägig">
+            {day.allDay.map((e) => (
+              <span
+                key={e.id}
+                className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-sans font-medium max-w-full"
+                style={{ background: (e.color ?? '#6366f1') + '18', color: '#1a1814' }}
+              >
+                <span style={{ width: 7, height: 7, borderRadius: '50%', background: e.color ?? '#6366f1', flexShrink: 0 }} />
+                <span className="truncate">{e.title}</span>
+              </span>
+            ))}
+          </div>
+        )}
+
+        {day.upcoming.map((e) => {
+          const next = e.id === day.nextId;
+          const color = e.color ?? '#6366f1';
+          const hint = next ? (day.running ? 'Läuft gerade' : startsIn(e.start, now)) : undefined;
+          return (
+            <div
+              key={e.id}
+              data-next={next || undefined}
+              className="flex items-center gap-3"
+              style={{
+                padding: next ? '8px 12px' : '4px 12px',
+                borderLeft: `3px solid ${color}`,
+                borderRadius: '0 10px 10px 0',
+                background: next ? 'var(--family-surface2, #f5f2ee)' : 'transparent',
+              }}
+            >
+              <span
+                className="font-sans tabular-nums flex-shrink-0"
+                style={{ color: next ? '#1a1814' : '#6b6760', minWidth: 44, fontSize: next ? 16 : 14, fontWeight: next ? 600 : 400 }}
+              >
+                {time(e.start)}
+              </span>
+              <div className="flex-1 min-w-0">
+                {next && (
+                  <p className="text-[11px] font-sans font-semibold uppercase tracking-wide" style={{ color: '#5f5a54' }}>
+                    {'Als Nächstes' + (hint ? ' · ' + hint : '')}
                   </p>
-                  <div className="space-y-1.5">
-                    {dayEvents.map(event => (
-                      <div
-                        key={event.id}
-                        className="flex items-center gap-3 px-4 py-2.5"
-                        style={{
-                          background: 'var(--family-surface2)',
-                          borderLeft: `3px solid ${event.color ?? '#6366f1'}`,
-                          borderRadius: '0 10px 10px 0',
-                        }}
-                      >
-                        <span
-                          className="text-xs font-sans flex-shrink-0"
-                          style={{ color: '#a09d99', minWidth: 48 }}
-                        >
-                          {formatEventTime(event)}
-                        </span>
-                        <p
-                          className="text-sm font-sans font-medium truncate flex-1 min-w-0"
-                          style={{ color: '#1a1814' }}
-                        >
-                          {event.title}
-                        </p>
-                        {event.recurring && (
-                          <i
-                            className="ti ti-repeat flex-shrink-0"
-                            style={{ fontSize: 12, color: '#a09d99' }}
-                            aria-hidden="true"
-                          />
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
+                )}
+                <p
+                  className="font-sans truncate"
+                  style={{ color: '#1a1814', fontSize: next ? 17 : 14, fontWeight: next ? 600 : 500, lineHeight: 1.25 }}
+                >
+                  {e.title}
+                </p>
+              </div>
+              {e.recurring && <i className="ti ti-repeat flex-shrink-0" style={{ fontSize: 12, color: '#a09d99' }} aria-hidden="true" />}
+            </div>
+          );
+        })}
+
+        {nothingToday && (
+          <p className="text-sm font-sans" style={{ color: '#8a8680' }}>
+            {degraded && !events.length
+              ? 'Termine derzeit nicht verfügbar'
+              : day.past
+                ? 'Heute keine weiteren Termine'
+                : 'Heute keine Termine'}
+          </p>
+        )}
+
+        {tomorrow.length > 0 && (
+          <div className="pt-1.5" aria-label="Morgen">
+            <p className="text-[10px] font-sans font-semibold uppercase tracking-wider mb-0.5" style={{ color: '#a09d99' }}>
+              Morgen
+            </p>
+            {tomorrow.map((e) => (
+              <p key={e.id} className="flex items-center gap-3 text-[13px] font-sans" style={{ color: '#6b6760', padding: '1px 0 1px 15px' }}>
+                <span className="tabular-nums flex-shrink-0" style={{ minWidth: 44 }}>
+                  {e.allDay ? 'Ganzt.' : time(e.start)}
+                </span>
+                <span className="truncate">{e.title}</span>
+              </p>
+            ))}
+            {day.tomorrow.length > tomorrow.length && (
+              <p className="text-[12px] font-sans" style={{ color: '#a09d99', paddingLeft: 15 }}>
+                + {day.tomorrow.length - tomorrow.length} weitere
+              </p>
+            )}
           </div>
         )}
       </div>
-    </div>
+    </section>
   );
 }

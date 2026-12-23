@@ -32,6 +32,12 @@ const icons = {
     </>
   ),
   done: <path d="m4 12 5 5L20 6" strokeWidth="3" />,
+  over: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M8 12h8" />
+    </>
+  ),
   wait: <path d="M5 3h14M5 21h14M7 3v4l10 10v4M17 3v4L7 17v4" />,
   chevron: <path d="m6 9 6 6 6-6" />,
 };
@@ -87,8 +93,8 @@ export function ChildTaskBoard({
   onDone: (row: BoardRow) => void;
 }) {
   const [showLater, setShowLater] = useState(false);
+  const [showExpired, setShowExpired] = useState(false);
   const groups = groupTasks(list, today, now);
-  const back = [...groups.catchup, ...groups.expired];
   const first = nextStart(groups.later, today);
   const card = (row: BoardRow, kind: Parameters<typeof ChildTaskCard>[0]['kind']) => (
     <ChildTaskCard
@@ -124,33 +130,17 @@ export function ChildTaskBoard({
         </section>
       )}
       {empty}
-      {back.length > 0 && (
+      {groups.catchup.length > 0 && (
         <section aria-label="Noch nachholen" className="space-y-2 rounded-2xl bg-amber-50/60 border border-amber-200 p-2 sm:p-3">
-          <Heading icon="catchup" title="Noch nachholen" count={back.length} tone="text-amber-900" />
+          <Heading icon="catchup" title="Noch nachholen" count={groups.catchup.length} tone="text-amber-900" />
           {groups.catchup.map((row) => card(row, 'catchup'))}
-          {groups.expired.map((row) => card(row, 'expired'))}
         </section>
       )}
       {groups.later.length > 0 && (
         <section aria-label="Kommt später" className="space-y-2">
-          <button
-            type="button"
-            aria-expanded={showLater}
-            onClick={() => setShowLater((v) => !v)}
-            className="w-full min-h-[56px] flex items-center gap-2 rounded-2xl border border-stone-200 bg-stone-50 px-3 text-left text-stone-600 active:bg-stone-100"
-          >
-            <Icon name="later" size={26} />
-            <span className="font-bold text-lg">Kommt später</span>
-            <span className="text-sm">{first ? '· ab ' + first : ''}</span>
-            <span className="ml-auto flex items-center gap-2">
-              <span className="rounded-full bg-white border px-2.5 text-base tabular-nums" aria-label={groups.later.length + ' Aufgaben'}>
-                {groups.later.length}
-              </span>
-              <span className={showLater ? 'rotate-180' : ''}>
-                <Icon name="chevron" />
-              </span>
-            </span>
-          </button>
+          <Toggle open={showLater} onToggle={() => setShowLater((v) => !v)} icon="later" title="Kommt später" count={groups.later.length}>
+            {first ? '· ab ' + first : ''}
+          </Toggle>
           {showLater && <div className="space-y-2 opacity-80">{groups.later.map((row) => card(row, 'later'))}</div>}
         </section>
       )}
@@ -175,6 +165,64 @@ export function ChildTaskBoard({
           ))}
         </section>
       )}
+      {/* Over and not catchable: kept visible for reference, neutral and folded away. */}
+      {groups.expired.length > 0 && (
+        <section aria-label="Zeit vorbei" className="space-y-2">
+          <Toggle
+            open={showExpired}
+            onToggle={() => setShowExpired((v) => !v)}
+            icon="over"
+            title="Zeit vorbei"
+            count={groups.expired.length}
+            quiet
+          />
+          {showExpired && <div className="space-y-2 opacity-70">{groups.expired.map((row) => card(row, 'expired'))}</div>}
+        </section>
+      )}
     </div>
+  );
+}
+
+function Toggle({
+  open,
+  onToggle,
+  icon,
+  title,
+  count,
+  quiet,
+  children,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  icon: keyof typeof icons;
+  title: string;
+  count: number;
+  quiet?: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={onToggle}
+      className={
+        'w-full min-h-[56px] flex items-center gap-2 rounded-2xl border px-3 text-left ' +
+        (quiet
+          ? 'border-stone-200/70 bg-transparent text-stone-500 active:bg-stone-100'
+          : 'border-stone-200 bg-stone-50 text-stone-600 active:bg-stone-100')
+      }
+    >
+      <Icon name={icon} size={26} />
+      <span className={quiet ? 'font-semibold text-base' : 'font-bold text-lg'}>{title}</span>
+      {children && <span className="text-sm">{children}</span>}
+      <span className="ml-auto flex items-center gap-2">
+        <span className="rounded-full bg-white border px-2.5 text-base tabular-nums" aria-label={count + ' Aufgaben'}>
+          {count}
+        </span>
+        <span className={open ? 'rotate-180' : ''}>
+          <Icon name="chevron" />
+        </span>
+      </span>
+    </button>
   );
 }

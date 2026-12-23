@@ -275,18 +275,20 @@ export default function HomePage() {
           overflow: 'hidden',
         }}
       >
-        {/* ── LINKS: HEUTE (Kalender + Essensplan + Müll) ── */}
-        <div style={{ minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {/* ── LINKS: HEUTE (Hinweise, Termine, Essen, Müll) ──
+            Every block takes the height of its content. Only the calendar may
+            shrink and scroll inside, so a long day never pushes meals or the
+            waste hint out of view, and an empty day takes a single line. */}
+        <div style={{ minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {/* Renders nothing without birthdays – no empty gap. Flex items keep their content height. */}
           <BirthdayWidget data={birthdays} loading={loading} />
           <CalendarWidget
             events={calendar.events} degraded={calendar.degraded}
             fetched_at={calendar.fetched_at}
             loading={loading}
-            daysAhead={1}
+            clock={currentTime}
           />
-          <div style={{ flexShrink: 0 }}>
-            <MealsWidget degraded={meals.degraded} byDate={meals.byDate} fetched_at={meals.fetched_at} loading={loading} />
-          </div>
+          <MealsWidget degraded={meals.degraded} byDate={meals.byDate} fetched_at={meals.fetched_at} loading={loading} clock={currentTime} />
           <div style={{ flexShrink: 0 }}>
             <WasteWidget data={waste} fetched_at={waste?.fetched_at} loading={loading} />
           </div>
@@ -335,8 +337,9 @@ export default function HomePage() {
                             (count ? ' · ' : '') + user.points + ' Pkt.'}
                         </div>
                       </div>
-                      <span className="text-sm font-semibold text-stone-700">
-                        {open.length ? 'Aufgaben öffnen' : 'Profil'} ›
+                      {/* The whole card is the link; narrow cards keep only the arrow. */}
+                      <span className="text-sm font-semibold text-stone-700 shrink-0">
+                        <span className="hidden min-[1200px]:inline">{open.length ? 'Aufgaben öffnen ' : 'Profil '}</span>›
                       </span>
                     </div>
                     {open.length ? (
