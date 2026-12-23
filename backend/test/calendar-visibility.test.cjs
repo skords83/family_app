@@ -34,7 +34,7 @@ test('Calendar visibility, cache isolation and parent settings', { skip: process
     assert.equal(init.method, 'REPORT');
     reports.push(url);
     if (empty) return new Response("<D:multistatus/>", { status: 207 });
-    return new Response(`<C:calendar-data>BEGIN:VEVENT\r\nUID:test\r\nSUMMARY:Test\r\nDTSTART:${stamp}\r\nDTEND:${stamp}\r\nEND:VEVENT</C:calendar-data>`, { status: 207 });
+    return new Response(`<C:calendar-data>BEGIN:VEVENT\r\nUID:test-${url}\r\nSUMMARY:Test\r\nDTSTART:${stamp}\r\nDTEND:${stamp}\r\nEND:VEVENT</C:calendar-data>`, { status: 207 });
   });
   const base = 'http://127.0.0.1:' + server.address().port;
   const headers = { Authorization: 'Bearer ' + generateParentToken(), 'Content-Type': 'application/json' };

@@ -1,13 +1,11 @@
 import { observe, failedRead } from '../lib/systemStatus';
-import { formatDateInAppTz } from '../utils/date';
 import { saveFamily, familyUnavailable } from '../lib/schoolDays';
 import { createHash } from 'node:crypto';
 import { requireParentAuth } from '../middleware/auth';
 import { emitSSE } from '../sse';
 import { Router, Request, Response } from 'express';
 import { pool } from '../db/pool';
-import * as ical from 'node-ical';
-import { RRule } from 'rrule';
+import { expandCalendar, decodeXmlText } from '../lib/icalendar';
 import {
   CalendarEventSchema,
   CalendarResponseSchema,
@@ -18,9 +16,14 @@ import {
 
 export const caldavRouter = Router();
 
-// Cache TTL: 5 Minuten
-const CACHE_TTL_MS = 5 * 60 * 1000;
+// Background sync: one PROPFIND (collection tags) every 2 minutes; a REPORT
+// only for calendars whose tag changed. Readers older than the TTL trigger a
+// refresh themselves, so a change in the source shows up within ~3 minutes.
+const SYNC_INTERVAL_MS = 2 * 60 * 1000;
+const CACHE_TTL_MS = 3 * 60 * 1000;
+const DAY_MS = 86_400_000;
 
+type Source = CalendarMeta & { tag?: string };
 const FALLBACK_COLORS = [
   '#6366f1', '#f59e0b', '#10b981', '#ef4444',
   '#3b82f6', '#8b5cf6', '#ec4899', '#14b8a6',
@@ -37,274 +40,40 @@ function decodeHtmlEntities(str: string): string {
     .replace(/&apos;/g, "'");
 }
 
-// RFC-5545 erlaubt statt DTEND ein DURATION-Property (z.B. "PT30M"). node-ical
-// setzt in diesem Fall event.end == event.start (keine Addition der Dauer) und
-// legt den rohen ISO-8601-Duration-String separat unter event.duration ab.
-function parseISODuration(iso: string): number {
-  const match = /^([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(iso);
-  if (!match) return 0;
-  const [, sign, weeks, days, hours, minutes, seconds] = match;
-  const ms =
-    (Number(weeks ?? 0) * 7 * 24 * 60 * 60 +
-      Number(days ?? 0) * 24 * 60 * 60 +
-      Number(hours ?? 0) * 60 * 60 +
-      Number(minutes ?? 0) * 60 +
-      Number(seconds ?? 0)) *
-    1000;
-  return sign === '-' ? -ms : ms;
-}
-
-// node-ical parsed TZID-Events falsch: DTSTART;TZID=Europe/Berlin:20260406T110000
-// wird zu 2026-04-06T09:00:00Z (zieht den TZ-Offset ab statt ihn zu ignorieren).
-// Betrifft neben DTSTART auch RECURRENCE-ID und die DTSTART/DTEND von
-// Override-VEVENTs, daher als wiederverwendbare Funktion.
-function computeTzOffsetMs(instant: Date, tzid: string | undefined): number {
-  if (!tzid) return 0;
-  try {
-    const fmt = new Intl.DateTimeFormat('en-GB', {
-      timeZone: tzid,
-      year: 'numeric', month: '2-digit', day: '2-digit',
-      hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+export function parseICSEvents(icsData: string, color: string, calendarName: string, weeksAhead = 26): CalendarEvent[] {
+  const now = Date.now();
+  const from = now - 52 * 7 * DAY_MS;
+  const to = now + weeksAhead * 7 * DAY_MS;
+  const { events, invalid } = expandCalendar(icsData, from, to);
+  if (invalid) console.warn(`[caldav] ${calendarName}: ${invalid} unreadable event(s) skipped`);
+  return events.map(e => {
+    const start = new Date(e.start).toISOString();
+    return CalendarEventSchema.parse({
+      id: e.recurring ? `${e.uid}-${start}` : e.uid,
+      title: decodeHtmlEntities(e.title),
+      start,
+      end: new Date(e.end).toISOString(),
+      allDay: e.allDay,
+      color,
+      calendarName,
+      recurring: e.recurring,
     });
-    const parts = fmt.formatToParts(instant);
-    const get = (t: string) => parseInt(parts.find(p => p.type === t)?.value ?? '0', 10);
-    const wallAsUtc = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
-    return wallAsUtc - instant.getTime();
-  } catch {
-    return 0;
-  }
-}
-
-// Baut ein CalendarEvent aus einem RECURRENCE-ID-Override (node-ical liefert
-// diese unter event.recurrences[<Originaldatum>] statt als eigenständige
-// VEVENTs — siehe Aufrufstelle in parseICSEvents).
-// override.start/end sind bereits von node-ical korrekt (TZID-DST-bewusst)
-// nach UTC aufgelöst — hier KEINE zusätzliche tzOffsetMs-Korrektur anwenden,
-// sonst wird der Termin um eine volle Zeitzonenverschiebung zu spät angezeigt.
-function buildOverrideCalendarEvent(
-  override: any,
-  masterUid: string,
-  masterSummary: string | undefined,
-  allDay: boolean,
-  color: string,
-  calendarName: string
-): CalendarEvent {
-  const overrideStart = new Date(override.start);
-
-  const overrideIsoDuration: string | undefined = override.duration;
-  const overrideDuration = overrideIsoDuration
-    ? parseISODuration(overrideIsoDuration)
-    : override.end
-      ? new Date(override.end).getTime() - overrideStart.getTime()
-      : 0;
-
-  return CalendarEventSchema.parse({
-    id: `${masterUid}-${overrideStart.toISOString()}`,
-    title: decodeHtmlEntities(override.summary ?? masterSummary ?? '(no title)'),
-    start: overrideStart.toISOString(),
-    end: new Date(overrideStart.getTime() + overrideDuration).toISOString(),
-    allDay,
-    color,
-    calendarName,
-    recurring: true,
   });
 }
 
-export function parseICSEvents(icsData: string, color: string, calendarName: string, weeksAhead = 26): CalendarEvent[] {
-  const parsed = ical.sync.parseICS(icsData);
-  const events: CalendarEvent[] = [];
-
-  const now = new Date();
-  const rangeStart = new Date(now.getTime() - 52 * 7 * 24 * 60 * 60 * 1000);
-  const futureLimit = new Date(now.getTime() + weeksAhead * 7 * 24 * 60 * 60 * 1000);
-
-  for (const key of Object.keys(parsed)) {
-    const component = parsed[key];
-    if (component.type !== 'VEVENT') continue;
-
-    const event = component as ical.VEvent;
-    if (!event.start || event.status === 'CANCELLED') continue;
-
-    const originalStart = new Date(event.start);
-    // RFC-5545: ein VEVENT hat entweder DTEND oder DURATION, nie beide.
-    // node-ical setzt bei DURATION event.end == event.start, daher hat
-    // DURATION Vorrang, wenn vorhanden.
-    const isoDuration: string | undefined = (event as any).duration;
-    const duration = isoDuration
-      ? parseISODuration(isoDuration)
-      : event.end
-        ? new Date(event.end).getTime() - originalStart.getTime()
-        : 0;
-
-    const allDay = event.datetype === 'date';
-    // RRULE expands DATE at UTC midnight, whereas EXDATE/RECURRENCE-ID
-    // may use local midnight. Compare calendar days for date-only series.
-    const occurrenceKey = (d: Date) => allDay ? Date.parse(formatDateInAppTz(d)) : d.getTime();
-
-    // node-ical löst DTSTART (und EXDATE/RECURRENCE-ID) korrekt DST-bewusst nach
-    // UTC auf. Das eigentliche Problem sitzt in RRULE: rrule.between() wiederholt
-    // nur die rohen UTC-Uhrzeit-Felder von DTSTART (reine Tages-Arithmetik) und
-    // berücksichtigt keinen Zeitzonenwechsel zwischen DTSTART-Datum und dem
-    // jeweiligen Occurrence-Datum. Liegt DTSTART z.B. vor der Sommerzeitumstellung
-    // und die Occurrence danach, ist die rohe RRULE-Occurrence um die DST-Differenz
-    // (i.d.R. 1h) verschoben. Fix: pro Occurrence die Differenz zwischen dem
-    // DTSTART-Offset und dem tatsächlichen Offset an diesem Occurrence-Datum
-    // ausgleichen (siehe occOffsetMs weiter unten).
-    //
-    // Manche Termine (z.B. "Harfen Unterricht") wurden ohne echtes TZID mit
-    // reinem UTC-DTSTART ("Z"-Suffix) angelegt — node-ical liefert dafür
-    // tz: 'Etc/UTC'. Rechnerisch korrekt hat 'Etc/UTC' nie einen DST-Offset,
-    // wodurch obige Korrektur wirkungslos bliebe. Die EXDATE-Einträge solcher
-    // Termine zeigen aber, dass client-seitig mit der lokalen Familien-Zeitzone
-    // gerechnet wurde (z.B. EXDATE 14:15Z im Sommer bei DTSTART 15:15Z im
-    // Winter — beides entspricht 16:15 Europe/Berlin). Ohne echtes TZID wird
-    // deshalb auf die Familien-Heimzeitzone zurückgefallen, damit Anzeige und
-    // EXDATE-Abgleich der tatsächlich gemeinten lokalen Uhrzeit folgen.
-    const HOME_TZID = 'Europe/Berlin';
-    const rawTzid: string | undefined = !allDay && (event as any).rrule ? (event.start as any).tz : undefined;
-    const tzid = rawTzid && rawTzid !== 'Etc/UTC' && rawTzid !== 'UTC' ? rawTzid : (rawTzid ? HOME_TZID : undefined);
-    const tzOffsetMs = computeTzOffsetMs(originalStart, tzid);
-
-    // Wiederkehrende Termine per RRULE expandieren — recurring: true mitliefern
-    if ((event as any).rrule) {
-      try {
-        const rruleObj: RRule = (event as any).rrule;
-
-        const exdates = new Set<number>();
-        if ((event as any).exdate) {
-          // node-ical liefert exdate als Array-artiges Objekt mit length 0 —
-          // die Date-Werte hängen unter benannten (Datums-)Keys statt Indizes,
-          // daher liefert Array.isArray() true, aber for..of über das "Array"
-          // findet nichts. Object.values() funktioniert für beide Formen.
-          // EXDATE wird von node-ical bereits korrekt DST-bewusst aufgelöst
-          // (wie DTSTART) — keine zusätzliche Offset-Korrektur nötig. Muss gegen
-          // die per-Occurrence korrigierte startDate unten verglichen werden.
-          const ex = (event as any).exdate;
-          for (const d of Object.values(ex) as unknown[]) {
-            if (d instanceof Date) exdates.add(occurrenceKey(d));
-          }
-        }
-
-        // RECURRENCE-ID-Overrides ("nur dieser Termin"-Bearbeitungen): node-ical
-        // liefert sie nicht als eigene VEVENTs, sondern verschachtelt unter
-        // event.recurrences[<Originaldatum als YYYY-MM-DD>]. Nach dem
-        // Original-Occurrence-Zeitstempel (in ms) indizieren, damit wir sie beim
-        // Durchlauf der RRULE-Expansion der jeweils passenden Occurrence
-        // zuordnen können — die Master-Zeit wird dann durch die Override-Zeit
-        // ersetzt statt zusätzlich stehen zu bleiben.
-        // RECURRENCE-ID wird von node-ical ebenfalls bereits korrekt DST-bewusst
-        // aufgelöst (wie DTSTART/EXDATE) — keine zusätzliche Offset-Korrektur.
-        const overridesByOriginalTime = new Map<number, any>();
-        if ((event as any).recurrences) {
-          for (const override of Object.values((event as any).recurrences) as any[]) {
-            const recurrenceId: Date | undefined = override.recurrenceid;
-            if (!(recurrenceId instanceof Date)) continue;
-            if (override.status === 'CANCELLED') {
-              exdates.add(occurrenceKey(recurrenceId));
-              continue;
-            }
-            overridesByOriginalTime.set(occurrenceKey(recurrenceId), override);
-          }
-        }
-        const handledOverrides = new Set<number>();
-
-        const occurrences = rruleObj.between(rangeStart, futureLimit, true);
-
-        for (const occ of occurrences) {
-          // occ trägt noch DTSTARTs DST-Zustand (siehe Kommentar oben) — pro
-          // Occurrence auf den tatsächlichen Offset an diesem Datum umrechnen.
-          const occOffsetMs = computeTzOffsetMs(occ, tzid);
-          const startDate = new Date(occ.getTime() + tzOffsetMs - occOffsetMs);
-          // Bei UTC-Serien kann die Ausnahme die ursprüngliche UTC-Zeit
-          // oder die an die Berliner Sommerzeit angepasste Zeit verwenden.
-          const keyTime = occurrenceKey(startDate);
-          if (exdates.has(keyTime) || exdates.has(occ.getTime())) {
-            handledOverrides.add(keyTime);
-            handledOverrides.add(occ.getTime());
-            continue;
-          }
-
-          const override = overridesByOriginalTime.get(keyTime);
-          if (override) {
-            handledOverrides.add(keyTime);
-            events.push(buildOverrideCalendarEvent(override, event.uid ?? key, event.summary, allDay, color, calendarName));
-            continue;
-          }
-
-          const span = allDay ? Math.round(duration / 86400000) * 86400000 : duration;
-          const endDate = new Date(startDate.getTime() + span);
-          events.push(CalendarEventSchema.parse({
-            id: `${event.uid ?? key}-${startDate.toISOString()}`,
-            title: decodeHtmlEntities(event.summary ?? '(no title)'),
-            start: startDate.toISOString(),
-            end: endDate.toISOString(),
-            allDay,
-            color,
-            calendarName,
-            recurring: true,
-          }));
-        }
-
-        // Verwaiste Overrides: die ursprüngliche Occurrence liegt außerhalb des
-        // von rruleObj.between() gelieferten Fensters (z.B. Verschiebung um
-        // mehrere Wochen nahe der Fenstergrenze), wurde also oben nicht
-        // getroffen. Trotzdem anzeigen, sofern die NEUE Zeit im Anzeigefenster liegt.
-        for (const [originalTime, override] of overridesByOriginalTime) {
-          if (handledOverrides.has(originalTime) || exdates.has(originalTime)) continue;
-          const overrideEvent = buildOverrideCalendarEvent(override, event.uid ?? key, event.summary, allDay, color, calendarName);
-          const overrideStartMs = new Date(overrideEvent.start).getTime();
-          if (overrideStartMs >= rangeStart.getTime() && overrideStartMs <= futureLimit.getTime()) {
-            events.push(overrideEvent);
-          }
-        }
-      } catch (err) {
-        console.warn(`[caldav] RRULE expansion failed for ${event.uid}:`, err);
-        const endDate = new Date(originalStart.getTime() + duration);
-        if (originalStart >= rangeStart && originalStart <= futureLimit) {
-          events.push(CalendarEventSchema.parse({
-            id: event.uid ?? key,
-            title: decodeHtmlEntities(event.summary ?? '(no title)'),
-            start: originalStart.toISOString(),
-            end: endDate.toISOString(),
-            allDay,
-            color,
-            calendarName,
-            recurring: true,
-          }));
-        }
-      }
-      continue;
-    }
-
-    // Einmalige Termine
-    const endDate = new Date(originalStart.getTime() + duration);
-    if (originalStart > futureLimit || endDate < rangeStart) continue;
-
-    events.push(CalendarEventSchema.parse({
-      id: event.uid ?? key,
-      title: decodeHtmlEntities(event.summary ?? '(no title)'),
-      start: originalStart.toISOString(),
-      end: endDate.toISOString(),
-      allDay,
-      color,
-      calendarName,
-      recurring: false,
-    }));
-  }
-
-  return events;
-}
-
 // PROPFIND to discover all calendar collections with their color and displayname
-async function discoverCalendars(baseUrl: string, auth: string): Promise<CalendarMeta[]> {
+async function discoverCalendars(baseUrl: string, auth: string): Promise<Source[]> {
   const propfindBody = `<?xml version="1.0" encoding="UTF-8"?>
 <D:propfind xmlns:D="DAV:"
             xmlns:C="urn:ietf:params:xml:ns:caldav"
-            xmlns:A="http://apple.com/ns/ical/">
+            xmlns:A="http://apple.com/ns/ical/"
+            xmlns:CS="http://calendarserver.org/ns/">
   <D:prop>
     <D:resourcetype/>
     <D:displayname/>
     <A:calendar-color/>
+    <CS:getctag/>
+    <D:sync-token/>
   </D:prop>
 </D:propfind>`;
 
@@ -324,7 +93,7 @@ async function discoverCalendars(baseUrl: string, auth: string): Promise<Calenda
   }
 
   const xml = await response.text();
-  const calendars: CalendarMeta[] = [];
+  const calendars: Source[] = [];
   const basePath = new URL(baseUrl).pathname.replace(/\/?$/, '/');
 
   const calendarBlocks = xml.match(/<D:response[\s\S]*?<\/D:response>/gi) ?? [];
@@ -355,14 +124,16 @@ async function discoverCalendars(baseUrl: string, auth: string): Promise<Calenda
       color = FALLBACK_COLORS[calendars.length % FALLBACK_COLORS.length];
     }
 
-    calendars.push({ url: fullUrl, color, name });
+    // Change marker of the collection (CalendarServer ctag or RFC 6578 sync-token).
+    const tagMatch = block.match(/<[^>]*:?getctag[^>]*>([^<]+)<\//i) ?? block.match(/<[^>]*:?sync-token[^>]*>([^<]+)<\//i);
+    calendars.push({ url: fullUrl, color, name, tag: tagMatch?.[1]?.trim() || undefined });
   }
 
   return calendars;
 }
 
-// REPORT on a single calendar to get raw VEVENT strings + VTIMEZONE blocks
-async function fetchCalendarEvents(calendarUrl: string, auth: string): Promise<{ vevents: string[]; vtimezones: string[] }> {
+// REPORT on a single calendar. Returns the decoded iCalendar text of all resources.
+async function fetchCalendarIcs(calendarUrl: string, auth: string): Promise<string> {
   const reportBody = `<?xml version="1.0" encoding="UTF-8"?>
 <C:calendar-query xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">
   <D:prop>
@@ -390,26 +161,12 @@ async function fetchCalendarEvents(calendarUrl: string, auth: string): Promise<{
   if (!response.ok && response.status !== 207) throw new Error(`REPORT failed: ${response.status}`);
 
   const xml = await response.text();
-  const vevents: string[] = [];
-  const vtimezones: string[] = [];
-
-  const firstCalData = xml.match(/<[^>]*:?calendar-data[^>]*>([\s\S]*?)<\/[^>]*:?calendar-data>/i);
-  if (firstCalData?.[1]) {
-    const tzMatches = firstCalData[1].match(/BEGIN:VTIMEZONE[\s\S]*?END:VTIMEZONE/g);
-    if (tzMatches) vtimezones.push(...tzMatches);
-  }
-
-  const calDataMatches = xml.match(/<[^>]*:?calendar-data[^>]*>([\s\S]*?)<\/[^>]*:?calendar-data>/gi) ?? [];
-
-  for (const match of calDataMatches) {
-    const innerMatch = match.match(/<[^>]*:?calendar-data[^>]*>([\s\S]*?)<\/[^>]*:?calendar-data>/i);
-    if (!innerMatch?.[1]) continue;
-    const icsBlock = innerMatch[1].trim();
-    const veventMatches = icsBlock.match(/BEGIN:VEVENT[\s\S]*?END:VEVENT/g);
-    if (veventMatches) vevents.push(...veventMatches);
-  }
-
-  return { vevents, vtimezones };
+  // calendar-data is XML text: SabreDAV/Nextcloud encode CR as &#13; and & as &amp;.
+  const blocks = xml.match(/<[^>]*:?calendar-data[^>]*>[\s\S]*?<\/[^>]*:?calendar-data>/gi) ?? [];
+  return blocks
+    .map(block => decodeXmlText(block.replace(/^<[^>]*>/, '').replace(/<\/[^>]*>$/, '')).trim())
+    .filter(Boolean)
+    .join('\r\n');
 }
 
 async function getUserColorMap(): Promise<Map<string, string>> {
@@ -481,7 +238,30 @@ caldavRouter.patch('/visibility', requireParentAuth, async (req: Request, res: R
   }
 });
 
-async function fetchCalDAV(visibility: Awaited<ReturnType<typeof getVisibility>>): Promise<CalendarEvent[]> {
+// Last successfully read iCalendar text per calendar (memory only). Lets a
+// sync skip the REPORT while the collection tag is unchanged and keeps the
+// last good state of a calendar that is temporarily unreachable.
+interface SourceState { tag?: string; ics: string; reportedAt: number }
+const sourceStates = new Map<string, SourceState>();
+// Even with an unchanged tag the full calendar is re-read now and then.
+const FULL_REPORT_MS = 60 * 60 * 1000;
+/** Simulates a backend restart in tests (memory state lost, DB cache kept). */
+export function resetCalendarSources() {
+  sourceStates.clear();
+}
+
+export interface CalendarSnapshot {
+  events: CalendarEvent[];
+  /** Last time every selected calendar was read successfully from the source. */
+  synced_at: string | null;
+  /** Calendars whose events come from an older, last successful read. */
+  stale_calendars: string[];
+}
+
+async function fetchCalDAV(
+  visibility: Awaited<ReturnType<typeof getVisibility>>,
+  previous: CalendarSnapshot | null,
+): Promise<CalendarSnapshot> {
   const caldavUrl = process.env.CALDAV_URL;
   const caldavUser = process.env.CALDAV_USER;
   const caldavPass = process.env.CALDAV_PASS;
@@ -497,8 +277,6 @@ async function fetchCalDAV(visibility: Awaited<ReturnType<typeof getVisibility>>
     getUserColorMap(),
   ]);
 
-  console.log(`Discovered ${calendars.length} calendars:`, calendars.map(c => `${c.name} (${c.color})`));
-
   if (calendars.length === 0) {
     throw new Error('No calendars found via PROPFIND');
   }
@@ -507,32 +285,40 @@ async function fetchCalDAV(visibility: Awaited<ReturnType<typeof getVisibility>>
   const family = calendars.find(c => c.name.trim().toLowerCase() === 'familie');
   let familyEvents: CalendarEvent[] | undefined;
   let successful = 0;
+  let reports = 0;
+  const staleCalendars: string[] = [];
   const allEvents: CalendarEvent[] = [];
+  const now = Date.now();
 
   await Promise.all(
     selected.map(async (cal) => {
+      const id = calendarId(cal);
+      const color = userColors.get(cal.name.toLowerCase()) ?? cal.color;
+      const known = sourceStates.get(id);
+      let ics: string;
       try {
-        const { vevents, vtimezones } = await fetchCalendarEvents(cal.url, auth);
-        if (vevents.length === 0) {
-          if (cal === family) familyEvents = [];
-          successful++;
-          return;
+        if (known && cal.tag && known.tag === cal.tag && now - known.reportedAt < FULL_REPORT_MS) {
+          ics = known.ics; // unchanged since the last successful REPORT
+        } else {
+          reports++;
+          ics = await fetchCalendarIcs(cal.url, auth);
+          sourceStates.set(id, { tag: cal.tag, ics, reportedAt: now });
         }
-
-        const userColor = userColors.get(cal.name.toLowerCase());
-        const color = userColor ?? cal.color;
-
-        const tzBlock = vtimezones.length > 0 ? vtimezones.join('\r\n') + '\r\n' : '';
-        const icsContent = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Family Organizer//EN\r\n${tzBlock}${vevents.join('\r\n')}\r\nEND:VCALENDAR`;
-        const events = parseICSEvents(icsContent, color, cal.name);
-        if (cal === family) familyEvents = events;
-        allEvents.push(...events);
-        successful++;
       } catch (err) {
         console.warn(`Failed to fetch calendar ${cal.url}:`, err);
+        staleCalendars.push(cal.name);
+        // Keep the last good state of this calendar instead of dropping it.
+        if (known) allEvents.push(...parseICSEvents(known.ics, color, cal.name));
+        else allEvents.push(...(previous?.events.filter(e => e.calendarName === cal.name) ?? []));
+        return;
       }
+      const events = parseICSEvents(ics, color, cal.name);
+      if (cal === family) familyEvents = events;
+      allEvents.push(...events);
+      successful++;
     })
   );
+  console.log(`[caldav] ${selected.length} calendars, ${reports} REPORT(s), ${staleCalendars.length} failed`);
 
   if ((await getVisibility()).cacheKey === visibility.cacheKey) {
     if (family && !selected.includes(family)) await saveFamily('', []).catch(familyUnavailable);
@@ -543,28 +329,43 @@ async function fetchCalDAV(visibility: Awaited<ReturnType<typeof getVisibility>>
     throw new Error('All calendar requests failed');
   }
 
-  allEvents.sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime());
-  observe('calendar', successful === selected.length);
-  return allEvents;
+  // The same event can be shared into several calendars.
+  const seen = new Set<string>();
+  const unique = allEvents.filter(e => !seen.has(e.id) && !!seen.add(e.id));
+  unique.sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime());
+  const complete = staleCalendars.length === 0;
+  observe('calendar', complete);
+  return {
+    events: unique,
+    synced_at: complete ? new Date(now).toISOString() : previous?.synced_at ?? null,
+    stale_calendars: staleCalendars.sort(),
+  };
 }
 
-async function getCachedCalendar(cacheKey: string): Promise<{ data: CalendarEvent[]; fetched_at: string } | null> {
+async function getCachedCalendar(cacheKey: string): Promise<(CalendarSnapshot & { fetched_at: string }) | null> {
   const result = await pool.query(`
     SELECT data, fetched_at FROM widget_cache WHERE widget_type = 'calendar'
   `);
-  if (result.rows[0]?.data?.cacheKey !== cacheKey) return null;
-  return { data: result.rows[0].data.events, fetched_at: result.rows[0].fetched_at };
+  const data = result.rows[0]?.data;
+  if (data?.cacheKey !== cacheKey || !Array.isArray(data.events)) return null;
+  return {
+    events: data.events,
+    fetched_at: result.rows[0].fetched_at,
+    synced_at: data.synced_at ?? null,
+    stale_calendars: data.stale_calendars ?? [],
+  };
 }
 
-async function updateCalendarCache(data: CalendarEvent[], cacheKey: string): Promise<string> {
+async function updateCalendarCache(data: CalendarSnapshot, cacheKey: string): Promise<{ fetched_at: string; changed: boolean }> {
   const result = await pool.query(`
+    WITH old AS (SELECT data->'events' AS events FROM widget_cache WHERE widget_type = 'calendar')
     INSERT INTO widget_cache (widget_type, data, fetched_at)
     VALUES ('calendar', $1, NOW())
     ON CONFLICT (widget_type)
     DO UPDATE SET data = $1, fetched_at = NOW()
-    RETURNING fetched_at
-  `, [JSON.stringify({ cacheKey, events: data })]);
-  return result.rows[0].fetched_at;
+    RETURNING fetched_at, (SELECT events FROM old) IS DISTINCT FROM ($1::jsonb)->'events' AS changed
+  `, [JSON.stringify({ cacheKey, ...data })]);
+  return { fetched_at: result.rows[0].fetched_at, changed: !!result.rows[0].changed };
 }
 
 const ALLOWED_CALENDARS = ['familie', 'sven', 'sanna', 'smilla', 'sophine', 'silja', 'samu'];
@@ -672,6 +473,7 @@ caldavRouter.post('/events', async (req: Request, res: Response) => {
     }
 
     await pool.query(`DELETE FROM widget_cache WHERE widget_type = 'calendar'`);
+    void syncFamilyCalendar();
     console.log(`[caldav] Event created: "${title}" in ${calendarUrl}`);
 
     res.status(201).json({ ok: true, uid });
@@ -682,14 +484,20 @@ caldavRouter.post('/events', async (req: Request, res: Response) => {
 });
 
 // Gleichzeitige Anfragen mehrerer Displays teilen sich denselben CalDAV-Abruf.
-const refreshes = new Map<string, Promise<{ data: CalendarEvent[]; fetched_at: string }>>();
+type Snapshot = CalendarSnapshot & { fetched_at: string };
+const refreshes = new Map<string, Promise<Snapshot>>();
 
-function refreshCalendar(visibility: Awaited<ReturnType<typeof getVisibility>>) {
+function refreshCalendar(visibility: Awaited<ReturnType<typeof getVisibility>>, previous?: Snapshot | null) {
   const key = visibility.cacheKey;
   const pending = refreshes.get(key);
   if (pending) return pending;
-  const request = fetchCalDAV(visibility)
-    .then(async data => ({ data, fetched_at: await updateCalendarCache(data, key) }))
+  const request = (async () => {
+    const before = previous === undefined ? await getCachedCalendar(key) : previous;
+    const data = await fetchCalDAV(visibility, before);
+    const { fetched_at, changed } = await updateCalendarCache(data, key);
+    if (changed) emitSSE({ type: 'calendar_updated' });
+    return { ...data, fetched_at };
+  })()
     .catch(err => { observe('calendar', false); throw err; })
     .finally(() => refreshes.delete(key));
   refreshes.set(key, request);
@@ -706,7 +514,26 @@ export async function syncFamilyCalendar() {
 
 export function startSchoolCalendar() {
   void syncFamilyCalendar();
-  setInterval(() => void syncFamilyCalendar(), CACHE_TTL_MS).unref();
+  setInterval(() => void syncFamilyCalendar(), SYNC_INTERVAL_MS).unref();
+}
+
+// Data older than this counts as possibly outdated, even without a failure.
+const STALE_AFTER_MS = 2 * SYNC_INTERVAL_MS + 60 * 1000;
+
+function respond(res: Response, snap: Snapshot, fromCache: boolean) {
+  const syncedAge = snap.synced_at ? Date.now() - new Date(snap.synced_at).getTime() : Infinity;
+  const stale = failedRead('calendar') || snap.stale_calendars.length > 0 || syncedAge > STALE_AFTER_MS;
+  return res.json({
+    ...CalendarResponseSchema.parse({
+      events: snap.events,
+      fetched_at: new Date(snap.fetched_at).toISOString(),
+      from_cache: fromCache,
+    }),
+    synced_at: snap.synced_at,
+    stale,
+    stale_calendars: snap.stale_calendars,
+    degraded: stale,
+  });
 }
 
 // GET /api/widgets/calendar
@@ -716,34 +543,16 @@ caldavRouter.get('/', async (_req: Request, res: Response) => {
     const cached = await getCachedCalendar(visibility.cacheKey);
 
     const age = cached ? Date.now() - new Date(cached.fetched_at).getTime() : Infinity;
-    if (cached && age < CACHE_TTL_MS) {
-      return res.json({ ...CalendarResponseSchema.parse({
-        events: cached.data,
-        fetched_at: new Date(cached.fetched_at).toISOString(),
-        from_cache: true,
-      }), degraded: failedRead('calendar') });
-    }
+    if (cached && age < CACHE_TTL_MS) return respond(res, cached, true);
 
     // Beim ersten Abruf nach Ablauf bereits die neuen Termine liefern.
     try {
-      const { data, fetched_at } = await refreshCalendar(visibility);
-      return res.json({ ...CalendarResponseSchema.parse({
-        events: data,
-        fetched_at: new Date(fetched_at).toISOString(),
-        from_cache: false,
-      }), degraded: failedRead('calendar') });
+      return respond(res, await refreshCalendar(visibility, cached), false);
     } catch (fetchErr) {
       console.error('[caldav] Refresh failed:', fetchErr);
-      if (cached) {
-        return res.json({ ...CalendarResponseSchema.parse({
-          events: cached.data,
-          fetched_at: new Date(cached.fetched_at).toISOString(),
-          from_cache: true,
-        }), degraded: failedRead('calendar') });
-      }
-      return res.status(503).json({ error: 'Calendar data unavailable', events: [] });
+      if (cached) return respond(res, cached, true);
+      return res.status(503).json({ error: 'Calendar data unavailable', events: [], stale: true, degraded: true });
     }
-
   } catch (err) {
     console.error('Error in calendar handler:', err);
     res.status(500).json({ error: 'Internal server error' });
