@@ -128,7 +128,7 @@ export function useControl(now: number) {
   const [notice, say] = useState('');
   const [sending, send] = useState(false);
   const [proposal, propose] = useState<{ action: Action; approval: Approval; plan: Plan | null }>();
-  const request = useRef<AbortController>();
+  const request = useRef<AbortController | undefined>(undefined);
   const refresh = useCallback(async () => {
     if (document.hidden) return;
     request.current?.abort();

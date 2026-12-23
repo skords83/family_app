@@ -233,7 +233,7 @@ export default function HomePage() {
       if (userId) {
         const key = scannedUser?.role === 'parent' ? 'parent' : String(userId);
         sessionStorage.setItem('nfc_unlocked_for', key);
-        router.push(`/user/${userId}`);
+        router.push(`/user?id=${userId}`);
       }
     },
     [router],
@@ -314,7 +314,7 @@ export default function HomePage() {
                 return (
                   <Link
                     key={user.id}
-                    href={'/user/' + user.id}
+                    href={'/user?id=' + user.id}
                     className="rounded-2xl flex flex-col min-h-0 overflow-hidden border border-black/5 active:opacity-75"
                     style={{
                       padding: 'clamp(10px,1vw,20px)',
@@ -370,7 +370,7 @@ export default function HomePage() {
                 <Link
                   className="flex flex-1 items-center gap-3 rounded-xl px-3 py-1.5 bg-white border border-black/5"
                   key={user.id}
-                  href={'/user/' + user.id}
+                  href={'/user?id=' + user.id}
                 >
                   <AvatarRing user={user} pct={0} size={36} />
                   <strong className="flex-1 truncate">{user.name}</strong>

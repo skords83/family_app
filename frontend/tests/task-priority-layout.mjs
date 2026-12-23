@@ -169,8 +169,8 @@ async function checkDashboard(page, view, label) {
     const blocks = [...left.children].map((c) => ({ label: c.getAttribute('aria-label') ?? c.tagName, ...box(c).toJSON() }));
     const overlaps = blocks.slice(1).filter((b, i) => b.top < blocks[i].bottom - 0.5).map((b) => b.label);
     const outside = blocks.filter((b) => b.bottom > box(left).bottom + 0.5).map((b) => b.label);
-    const cards = [...grid.children[1].querySelectorAll('a[href^="/user/"]')].map((a) => box(a).height);
-    const mia = document.querySelector('a[href="/user/u1"]');
+    const cards = [...grid.children[1].querySelectorAll('a[href^="/user?id="]')].map((a) => box(a).height);
+    const mia = document.querySelector('a[href="/user?id=u1"]');
     return {
       scroll: document.documentElement.scrollWidth > document.documentElement.clientWidth,
       summary: text('Später · 2 Aufgaben'),

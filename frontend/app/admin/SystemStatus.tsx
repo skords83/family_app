@@ -20,7 +20,7 @@ export default function SystemStatus({
   const [data, set] = useState<Data>();
   const [error, warn] = useState(false);
   const [busy, wait] = useState(false);
-  const request = useRef<AbortController>();
+  const request = useRef<AbortController | undefined>(undefined);
   const load = useCallback(async () => {
     if (request.current) return;
     const controller = (request.current = new AbortController());

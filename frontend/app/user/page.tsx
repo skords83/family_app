@@ -6,8 +6,8 @@ import { useLegacyList } from '@/hooks/useLegacyList';
 import { useDonetickBoard } from '@/hooks/useDonetickBoard';
 import { DonetickPilot } from '@/components/DonetickPilot';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { useRouter, useParams } from 'next/navigation';
+import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useSSE } from '@/hooks/useSSE';
 import { useIdleTimer } from '@/hooks/useIdleTimer';
 
@@ -149,9 +149,15 @@ function WeekStreak({
 }
 
 export default function UserPage() {
+  return <Suspense fallback={null}><Profile /></Suspense>;
+}
+function Profile() {
+  const id = useSearchParams().get('id') ?? '';
+  if (!/^[a-zA-Z0-9_-]{1,80}$/.test(id)) return <a href="/">Zum Dashboard</a>;
+  return <User key={id} userId={id}/>;
+}
+function User({userId}: {userId:string}) {
   const router = useRouter();
-  const params = useParams();
-  const userId = params?.id as string;
 
   const board = useDonetickBoard();
   const [practiceScan, setPracticeScan] = useState(0);
