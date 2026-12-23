@@ -17,6 +17,12 @@ COPY . .
 # Ensure public directory exists
 RUN mkdir -p /app/public
 
+# Build metadata for the parent system overview (the context has no .git).
+ARG GIT_COMMIT=
+ARG BUILD_DATE=
+ARG APP_VERSION=
+ENV GIT_COMMIT=$GIT_COMMIT BUILD_DATE=$BUILD_DATE APP_VERSION=$APP_VERSION
+
 # Build the Next.js app
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build

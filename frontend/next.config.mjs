@@ -1,4 +1,5 @@
 import withPWA from '@ducanh2912/next-pwa';
+import { buildInfo } from './buildInfo.mjs';
 
 const pwa = withPWA({
   dest: 'public',
@@ -64,6 +65,8 @@ const pwa = withPWA({
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: 'standalone',
+  // Inlined at build time; shown only in the parent system overview.
+  env: buildInfo(),
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: '**' },

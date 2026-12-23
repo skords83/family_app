@@ -1,5 +1,5 @@
 'use client';
-import { chronological, TaskIcon } from '@/components/TaskPresentation';
+import { TaskList, type DailyRow } from '@/components/DashboardTaskList';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
@@ -80,100 +80,6 @@ const PASTELS: Record<string, string> = {
   '#ec4899': '#fdf2f8',
   '#6366f1': '#eef2ff',
 };
-
-type DailyRow = TaskInstance & { pending?: boolean; date?: string };
-function TaskList({
-  rows,
-  clock,
-  today,
-  remote,
-}: {
-  rows: DailyRow[];
-  clock: string;
-  today?: string;
-  remote: boolean;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [height, setHeight] = useState(180);
-  useEffect(() => {
-    const node = ref.current;
-    if (!node) return;
-    const observer = new ResizeObserver(([entry]) => setHeight(Math.floor(entry.contentRect.height)));
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
-  const rowHeight = Math.min(36, Math.max(25, Math.floor(height / Math.max(1, rows.length))));
-  const limit =
-    rows.length * rowHeight <= height ? rows.length : Math.max(0, Math.floor((height - 21) / rowHeight));
-  const status = (t: DailyRow) =>
-    t.pending
-      ? 'Wartet auf Eltern'
-      : today && t.date && t.date < today
-        ? 'Nachholen'
-        : t.due_time && clock > t.due_time
-          ? 'Abgelaufen'
-          : t.available_from && clock < t.available_from
-            ? 'ab ' + t.available_from
-            : '';
-  const ordered = [...rows].sort(chronological);
-  // Keep actionable tasks visible on short displays, preserving time order.
-  const visible =
-    ordered.length > limit
-      ? [...ordered]
-          .sort(
-            (a, b) =>
-              Number(a.pending || status(a) === 'Abgelaufen') -
-              Number(b.pending || status(b) === 'Abgelaufen'),
-          )
-          .slice(0, limit)
-          .sort(chronological)
-      : ordered;
-  return (
-    <div ref={ref} className="min-h-0 flex-1 overflow-hidden">
-      {visible.map((t) => {
-        const label = status(t),
-          locked = label.startsWith('ab ');
-        return (
-          <div
-            key={t.id}
-            className="flex items-center gap-2"
-            style={{
-              height: rowHeight,
-              fontSize: 'clamp(14px,1.08vw,20px)',
-              color: locked ? '#545052' : '#242127',
-            }}
-          >
-            <TaskIcon title={t.title} />
-            <span className="flex-1 truncate" title={t.title}>
-              {t.title}
-            </span>
-            <span
-              className="shrink-0 flex items-center gap-1"
-              style={{ fontSize: '0.88em', color: t.pending ? '#834b14' : '#545052' }}
-            >
-              {locked && (
-                <svg
-                  aria-label="Gesperrt"
-                  width="15"
-                  height="16"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                >
-                  <rect x="2.5" y="7" width="11" height="8" rx="2" />
-                  <path d="M5 7V4a3 3 0 016 0v3" />
-                </svg>
-              )}
-              {label || (remote ? t.due_time && 'bis ' + t.due_time : t.points + ' Pkt.')}
-            </span>
-          </div>
-        );
-      })}
-      {limit < rows.length && <div className="text-sm font-semibold">+ {rows.length - limit} weitere</div>}
-    </div>
-  );
-}
 
 // Avatar mit Fortschritts-Ring — das einzige Fortschritts-Signal pro Person
 function AvatarRing({ user, pct, size = 56 }: { user: User; pct: number; size?: number }) {
