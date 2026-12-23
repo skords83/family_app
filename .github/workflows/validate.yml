@@ -86,8 +86,8 @@ jobs:
           --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 2s --health-retries 30
     env:
       PG_URL: postgresql://postgres:ci-only-disposable@127.0.0.1:5432/postgres
-      # The tests are written for Europe/Berlin. The production container sets no TZ (UTC);
-      # see the separate, non-blocking UTC pass and docs/ci-cd.md (open point).
+      # Production runs with TZ=Europe/Berlin. A second, blocking pass runs everything under UTC
+      # (calendar recurrence must not depend on the process timezone).
       TZ: Europe/Berlin
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -119,9 +119,8 @@ jobs:
           # Every test must have run: no skips allowed in this pass.
           grep -qE '^# skipped 0$' ../test-results/backend-postgres.tap
           grep -qE '^# fail 0$' ../test-results/backend-postgres.tap
-      - name: Regression tests under TZ=UTC like the production container (known finding, non-blocking)
+      - name: Regression tests under TZ=UTC (timezone independence)
         working-directory: backend
-        continue-on-error: true
         env:
           TZ: UTC
         run: |
