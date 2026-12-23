@@ -34,8 +34,8 @@ Tag v<version> ─▶ release.yml ──▶ validate ▶ publish <version> (kein
 - `frontend`: Installation isoliert aus `frontend/package-lock.json`, denn `frontend/` ist auch ein Workspace des Root-Pakets, dessen Lockfile noch React 18 pinnt. Danach TypeScript und Vitest im Checkout.
 - `backend`: Root-Lockfile, `tsc` für shared und backend, Regressionstests (Europe/Berlin), **alle DB-Tests gegen einen PostgreSQL-16-Service-Container** (`TEST_PGLITE=1 TEST_PG_URL=…`, `backend/test/database.cjs`: eine eigene Datenbank pro Testinstanz, null Skips sind Pflicht), dazu der Heizungs-Warteschlangentest über `TEST_HEATING_PG_URL` und ein nicht blockierender UTC-Durchlauf (siehe offene Punkte).
 - `images`: Build beider Images (linux/amd64), Container-Smoke (`scripts/ci/smoke-frontend.sh`, `scripts/ci/smoke-backend.sh`), Browser-Smoke gegen den laufenden Container (Playwright, synthetische API), Trivy (`scripts/ci/scan-images.sh`). Danach Export der getesteten Images als Artefakt.
-- `publish-test` (nur manuell mit `publish_test_images=true`): Tags `test-<sha12>-<run_id>`. Andere Tags kann dieser Job nicht schreiben.
-- Kein SSH, keine Secrets außer `GITHUB_TOKEN` (nur im Publish-Job mit `packages: write`), alle Actions per Commit-SHA gepinnt, Checkout ohne gespeicherte Credentials.
+- Test-Images: eigener Workflow `test-images.yml` (nur manuell, nicht auf `main`), Tags `test-<sha12>-<run_id>`. `validate.yml` selbst hat nur Leserechte.
+- Kein SSH, keine Secrets außer `GITHUB_TOKEN` (`packages: write` nur in den Publish-Jobs von `release.yml` und `test-images.yml`), alle Actions per Commit-SHA gepinnt, Checkout ohne gespeicherte Credentials.
 
 **`.github/workflows/release.yml`** ersetzt `docker-publish.yml`:
 - `publish` lädt das Artefakt aus dem Validierungslauf, prüft die Image-IDs und pusht. **Veröffentlicht werden die bytegleichen, getesteten Images**, kein zweiter Build.
@@ -104,7 +104,9 @@ Migrationen laufen nie automatisch. Steigt `de.skords.family.schema`, verweigert
 
 ## 7. Offene Punkte und Risiken
 
-- **Kalender unter UTC**: `calendar-visibility.test.cjs` („A deleted Friday …“) schlägt unter `TZ=UTC` fehl (Wiederholungstermine um 1 h verschoben, abgesagte Stunde bleibt sichtbar). Unter Europe/Berlin besteht der Test. Der produktive Container setzt kein `TZ`. Das betrifft vermutlich schon heute den Stundenplan in Produktion. Der Befund ist vorher vorhanden (Code seit RC4 unverändert) und in CI als nicht blockierender Schritt sichtbar. Gegenmaßnahme: Fix in `parseICSEvents` oder `TZ: Europe/Berlin` in der Compose, gesondert freizugeben.
+- **Kalender unter UTC**: `calendar-visibility.test.cjs` („A deleted Friday …“) schlägt unter `TZ=UTC` fehl (Wiederholungstermine um 1 h verschoben, abgesagte Stunde bleibt sichtbar). Der produktive Container setzt kein `TZ` und läuft deshalb in UTC. Der Befund ist vorher vorhanden (Code seit RC4 unverändert).
+  **Geprüfter Fix:** `TZ: Europe/Berlin` für den Backend-Dienst (`deploy/sleipnir/compose.tz.proposal.diff`, eine Zeile). `scripts/ci/smoke-backend.sh` weist im echten `scratch`-Image nach, dass Node die Zeitzone ohne zoneinfo über das eingebaute ICU auflöst, dass der Kalendertest ohne `TZ` fehlschlägt und mit `TZ=Europe/Berlin` besteht.
+  Nebenwirkungen, beabsichtigt: Der Cron `generateDailyTasks` (`'5 0 * * *'`, ohne timezone-Option) läuft dann wie kommentiert um 00:05 Berliner Zeit statt um 01:05/02:05. Kontakte und Müll laufen um 03:10 Berliner Zeit statt UTC. Das „heute“ in `widgets/weather.ts` (`getDate()`) stimmt dann auch zwischen 23 und 01 Uhr. Heizung, Punkte, Donetick und Schulkalender nutzen ein explizites `APP_TZ` und ändern sich nicht. Die Einführung ist getrennt vom Image-Wechsel freizugeben, damit beides einzeln zurückgenommen werden kann.
 - **Google Fonts beim Build**: `next/font/google` (Inter) wird beim Build geladen. Bei Ausfall bricht der Build ab, Bytes können variieren. Gegenmaßnahme: Schrift vendoren (`next/font/local`).
 - **Busybox-APKs im Backend-Build** kommen per `ADD --checksum` vom Alpine-CDN. Wenn Alpine r13 ersetzt, schlägt der Build fehl (sicher, aber blockierend). Dann Basisimage-Digest und APK-Versionen gemeinsam aktualisieren.
 - **Root-Lockfile** enthält für den Frontend-Workspace veraltete Einträge (React 18.3.1). Es wird nur für das Backend benutzt. Bereinigen, sobald es passt.

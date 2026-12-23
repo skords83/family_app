@@ -34,6 +34,19 @@ check(not any(k.startswith("HEATING") or k in ("DATABASE_URL","JWT_SECRET") for 
 print("PASS Image-Konfiguration: amd64, 1000:1000, Schema "+schema+", keine Heizungs-Defaults im Image")
 ' "$rev" "$schema"
 
+# 1b. Proposed compose fix TZ=Europe/Berlin, verified inside the real image (scratch, no zoneinfo:
+#     Node resolves TZ through its bundled ICU data). Known calendar finding fails under UTC.
+caltest(){ docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+  -v "$repo/backend/test:/app/backend/test:ro" "$@" "$image" /usr/local/bin/node --test \
+  --test-name-pattern='A deleted Friday' test/calendar-visibility.test.cjs >/dev/null 2>&1; }
+tzprobe(){ docker run --rm --network none "$@" "$image" /usr/local/bin/node -e \
+  "const d=new Date(Date.UTC(2026,11,23,23,30));process.stdout.write(Intl.DateTimeFormat().resolvedOptions().timeZone+' '+d.getDate()+' '+d.getHours())"; }
+[[ $(tzprobe) == 'UTC 23 23' ]] || { echo "FAIL TZ-Probe ohne TZ: $(tzprobe)"; exit 1; }
+[[ $(tzprobe -e TZ=Europe/Berlin) == 'Europe/Berlin 24 0' ]] || { echo "FAIL TZ-Probe Europe/Berlin: $(tzprobe -e TZ=Europe/Berlin)"; exit 1; }
+if caltest; then echo 'INFO Kalendertest besteht jetzt auch ohne TZ (Befund behoben?)'; else echo 'PASS Kalenderbefund ohne TZ reproduziert (wie Produktion heute)'; fi
+caltest -e TZ=Europe/Berlin || { echo 'FAIL Kalendertest mit TZ=Europe/Berlin im Image'; exit 1; }
+echo 'PASS TZ=Europe/Berlin wirkt im scratch-Image (ICU) und behebt den Kalenderbefund'
+
 # 2. Disposable database, set up exactly like production (RC3 bootstrap, separate roles)
 docker network create --internal --subnet $subnet.0/24 "$net" >/dev/null
 docker run -d --name family-ci-pg-$$ --network "$net" --ip $subnet.5 \

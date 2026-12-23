@@ -1,7 +1,7 @@
 # Validation: type checks, tests, PostgreSQL integration tests, static export,
 # image build, container smoke tests and security scan.
-# Never deploys, never uses SSH, never writes production tags. Optional test images
-# are pushed only as ghcr.io/<owner>/family-{frontend,backend}:test-<sha12>-<run>.
+# Never deploys, never uses SSH, never writes to GHCR (read-only token).
+# Test images: .github/workflows/test-images.yml (manual, test-* tags only).
 name: Validate
 
 on:
@@ -10,11 +10,6 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      publish_test_images:
-        description: 'Test-Images (Tag test-<sha12>-<run>) nach GHCR veröffentlichen'
-        type: boolean
-        default: false
   workflow_call:
     outputs:
       app_version:
@@ -240,38 +235,3 @@ jobs:
           path: ${{ runner.temp }}/images/
           retention-days: 14
           compression-level: 0
-
-  publish-test:
-    name: Publish test images (test-* tags only)
-    needs: images
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_test_images
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: tested-images
-          path: images
-      - name: Push test tags
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -eu
-          (cd images && sha256sum -c images.tar.gz.sha256)
-          gunzip -c images/images.tar.gz | docker load
-          owner=$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
-          tag=test-${GITHUB_SHA:0:12}-${GITHUB_RUN_ID}
-          [[ $tag == test-* ]]
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          for n in frontend backend; do
-            ref=ghcr.io/$owner/family-$n:$tag
-            docker tag family-$n:ci "$ref"
-            docker push "$ref" | tail -1
-            digest=$(docker image inspect "$ref" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep "^ghcr.io/$owner/family-$n@")
-            echo "| family-$n | \`$tag\` | \`$digest\` |" >> "$GITHUB_STEP_SUMMARY"
-            echo "$n $ref $digest"
-          done
-          docker logout ghcr.io
