@@ -11,7 +11,7 @@
 
 Die Abnahme lief unter Next 14. Vergleichsscreenshots bei 1024×600 und 1280×800 (`nachweis/vergleich/`,
 links Runde 2, Mitte rc5-ux-1, rechts Abweichungen in Rot) zeigen identische Seitenhöhen und Positionen.
-Abweichungen gibt es nur im Text-Antialiasing und bei den Webfont-Icons (unter 1,5 % der Pixel), keine Layoutverschiebung.
+Abweichungen gibt es nur bei der Glyphen-Darstellung halbfetter Schrift und bei den Webfont-Icons (0,6–1,7 % der Pixel, Werte in `nachweis/vergleich/abweichungen.txt`), keine Layoutverschiebung.
 Nach dem Wechsel trotzdem einmal am Küchendisplay ansehen.
 
 ## Rollback
