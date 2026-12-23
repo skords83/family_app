@@ -1,0 +1,254 @@
+# Validation: type checks, tests, PostgreSQL integration tests, static export,
+# image build, container smoke tests and security scan.
+# Never deploys, never uses SSH, never writes production tags. Optional test images
+# are pushed only as ghcr.io/<owner>/family-{frontend,backend}:test-<sha12>-<run>.
+name: Validate
+
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish_test_images:
+        description: 'Test-Images (Tag test-<sha12>-<run>) nach GHCR veröffentlichen'
+        type: boolean
+        default: false
+  workflow_call:
+    outputs:
+      app_version:
+        value: ${{ jobs.images.outputs.app_version }}
+      frontend_id:
+        value: ${{ jobs.images.outputs.frontend_id }}
+      backend_id:
+        value: ${{ jobs.images.outputs.backend_id }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_call' && github.ref != 'refs/heads/main' }}
+
+env:
+  NODE_VERSION: '24.24.0'
+  POSTGRES_IMAGE: docker.io/library/postgres:16-alpine@sha256:a21b89cba8b1d2fde2c32d6bf5b50d540ab370ac05e93dfc63ad36a8893341ae
+
+jobs:
+  frontend:
+    name: Frontend (TypeScript, Vitest)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: TypeScript
+        run: npx tsc --noEmit -p .
+      - name: Vitest
+        run: npx vitest run --reporter=default --reporter=junit --outputFile.junit=../test-results/frontend-junit.xml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: frontend-tests
+          path: test-results/
+          retention-days: 14
+
+  backend:
+    name: Backend (TypeScript, Regression, PostgreSQL)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: docker.io/library/postgres:16-alpine@sha256:a21b89cba8b1d2fde2c32d6bf5b50d540ab370ac05e93dfc63ad36a8893341ae
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-only-disposable
+          POSTGRES_DB: postgres
+        ports: ['127.0.0.1:5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 2s --health-retries 30
+    env:
+      PG_URL: postgresql://postgres:ci-only-disposable@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: TypeScript (shared, backend)
+        run: |
+          node node_modules/typescript/bin/tsc -p shared
+          node node_modules/typescript/bin/tsc -p backend
+      - name: Regression tests (without database)
+        working-directory: backend
+        run: |
+          mkdir -p ../test-results
+          node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=../test-results/backend-unit.xml test/
+      - name: Database tests against isolated PostgreSQL 16
+        working-directory: backend
+        env:
+          TEST_PGLITE: '1'
+          TEST_PG_URL: ${{ env.PG_URL }}
+        run: |
+          set -o pipefail
+          node --test --test-concurrency=1 --test-timeout=180000 --test-reporter=tap test/ | tee ../test-results/backend-postgres.tap
+          # Every test must have run: no skips allowed in this pass.
+          grep -qE '^# skipped 0$' ../test-results/backend-postgres.tap
+          grep -qE '^# fail 0$' ../test-results/backend-postgres.tap
+      - name: Heating queue against PostgreSQL via TEST_HEATING_PG_URL (schema isolation path)
+        working-directory: backend
+        env:
+          TEST_HEATING_PG_URL: ${{ env.PG_URL }}
+        run: node --test --test-name-pattern='Isolated control queue' test/heatingControl.test.cjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: backend-tests
+          path: test-results/
+          retention-days: 14
+
+  images:
+    name: Images (build, smoke, scan)
+    needs: [frontend, backend]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    outputs:
+      app_version: ${{ steps.meta.outputs.app_version }}
+      frontend_id: ${{ steps.build.outputs.frontend_id }}
+      backend_id: ${{ steps.build.outputs.backend_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build metadata
+        id: meta
+        run: |
+          set -eu
+          epoch=$(git log -1 --format=%ct "$GITHUB_SHA")
+          short=${GITHUB_SHA:0:7}
+          case "$GITHUB_REF" in
+            refs/tags/v*) version=${GITHUB_REF#refs/tags/v} ;;
+            refs/heads/main) version=main-$short ;;
+            *) version=ci-$short ;;
+          esac
+          [[ $version =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]]
+          {
+            echo "app_version=$version"
+            echo "epoch=$epoch"
+            echo "build_date=$(date -u -d "@$epoch" +%Y-%m-%dT%H:%M:%SZ)"
+          } >> "$GITHUB_OUTPUT"
+      - name: Build images (linux/amd64, local)
+        id: build
+        env:
+          APP_VERSION: ${{ steps.meta.outputs.app_version }}
+          BUILD_DATE: ${{ steps.meta.outputs.build_date }}
+          SOURCE_DATE_EPOCH: ${{ steps.meta.outputs.epoch }}
+        run: |
+          set -eu
+          docker buildx build --platform linux/amd64 --load --pull --tag family-frontend:ci \
+            --build-arg APP_VERSION --build-arg GIT_COMMIT="$GITHUB_SHA" --build-arg BUILD_DATE --build-arg SOURCE_DATE_EPOCH \
+            frontend 2>&1 | tee frontend-build.log
+          docker buildx build --platform linux/amd64 --load --pull --tag family-backend:ci -f backend/Dockerfile \
+            --build-arg VCS_REF="$GITHUB_SHA" --build-arg APP_VERSION --build-arg BUILD_DATE \
+            . 2>&1 | tee backend-build.log
+          echo "frontend_id=$(docker image inspect family-frontend:ci --format '{{.Id}}')" >> "$GITHUB_OUTPUT"
+          echo "backend_id=$(docker image inspect family-backend:ci --format '{{.Id}}')" >> "$GITHUB_OUTPUT"
+          docker image ls --format 'table {{.Repository}}:{{.Tag}}\t{{.ID}}\t{{.Size}}' | grep -E 'family-(frontend|backend)'
+      - name: Frontend container smoke test
+        run: scripts/ci/smoke-frontend.sh family-frontend:ci "$GITHUB_SHA" "${{ steps.meta.outputs.app_version }}"
+      - name: Backend container smoke test (isolated PostgreSQL, heating lock)
+        run: scripts/ci/smoke-backend.sh family-backend:ci "$GITHUB_SHA" "$POSTGRES_IMAGE"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Browser smoke test against the container (synthetic API, no backend)
+        working-directory: frontend
+        run: |
+          set -eu
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          cid=$(docker run -d --read-only --cap-drop ALL --security-opt no-new-privileges:true -p 127.0.0.1:31637:3000 family-frontend:ci)
+          trap 'docker rm -f "$cid" >/dev/null' EXIT
+          for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:31637/heating && break; sleep 1; done
+          EXPECT_COMMIT=${GITHUB_SHA:0:7} EXPECT_VERSION="${{ steps.meta.outputs.app_version }}" node tests/static-smoke.cjs
+      - name: Security scan (Trivy)
+        run: |
+          scripts/ci/scan-images.sh family-frontend:ci family-backend:ci "$RUNNER_TEMP/security"
+          cat "$RUNNER_TEMP/security/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Export tested images
+        if: success()
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/images"
+          docker save family-frontend:ci family-backend:ci | gzip -1 > "$RUNNER_TEMP/images/images.tar.gz"
+          (cd "$RUNNER_TEMP/images" && sha256sum images.tar.gz > images.tar.gz.sha256)
+          printf '{"commit":"%s","app_version":"%s","build_date":"%s","frontend_id":"%s","backend_id":"%s"}\n' \
+            "$GITHUB_SHA" "${{ steps.meta.outputs.app_version }}" "${{ steps.meta.outputs.build_date }}" \
+            "${{ steps.build.outputs.frontend_id }}" "${{ steps.build.outputs.backend_id }}" > "$RUNNER_TEMP/images/build-info.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: security-and-build-logs
+          path: |
+            ${{ runner.temp }}/security/
+            frontend-build.log
+            backend-build.log
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tested-images
+          path: ${{ runner.temp }}/images/
+          retention-days: 14
+          compression-level: 0
+
+  publish-test:
+    name: Publish test images (test-* tags only)
+    needs: images
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_test_images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tested-images
+          path: images
+      - name: Push test tags
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          (cd images && sha256sum -c images.tar.gz.sha256)
+          gunzip -c images/images.tar.gz | docker load
+          owner=$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          tag=test-${GITHUB_SHA:0:12}-${GITHUB_RUN_ID}
+          [[ $tag == test-* ]]
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for n in frontend backend; do
+            ref=ghcr.io/$owner/family-$n:$tag
+            docker tag family-$n:ci "$ref"
+            docker push "$ref" | tail -1
+            digest=$(docker image inspect "$ref" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep "^ghcr.io/$owner/family-$n@")
+            echo "| family-$n | \`$tag\` | \`$digest\` |" >> "$GITHUB_STEP_SUMMARY"
+            echo "$n $ref $digest"
+          done
+          docker logout ghcr.io

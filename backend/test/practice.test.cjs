@@ -7,7 +7,7 @@ test(
   'Private goals, consensual start, scoped steps, expiry, approvals, schedule and repeat protection',
   { skip: process.env.TEST_PGLITE !== '1' },
   async (t) => {
-    const { PGlite } = require('@electric-sql/pglite');
+    const { PGlite } = require('./database.cjs');
     const db = new PGlite();
     t.after(() => db.close());
     await db.exec('CREATE TABLE point_events(user_id text,points int,reason text);' + shopSchema);

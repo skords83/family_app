@@ -28,7 +28,7 @@ test(
   'Bonus release, competing reservations, expiry, parent review and one credit per slot',
   { skip: process.env.TEST_PGLITE !== '1' },
   async (t) => {
-    const { PGlite } = require('@electric-sql/pglite');
+    const { PGlite } = require('./database.cjs');
     const db = new PGlite();
     t.after(() => db.close());
     await db.exec('CREATE TABLE point_events(user_id text,points int,reason text);' + shopSchema);

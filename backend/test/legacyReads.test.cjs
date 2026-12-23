@@ -8,7 +8,7 @@ test(
   'Progress-free user reads work without legacy tables and retain balances and NFC privacy',
   { skip: process.env.TEST_PGLITE !== '1' },
   async (t) => {
-    const { PGlite } = require('@electric-sql/pglite');
+    const { PGlite } = require('./database.cjs');
     const db = new PGlite();
     t.after(() => db.close());
     t.mock.method(pool, 'query', (sql, args) => db.query(sql, args));

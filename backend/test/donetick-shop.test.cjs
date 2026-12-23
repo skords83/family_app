@@ -5,7 +5,7 @@ test(
   '10:1, shared reserves, cinema, rollback, replay, refund, private views',
   { skip: process.env.TEST_PGLITE !== '1' },
   async (t) => {
-    const { PGlite } = require('@electric-sql/pglite');
+    const { PGlite } = require('./database.cjs');
     const db = new PGlite();
     t.after(() => db.close());
     process.env.DONETICK_URL = 'https://mock.test';
@@ -172,7 +172,7 @@ test(
 test('Board shows only posted credits matching both child and completion', {
   skip: process.env.TEST_PGLITE !== '1',
 }, async (t) => {
-  const { PGlite } = require('@electric-sql/pglite');
+  const { PGlite } = require('./database.cjs');
   const db = new PGlite();
   await db.exec(require('../dist/db/support').supportSchema);
   t.after(() => db.close());

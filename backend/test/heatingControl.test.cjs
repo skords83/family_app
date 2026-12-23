@@ -109,7 +109,7 @@ test(
     let query, db;
     let simulatedPermission = true;
     if (embedded) {
-      const local = new (require('@electric-sql/pglite').PGlite)();
+      const local = new (require('./database.cjs').PGlite)();
       t.after(() => local.close());
       query = async (sql, args) => {
         const result = await local.query(sql, args);

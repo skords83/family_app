@@ -12,13 +12,14 @@ test('production requires one canonical HTTPS origin', () => {
 });
 for (const upgrade of [false,true]) test('RC3 role separation, rollback and migration, upgrade='+upgrade,
  {skip: process.env.TEST_PGLITE !== '1'}, async t=>{
-  const {PGlite}=require('@electric-sql/pglite');
-  const {pgcrypto}=require('@electric-sql/pglite/contrib/pgcrypto');
-  const db=new PGlite({extensions:{pgcrypto}});
+  const {PGlite}=require('./database.cjs');
+  // A real PostgreSQL test instance (TEST_PG_URL) ships pgcrypto; PGlite needs the contrib module.
+  const db=process.env.TEST_PG_URL ? new PGlite()
+    : new PGlite({extensions:{pgcrypto:require('@electric-sql/pglite/contrib/pgcrypto').pgcrypto}});
   t.after(()=>db.close());
-  // PGlite uses a built-in postgres DB and administrator.
+  // PGlite uses a built-in postgres DB; the bridge creates one database per test. Administrator: postgres.
   const setup=readFileSync(__dirname+'/../rc3/bootstrap.sql','utf8')
-    .replaceAll('family_organizer','postgres').replaceAll("'family'","'postgres'");
+    .replaceAll('family_organizer',db.database ?? 'postgres').replaceAll("'family'","'postgres'");
   const client={query: (sql,args)=> args ? db.query(sql,args) : db.exec(sql)};
   if(upgrade){
     await db.exec(migrationSQL);

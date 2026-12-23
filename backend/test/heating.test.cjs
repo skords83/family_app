@@ -83,7 +83,7 @@ test(
   'Heating API isolation, authentication, rate limit, atomic monotonic updates and rollback',
   { skip: process.env.TEST_PGLITE !== '1' },
   async (t) => {
-    const db = new (require('@electric-sql/pglite').PGlite)();
+    const db = new (require('./database.cjs').PGlite)();
     t.after(() => db.close());
     await db.exec(heatingSchema);
     await db.exec(heatingSchema);

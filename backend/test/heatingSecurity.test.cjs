@@ -47,7 +47,7 @@ test('Only immediate configured Traefik peer can supply forwarding metadata', as
 });
 test('P0 admission, immutable history, bounded parser and null command', async (t) => {
   if (process.env.TEST_PGLITE !== '1') return t.skip('requires TEST_PGLITE=1');
-  const db = new (require('@electric-sql/pglite').PGlite)();
+  const db = new (require('./database.cjs').PGlite)();
   t.after(() => db.close());
   await db.exec(controlSchema + 'CREATE TABLE users(id uuid PRIMARY KEY,role text);');
   const actor = randomUUID();

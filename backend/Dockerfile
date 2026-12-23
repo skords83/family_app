@@ -59,7 +59,18 @@ RUN --network=none set -eu; mkdir -p /runtime/lib /runtime/usr/lib /runtime/usr/
 
 FROM scratch AS runner
 ARG VCS_REF
-LABEL org.opencontainers.image.revision=$VCS_REF
+ARG APP_VERSION=unversioned
+ARG BUILD_DATE=
+# de.skords.family.schema must equal the family_schema version written by src/db/migration.ts
+# (checked in CI). Deployments compare it with the database before switching images.
+LABEL org.opencontainers.image.title=family-backend \
+      org.opencontainers.image.source=https://github.com/skords83/family_app \
+      org.opencontainers.image.revision=$VCS_REF \
+      org.opencontainers.image.version=$APP_VERSION \
+      org.opencontainers.image.created=$BUILD_DATE \
+      org.opencontainers.image.base.name=docker.io/library/node:24.24.0-alpine3.25 \
+      org.opencontainers.image.base.digest=sha256:315dfd2667ee8871f17e3ff68ceb3712a85c42f50356853103d1d341e7b5fb70 \
+      de.skords.family.schema=3
 COPY --from=production /runtime/ /
 COPY --from=production /app /app
 ENV NODE_ENV=production PORT=3001 PATH=/usr/local/bin HOME=/tmp

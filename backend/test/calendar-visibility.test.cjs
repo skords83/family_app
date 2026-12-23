@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const express = require('express');
 
 test('Calendar visibility, cache isolation and parent settings', { skip: process.env.TEST_PGLITE !== '1' }, async t => {
-  const { PGlite } = require('@electric-sql/pglite');
+  const { PGlite } = require('./database.cjs');
   const db = new PGlite();
   t.after(() => db.close());
   const { schema } = require('../dist/db/schema');
