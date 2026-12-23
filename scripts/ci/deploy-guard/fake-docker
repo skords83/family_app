@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Stand-in for `docker` used by test-deploy-guard.sh. Never touches a real container.
+
+`compose config` renders the stack: through the real Docker Compose when REAL_DOCKER is set
+(CI), otherwise with a small interpolation of ${VAR}, ${VAR:-x}, ${VAR-x}, ${VAR:?m}, ${VAR?m}.
+`compose up` "starts" backend/frontend by recording the rendered image and environment in
+$FAKE_STATE/running.json. Every call is appended to $FAKE_STATE/calls.log.
+
+Knobs (environment): FAKE_SCHEMA (DB schema, default 3), FAKE_UP_FAIL=1 (up fails),
+FAKE_UNHEALTHY=1 (containers report unhealthy). Image metadata comes from
+$FAKE_STATE/images.json {ref: {id, user, labels}}.
+"""
+import json, os, re, subprocess, sys
+
+state = os.environ["FAKE_STATE"]
+args = sys.argv[1:]
+with open(os.path.join(state, "calls.log"), "a") as f:
+    f.write(" ".join(args) + "\n")
+
+
+def load(name, default):
+    try:
+        with open(os.path.join(state, name)) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return default
+
+
+def save(name, data):
+    with open(os.path.join(state, name), "w") as f:
+        json.dump(data, f)
+
+
+def compose_opts(a):
+    """Split `compose` global options from the subcommand."""
+    files, env_file, i = [], None, 0
+    while i < len(a) and a[i].startswith("-"):
+        if a[i] == "-f":
+            files.append(a[i + 1])
+        elif a[i] == "--env-file":
+            env_file = a[i + 1]
+        i += 2 if a[i] in ("-f", "--env-file", "--project-name", "--project-directory", "-p") else 1
+    return files, env_file, a[i:]
+
+
+def default_file():
+    for n in ("compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"):
+        if os.path.exists(n):
+            return n
+    sys.exit("no compose file")
+
+
+def parse_env(path):
+    out = {}
+    if path and os.path.exists(path):
+        for line in open(path):
+            line = line.rstrip("\n")
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                out[k.strip()] = v
+    return out
+
+
+def render(files, env_file):
+    files = files or [default_file()]
+    env_file = env_file or ".env"
+    real = os.environ.get("REAL_DOCKER")
+    if real:
+        cmd = [real, "compose", "--project-name", "family"]
+        for f in files:
+            cmd += ["-f", f]
+        cmd += ["--env-file", env_file, "config", "--format", "json"]
+        r = subprocess.run(cmd, capture_output=True, text=True, env={"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "/tmp")})
+        if r.returncode:
+            sys.stderr.write(r.stderr)
+            sys.exit(r.returncode)
+        return json.loads(r.stdout)
+    import yaml
+    env = parse_env(env_file)
+    pat = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:?[-?])([^}]*))?\}")
+
+    def sub(m):
+        k, op, arg = m.group(1), m.group(2), m.group(3) or ""
+        v = env.get(k)
+        unset_or_empty = v is None or (op and op.startswith(":") and v == "")
+        if op in (":-", "-") and unset_or_empty:
+            return arg
+        if op in (":?", "?") and unset_or_empty:
+            sys.stderr.write(f"required variable {k} is missing a value: {arg}\n")
+            sys.exit(1)
+        return v or ""
+
+    def walk(x):
+        if isinstance(x, dict):
+            return {k: walk(v) for k, v in x.items()}
+        if isinstance(x, list):
+            return [walk(v) for v in x]
+        if isinstance(x, str):
+            return pat.sub(sub, x)
+        return x
+
+    data = walk(yaml.safe_load(open(files[0])))
+    for s in data["services"].values():
+        e = s.get("environment")
+        if isinstance(e, dict):
+            s["environment"] = {k: ("" if v is None else str(v)) for k, v in e.items()}
+    return data
+
+
+def compose(a):
+    files, env_file, rest = compose_opts(a)
+    sub = rest[0]
+    running = load("running.json", {})
+    if sub == "config":
+        print(json.dumps(render(files, env_file)))
+    elif sub == "ps":
+        svc = rest[-1]
+        if svc in running:
+            print("cid-" + svc)
+    elif sub == "exec":
+        cmd = " ".join(rest)
+        if "SELECT max(version)" in cmd:
+            print(os.environ.get("FAKE_SCHEMA", "3"))
+        elif "pg_dump" in cmd:
+            print("fake-dump")
+        elif "pg_restore" in cmd:
+            sys.stdin.read()
+            print("1; 2 0 TABLE DATA public users family")
+        else:
+            sys.exit("unexpected exec: " + cmd)
+    elif sub == "up":
+        if os.environ.get("FAKE_UP_FAIL") == "1" and not os.path.exists(os.path.join(state, "up-failed-once")):
+            open(os.path.join(state, "up-failed-once"), "w").close()
+            sys.exit("fake: up failed")
+        cfg = render(files, env_file)
+        for svc in ("backend", "frontend"):
+            s = cfg["services"][svc]
+            env = s.get("environment") or {}
+            running[svc] = {"image": s["image"], "env": [f"{k}={v}" for k, v in env.items()]}
+        save("running.json", running)
+    else:
+        sys.exit("unexpected compose subcommand: " + sub)
+
+
+def image_meta(ref):
+    images = load("images.json", {})
+    if ref not in images:
+        sys.exit(f"Error: No such image: {ref}")
+    return images[ref]
+
+
+def fmt_inspect_container(cid, fmt):
+    svc = cid.removeprefix("cid-")
+    c = load("running.json", {})[svc]
+    if fmt == "{{.State.Health.Status}}":
+        return "unhealthy" if os.environ.get("FAKE_UNHEALTHY") == "1" else "healthy"
+    if fmt == "{{.Image}}":
+        return image_meta(c["image"])["id"]
+    if fmt.startswith("{{range .Config.Env}}"):
+        return "\n".join(c["env"])
+    if "{{.Config.Image}} {{.Image}}" in fmt:
+        return fmt.replace("{{.Config.Image}}", c["image"]).replace("{{.Image}}", image_meta(c["image"])["id"])
+    sys.exit("unexpected inspect format: " + fmt)
+
+
+def fmt_inspect_image(ref, fmt):
+    m = image_meta(ref)
+    if fmt == "{{.Id}}":
+        return m["id"]
+    if fmt == "{{.Config.User}}":
+        return m["user"]
+    lab = re.fullmatch(r'\{\{index \.Config\.Labels "([^"]+)"\}\}', fmt)
+    if lab:
+        return m["labels"].get(lab.group(1), "")
+    sys.exit("unexpected image format: " + fmt)
+
+
+if args[0] == "compose":
+    compose(args[1:])
+elif args[0] == "pull":
+    image_meta(args[-1])
+elif args[0] == "inspect":
+    print(fmt_inspect_container(args[1], args[args.index("--format") + 1]))
+elif args[:2] == ["image", "inspect"]:
+    print(fmt_inspect_image(args[2], args[args.index("--format") + 1]))
+else:
+    sys.exit("unexpected docker call: " + " ".join(args))

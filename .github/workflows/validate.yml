@@ -132,6 +132,13 @@ jobs:
         env:
           TEST_HEATING_PG_URL: ${{ env.PG_URL }}
         run: node --test --test-name-pattern='Isolated control queue' test/heatingControl.test.cjs
+      - name: Deployment safety checks (deploy.sh against fake docker, real compose interpolation)
+        env:
+          REAL_DOCKER: /usr/bin/docker
+        run: |
+          set -o pipefail
+          mkdir -p test-results
+          scripts/ci/test-deploy-guard.sh | tee test-results/deploy-guard.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -188,7 +195,7 @@ jobs:
           docker image ls --format 'table {{.Repository}}:{{.Tag}}\t{{.ID}}\t{{.Size}}' | grep -E 'family-(frontend|backend)'
       - name: Frontend container smoke test
         run: scripts/ci/smoke-frontend.sh family-frontend:ci "$GITHUB_SHA" "${{ steps.meta.outputs.app_version }}"
-      - name: Backend container smoke test (isolated PostgreSQL, heating lock)
+      - name: Backend container smoke test (isolated PostgreSQL, heating lock, production P0 mode)
         run: scripts/ci/smoke-backend.sh family-backend:ci "$GITHUB_SHA" "$POSTGRES_IMAGE"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

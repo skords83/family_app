@@ -59,23 +59,59 @@ docker image inspect localhost/family-backend-rc4:3dfeb4cc2a39ea9388c1cb4ae6c3fb
 # docker image inspect ghcr.io/skords83/family-backend@sha256:<digest> --format '{{index .Config.Labels "de.skords.family.schema"}}'
 ```
 
-## 5. Serverseitige Sperre der Heizungssteuerung
+## 5. Serverseitige Sperre der Heizungs-Aktorausgabe
+
+Produktiver Sollzustand (bewusst so eingerichtet): `HEATING_CONTROL_P0=true`, `HEATING_CONTROL_ENABLED=true`,
+`HEATING_CONTROL_WRITE=false`, `HEATING_CONTROL_RELEASE=disabled`, `HEATING_SOURCE=loki`, gültiges, vom v1-Token
+verschiedenes `FAMILY_HEATING_CONTROL_TOKEN`. Node-RED synchronisiert authentifiziert über
+`/api/smarthome/v2/heating/sync`. Die Aktorausgabe sperren drei voneinander unabhängige Stellen:
+`writing()` verlangt `P0=false` und `WRITE=true`, `enqueue` lehnt deshalb ab, und `synchronize` beantwortet
+im P0-Modus mit `409 p0_history`, sobald `heating_commands` auch nur eine Zeile enthält.
+Ein leeres v2-Token wäre falsch: Das Backend verweigert dann mit `ENABLED=true` den Start
+(`Independent v2 token required`).
 
 ```bash
-# Gerenderte Konfiguration (nur Heizungsschlüssel, Token maskiert):
+# Gerenderte Konfiguration (nur Heizungsschlüssel, Token maskiert, Format- und Gleichheitsprüfung):
+dc config --format json | python3 -Ic 'import json,re,sys
+e={k:("" if v is None else str(v)) for k,v in json.load(sys.stdin)["services"]["backend"]["environment"].items()}
+ok=lambda k: bool(re.fullmatch(r"[-_a-zA-Z0-9]{43}", e.get(k,"")))
+for k in sorted(e):
+  if k.startswith("HEATING"): print(k, e[k])
+for k in ("FAMILY_TELEMETRY_TOKEN","FAMILY_HEATING_CONTROL_TOKEN"): print(k, "<gesetzt, Format ok>" if ok(k) else "<FEHLT/FORMAT FALSCH>")
+print("v2-Token != v1-Token:", e.get("FAMILY_HEATING_CONTROL_TOKEN") != e.get("FAMILY_TELEMETRY_TOKEN"))'
+# Laufender Container (Token nur als gesetzt/leer):
+docker inspect "$(dc ps -q backend)" --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -E '^(HEATING_|TZ=)'
+docker inspect "$(dc ps -q backend)" --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -cE '^FAMILY_HEATING_CONTROL_TOKEN=.{43}$'   # erwartet 1
+# Warteschlange (lesend), erwartet 0:
+dc exec -T postgres psql -X -U family -d family_organizer -tA -c 'SELECT count(*) FROM heating_commands'
+# HTTP von außen ohne Token: erwartet 401 (Route aktiv, Authentifizierung greift vor dem Parsen).
+curl -s -o /dev/null -w '%{http_code}\n' -X POST https://family.skords.de/api/smarthome/v2/heating/sync
+```
+Der `curl` ist ein POST ohne Token und ohne Body. Die Route lehnt ihn ab, bevor sie ihn verarbeitet. 503 hieße, dass das laufende Backend das v2-Token nicht akzeptiert. Dann wäre die Node-RED-Kommunikation schon jetzt gestört.
+
+### 5a. Start-Validierung des neuen Backend-Images mit exakt dieser Konfiguration (isoliert)
+
+Lädt das Release-Image (`docker pull`, ändert keinen laufenden Container) und führt in einem Wegwerf-Container
+ohne Netzwerk nur die Startprüfung `validateHeatingMode` aus. Dieselbe Funktion ruft `dist/index.js` vor dem Lauschen auf.
+Die Werte kommen aus der gerenderten Compose-Konfiguration und liegen nur kurz in einer 0600-Datei unter `/dev/shm`.
+
+```bash
+BE=ghcr.io/skords83/family-backend@sha256:3e0982d069589c71db7055c463af686b67c5944e2bf4bf556fb1220d242bddaa
+docker pull "$BE"
+envf=$(umask 077; mktemp /dev/shm/family-heat.XXXXXX); trap 'rm -f "$envf"' EXIT
 dc config --format json | python3 -Ic 'import json,sys
 e=json.load(sys.stdin)["services"]["backend"]["environment"]
-for k in sorted(e):
-  if k.startswith("HEATING") or k=="FAMILY_HEATING_CONTROL_TOKEN": print(k, "<gesetzt>" if "TOKEN" in k and e[k] else e[k])'
-# Laufender Container:
-docker inspect "$(dc ps -q backend)" --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -E '^(HEATING_|TZ=)' 
-docker inspect "$(dc ps -q backend)" --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -c '^FAMILY_HEATING_CONTROL_TOKEN=$'   # erwartet 1 (leer)
-# Warteschlange (lesend):
-dc exec -T postgres psql -X -U family -d family_organizer -tA -c 'SELECT count(*) FROM heating_commands'
-# HTTP-Prüfung von außen: v2-Sync muss 503 liefern. Leerer Body ohne Token, die Route lehnt vor dem Parsen ab.
-curl -s -o /dev/null -w '%{http_code}\n' -X POST https://family.skords.de/api/smarthome/v2/heating/sync   # erwartet 503
+for k,v in e.items():
+  if k.startswith("HEATING_") or k in ("FAMILY_TELEMETRY_TOKEN","FAMILY_HEATING_CONTROL_TOKEN","NODE_ENV"): print(f"{k}={v}")' > "$envf"
+docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true --user 1000:1000 \
+  --env-file "$envf" --entrypoint /usr/local/bin/node "$BE" -e '
+const h=require("/app/backend/dist/lib/heatingPolicy.js");
+h.validateHeatingMode(process.env);
+console.log("Startprüfung OK", "p0="+h.p0(), "writing="+h.writing(), "validMode="+h.validMode());
+if (h.writing() || !h.p0()) process.exit(2);'
+rm -f "$envf"; trap - EXIT
+# erwartet: Startprüfung OK p0=true writing=false validMode=true
 ```
-Der letzte `curl` ist ein POST. Er ändert nichts, weil die Route bei gesperrter Steuerung vor jeder Verarbeitung mit 503 antwortet (CI-Nachweis im Lauf des Merge-Commits). Wer selbst das vermeiden will, lässt ihn weg.
 
 ## 6. Zeitzone (Vorbereitung `compose.tz.proposal.diff`)
 

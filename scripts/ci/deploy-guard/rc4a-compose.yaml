@@ -1,0 +1,129 @@
+# Fixture: the production RC4a compose on Sleipnir as of 2026-12-23 (Dockhand stack "family").
+# TRUSTED_PROXY_IP is replaced by a documentation address and the Traefik labels are left out
+# (not read by deploy.sh). Images, pull_policy and the whole backend environment are verbatim.
+networks:
+  family_net:
+    driver: bridge
+  family_edge:
+    external: true
+    name: family_edge
+volumes:
+  postgres_data: null
+services:
+  postgres:
+    image: postgres:16-alpine
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: family_organizer
+      POSTGRES_USER: family
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD fehlt in .env}
+    volumes:
+    - postgres_data:/var/lib/postgresql/data
+    networks:
+    - family_net
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -U family -d family_organizer
+      interval: 10s
+      timeout: 5s
+      retries: 5
+  backend:
+    image: localhost/family-backend-rc4:3dfeb4cc2a39ea9388c1cb4ae6c3fb553bf09f80
+    pull_policy: never
+    user: 1000:1000
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    read_only: true
+    tmpfs:
+    - /tmp:size=32m,nosuid,nodev,noexec
+    healthcheck:
+      test:
+      - CMD
+      - /usr/local/bin/node
+      - -e
+      - require('node:http').get('http://127.0.0.1:3001/api/health',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 45s
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://family_app:${FAMILY_APP_PASSWORD_URI:?App password required}@postgres:5432/family_organizer
+      CALDAV_URL: ${CALDAV_URL}
+      CALDAV_USER: ${CALDAV_USER}
+      CALDAV_PASS: ${CALDAV_PASS}
+      CARDDAV_URL: ${CARDDAV_URL}
+      DONETICK_ENABLED: ${DONETICK_ENABLED:-false}
+      DONETICK_URL: ${DONETICK_URL:-}
+      DONETICK_API_TOKEN: ${DONETICK_API_TOKEN:-}
+      DONETICK_USER_MAP: ${DONETICK_USER_MAP:-}
+      DONETICK_TEST_IDS: ${DONETICK_TEST_IDS:-}
+      DONETICK_WRITE_TOKEN: ${DONETICK_WRITE_TOKEN:-}
+      NORISH_URL: ${NORISH_URL}
+      NORISH_API_KEY: ${NORISH_API_KEY}
+      IMMICH_URL: ${IMMICH_URL}
+      IMMICH_API_KEY: ${IMMICH_API_KEY}
+      IMMICH_SLIDESHOW_ALBUM_ID: ${IMMICH_SLIDESHOW_ALBUM_ID}
+      WEATHER_LAT: ${WEATHER_LAT}
+      WEATHER_LON: ${WEATHER_LON}
+      WASTE_ICAL_URL: ${WASTE_ICAL_URL}
+      ADMIN_PIN: ${ADMIN_PIN}
+      JWT_SECRET: ${JWT_SECRET:?JWT secret required}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-4h}
+      SITE_SESSION_EXPIRES_IN: ${SITE_SESSION_EXPIRES_IN:-30d}
+      ESP32_DEVICE_KEY: ${ESP32_DEVICE_KEY}
+      APPLIANCE_WEBHOOK_SECRET: ${APPLIANCE_WEBHOOK_SECRET}
+      CORS_ORIGIN: https://family.skords.de
+      TRUSTED_PROXY_IP: 192.0.2.1
+      HEATING_CONTROL_P0: 'true'
+      HEATING_CONTROL_ENABLED: 'true'
+      HEATING_CONTROL_WRITE: 'false'
+      FAMILY_HEATING_CONTROL_TOKEN: ${FAMILY_HEATING_CONTROL_TOKEN:?P0 token required}
+      HEATING_CONTROL_RELEASE: disabled
+      HEATING_SOURCE: loki
+      FAMILY_TELEMETRY_TOKEN: ${FAMILY_TELEMETRY_TOKEN:?v1 token required}
+      HA_URL: ${HA_URL}
+      HA_TOKEN: ${HA_TOKEN}
+      NODE_ENV: production
+      PORT: '3001'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      family_net: {}
+      family_edge:
+        aliases:
+        - family-rc4-auth
+  frontend:
+    pull_policy: never
+    image: localhost/family-frontend-static:rc4a-1
+    restart: unless-stopped
+    environment:
+      NEXT_PUBLIC_API_URL: ''
+      BACKEND_URL: http://backend:3001
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+    - family_net
+    - family_edge
+    user: 1001:1001
+    read_only: true
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    healthcheck:
+      test:
+      - CMD
+      - /usr/local/bin/node
+      - -e
+      - require('node:http').get('http://127.0.0.1:3000/heating',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))
+      interval: 10s
+      timeout: 4s
+      retries: 4
+      start_period: 15s
