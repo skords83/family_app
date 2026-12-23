@@ -32,7 +32,7 @@ export function Freshness({ fetched_at, degraded, stale }: { fetched_at?: string
       <span
         style={{ width: 6, height: 6, borderRadius: '50%', background: stale ? '#e0a020' : '#3a9a6e', display: 'inline-block' }}
       />
-      {degraded ? (fetched_at ? 'Abruf gestört' : 'nicht verfügbar') : stale ? 'veraltet' : 'aktuell'}
+      {!fetched_at ? 'nicht verfügbar' : stale ? `möglicherweise veraltet · ${time(fetched_at)}` : 'aktuell'}
     </span>
   );
 }

@@ -30,6 +30,19 @@ const pwa = withPWA({
           request.method === 'DELETE',
         handler: 'NetworkOnly',
       },
+      // Kalender: immer zuerst das Netz, damit gelöschte Termine sofort verschwinden.
+      // StaleWhileRevalidate lieferte jeweils die Antwort des vorherigen Abrufs.
+      // Der Cache dient nur als Offline-Rückfall; das Backend markiert veraltete Daten selbst.
+      {
+        urlPattern: /\/api\/widgets\/calendar(?:\?|$)/,
+        handler: 'NetworkFirst',
+        options: {
+          cacheName: 'calendar-cache',
+          networkTimeoutSeconds: 10,
+          expiration: { maxEntries: 2, maxAgeSeconds: 60 * 60 * 24 },
+          cacheableResponse: { statuses: [200] },
+        },
+      },
       // API GET-Calls: bei Offline letzten Stand zeigen
       {
         urlPattern: /\/api\/.*/,
