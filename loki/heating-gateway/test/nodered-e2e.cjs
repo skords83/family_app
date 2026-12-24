@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 'use strict';
 // Real-time end-to-end run with a real Node-RED runtime (not part of the CI suite):
-//   app HTTP -> backend + queue (PGlite) -> Node-RED with the generated flow -> fake FRITZ!
-//   in place of the actuator node -> getDevice read-back -> sync -> app.
-// Includes a real Node-RED restart (state file, no repeated write) and the NOTAUS button.
+//   app HTTP -> backend + queue (PGlite) -> Node-RED with the generated flow -> the real FRITZ!
+//   write node -> fake FRITZ!Box (HTTP, login + sethkrtsoll) -> getDevice read-back -> sync -> app.
+// Includes a real Node-RED restart (state file, no repeated write), a hanging FRITZ!Box write
+// (no restart, no repeat, other flows keep running, app shows "uncertain") and the NOTAUS button.
 //
 //   NODE_RED_DIR=<dir with node_modules/node-red> TEST_PGLITE=1 node loki/heating-gateway/test/nodered-e2e.cjs
 // Build shared and backend first. Takes about four minutes.
@@ -11,6 +12,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const http = require('node:http');
 const { spawn } = require('node:child_process');
 const { randomUUID, randomBytes } = require('node:crypto');
 const flow = require('../flow.cjs');
@@ -58,20 +60,32 @@ async function main() {
   const api = 'http://127.0.0.1:' + server.address().port + '/api/';
   const cookie = 'family_session=' + backend('dist/middleware/auth').generateSiteSessionToken(parent);
 
-  // Node-RED user dir: Phase 2A tap, the generated tab, a fake FRITZ! in place of the actuator.
+  // Fake FRITZ!Box in this process: MD5 login, sethkrtsoll (mode ok|hang), state for getDevice.
+  const box = { mode: 'ok', writes: 0, reads: 0, state: {} };
+  const fritz = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://x');
+    if (u.pathname === '/__state') {
+      box.reads++;
+      return res.end(JSON.stringify(box.state));
+    }
+    if (u.pathname === '/login_sid.lua')
+      return res.end(`<SessionInfo><SID>${u.searchParams.get('response') ? 'e2e0e2e0e2e0e2e0' : '0000000000000000'}</SID><Challenge>e2e0e2e0</Challenge><BlockTime>0</BlockTime></SessionInfo>`);
+    if (u.pathname === '/webservices/homeautoswitch.lua' && u.searchParams.get('switchcmd') === 'sethkrtsoll') {
+      box.writes++;
+      if (box.mode === 'hang') return;
+      box.state[u.searchParams.get('ain')] = (Number(u.searchParams.get('param')) - 16) / 2 + 8;
+      return res.end('\n');
+    }
+    res.statusCode = 404;
+    res.end();
+  });
+  await new Promise((r) => fritz.listen(0, '127.0.0.1', r));
+  const fritzUrl = 'http://127.0.0.1:' + fritz.address().port;
+
+  // Node-RED user dir: Phase 2A tap fed from the fake box, the generated tab with the real write node.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nr2b-'));
   const stateDir = path.join(dir, 'family-heating-2b');
   const { tab, link } = flow.nodes({ actuator: true, stateDir });
-  const ain = Object.fromEntries(Object.entries(THERMOSTATS).map(([a, id]) => [id, a]));
-  const actuator = tab.find((n) => n.type === 'fritz-thermostat');
-  Object.assign(actuator, {
-    type: 'function',
-    name: 'FAKE FRITZ! setTempTarget',
-    func: "const s = global.get('fake') || {}; s[msg.ain] = msg.payload; global.set('fake', s); global.set('writes', (global.get('writes') || 0) + 1); return null;",
-    outputs: 0,
-    libs: [],
-    wires: [],
-  });
   const next = Math.floor((Date.now() + 4 * 3600000) / 1000);
   const fake = {
     id: 'fa18dec26aff0001',
@@ -79,10 +93,17 @@ async function main() {
     z: flow.PHASE_2A_TAB,
     name: 'FAKE getDevice × 9',
     outputs: 1,
-    libs: [],
-    func: `const s = global.get('fake') || {};
-const ains = ${JSON.stringify(Object.keys(THERMOSTATS))};
-return [ains.map((a) => ({ ain: a, payload: { present: '1', hkr: { tsoll: String((s[a] ?? 19) * 2), errorcode: '0', nextchange: { endperiod: '${next}', tchange: '34' } } } }))];`,
+    libs: [{ var: 'http', module: 'http' }],
+    func: `const ains = ${JSON.stringify(Object.keys(THERMOSTATS))};
+http.get(${JSON.stringify(fritzUrl + '/__state')}, (res) => {
+  let b = '';
+  res.on('data', (d) => (b += d));
+  res.on('end', () => {
+    const s = JSON.parse(b);
+    node.send([ains.map((a) => ({ ain: a, payload: { present: '1', hkr: { tsoll: String((s[a] ?? 19) * 2), errorcode: '0', nextchange: { endperiod: '${next}', tchange: '34' } } } }))]);
+  });
+}).on('error', () => {});
+return null;`,
     wires: [[flow.PHASE_2A_GETDEVICE]],
   };
   const flows = [
@@ -90,16 +111,6 @@ return [ains.map((a) => ({ ain: a, payload: { present: '1', hkr: { tsoll: String
     { id: 'fa18dec26aff0002', type: 'inject', z: flow.PHASE_2A_TAB, name: 'alle 3 s', props: [], repeat: '3', once: true, onceDelay: '1', wires: [[fake.id]] },
     fake,
     { id: flow.PHASE_2A_GETDEVICE, type: 'function', z: flow.PHASE_2A_TAB, name: 'FRITZ! getDevice × 9', func: "return {kind:'fritz',payload:msg.payload,ain:msg.ain}", outputs: 1, libs: [], wires: [[flow.LINK_OUT]] },
-    {
-      id: 'fa18dec26aff0003',
-      type: 'http in',
-      z: flow.PHASE_2A_TAB,
-      url: '/fake/writes',
-      method: 'get',
-      wires: [['fa18dec26aff0004']],
-    },
-    { id: 'fa18dec26aff0004', type: 'function', z: flow.PHASE_2A_TAB, func: "msg.payload = { writes: global.get('writes') || 0 }; return msg;", outputs: 1, libs: [], wires: [['fa18dec26aff0005']] },
-    { id: 'fa18dec26aff0005', type: 'http response', z: flow.PHASE_2A_TAB, wires: [] },
     link,
     ...tab,
   ];
@@ -118,6 +129,9 @@ return [ains.map((a) => ({ ain: a, payload: { present: '1', hkr: { tsoll: String
     FAMILY_2B_DEVICES: IDS.join(','),
     FAMILY_2B_URL: api + 'smarthome/v2/heating/sync',
     FAMILY_HEATING_CONTROL_TOKEN: token,
+    FAMILY_2B_FRITZ_URL: fritzUrl,
+    FAMILY_2B_FRITZ_USER: 'heizung',
+    FAMILY_2B_FRITZ_PASSWORD: secret(),
   };
   for (const k of Object.keys(env)) if (k.startsWith('HEATING_') || k === 'JWT_SECRET' || k === 'FAMILY_TELEMETRY_TOKEN') delete env[k];
   let proc;
@@ -135,7 +149,7 @@ return [ains.map((a) => ({ ain: a, payload: { present: '1', hkr: { tsoll: String
     proc.kill('SIGTERM');
     await new Promise((r) => proc.once('exit', r));
   };
-  const writes = async () => (await (await fetch(`http://127.0.0.1:${port}/fake/writes`)).json()).writes;
+  const writes = async () => box.writes;
   const view = async () => (await fetch(api + 'heating/control', { headers: { cookie } })).json();
   const dev = (v, id) => v.snapshot.devices.find((d) => d.deviceId === id);
   async function until(what, check, ms = 90000) {
@@ -173,9 +187,30 @@ return [ains.map((a) => ({ ain: a, payload: { present: '1', hkr: { tsoll: String
     await start();
     v = await until('Statussync nach Neustart', (v) => v.snapshot && Date.now() - Date.parse(v.receivedAt) < 10000 && v.snapshot.writeEnabled);
     assert.equal(dev(v, 'thermostat_kueche').last, 'confirmed', 'device history survived the restart');
-    assert.equal(await writes(), 0, 'fake counter resets with the process, nothing written again');
+    assert.equal(await writes(), 1, 'nothing written again after the restart');
     say('Neustart: Zustand aus Datei, kein erneuter Schreibvorgang');
 
+    // FRITZ!Box accepts the write but never answers: Node-RED keeps running, the read flow keeps
+    // going, the write is not repeated and the app ends with "uncertain".
+    await sleep(Math.max(0, Date.parse(v.availableAt) - Date.now()) + 1000);
+    v = await view();
+    const pid = proc.pid;
+    box.mode = 'hang';
+    const k2 = dev(v, 'thermostat_kueche');
+    await order({ type: 'setTarget', deviceId: 'thermostat_kueche', targetC: 23, expectedTargetC: k2.targetC, expectedNextAt: k2.nextAt, expectedNextC: k2.nextC });
+    await until('Schreibversuch an die FRITZ!Box', () => box.writes === 2, 30000);
+    const reads = box.reads;
+    await sleep(15000);
+    assert.ok(box.reads >= reads + 3, 'other FRITZ! flows keep running during the hanging write');
+    assert.equal(proc.exitCode, null, 'Node-RED still running');
+    assert.equal(proc.pid, pid);
+    v = await until('Ergebnis "unsicher"', (v) => v.latest?.status === 'uncertain', 240000);
+    assert.equal(box.writes, 2, 'exactly one write request, never repeated');
+    assert.equal(proc.exitCode, null, 'no Node-RED restart');
+    box.mode = 'ok';
+    say('Hängender Schreibvorgang: kein Neustart, keine Wiederholung, App zeigt "unsicher"');
+
+    v = await view();
     await sleep(Math.max(0, Date.parse(v.availableAt) - Date.now()) + 1000);
     await order({ type: 'setVacation', startDate: '2027-02-01', endDate: '2027-02-05' });
     v = await until('Ferienplan', (v) => v.latest?.status === 'stored' && v.snapshot.revision === 1);
@@ -195,6 +230,8 @@ return [ains.map((a) => ({ ain: a, payload: { present: '1', hkr: { tsoll: String
   } finally {
     if (proc && proc.exitCode === null) await stop();
     server.close();
+    fritz.closeAllConnections();
+    fritz.close();
     await local.close();
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(releaseDir, { recursive: true, force: true });
