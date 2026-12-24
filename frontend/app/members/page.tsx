@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import AvatarButton from '@/components/ui/AvatarButton';
 import PageHeader from '@/components/ui/PageHeader';
+import MemberColorPicker from '@/components/ui/MemberColorPicker';
 import { useParentAuth } from '@/hooks/useParentAuth';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? '';
@@ -32,6 +33,7 @@ export default function MembersPage() {
   const [formEmoji, setFormEmoji] = useState(EMOJIS[0]);
   const [formRole, setFormRole] = useState<'parent' | 'child'>('child');
   const [formPhoto, setFormPhoto] = useState<string | null>(null);
+  const [colorValid, setColorValid] = useState(true);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const fetchUsers = useCallback(async () => {
@@ -68,14 +70,19 @@ export default function MembersPage() {
   }
 
   async function handleSave() {
-    if (!formName.trim()) return;
+    if (!formName.trim() || !colorValid) return;
     try {
       if (editUser) {
         // Update existing
         await authFetch(`${API_BASE}/api/users/${editUser.id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: formName, avatar: formEmoji, color: formColor }),
+          // The colour is only sent when it was changed, so a stored value is
+          // never rewritten as a side effect of editing the name or avatar.
+          body: JSON.stringify({
+            name: formName, avatar: formEmoji,
+            ...(formColor !== editUser.color ? { color: formColor } : {}),
+          }),
         });
         if (formPhoto && formPhoto !== editUser.photo) {
           await authFetch(`${API_BASE}/api/users/${editUser.id}/photo`, {
@@ -112,7 +119,6 @@ export default function MembersPage() {
 
   return (
     <div>
-      {pinModal}
       <PageHeader title="Familienmitglieder" variant="page" />
 
       <div className="px-6 pb-6">
@@ -196,7 +202,7 @@ export default function MembersPage() {
           style={{ background: 'rgba(0,0,0,0.35)' }}
           onClick={e => { if (e.target === e.currentTarget) setShowAdd(false); }}
         >
-          <div className="rounded-2xl p-6 w-96 shadow-xl" style={{ background: '#fff' }}>
+          <div className="rounded-2xl p-6 w-96 max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto shadow-xl" style={{ background: '#fff' }}>
             <div className="text-base font-sans font-medium mb-5" style={{ color: '#1a1814' }}>
               {editUser ? 'Mitglied bearbeiten' : 'Mitglied hinzufügen'}
             </div>
@@ -289,20 +295,15 @@ export default function MembersPage() {
 
             {/* Color */}
             <label className="text-[11px] font-sans font-semibold uppercase tracking-wider block mb-2" style={{ color: '#a09d99' }}>Farbe</label>
-            <div className="flex gap-2 mb-5 flex-wrap">
-              {COLORS.map(c => (
-                <button
-                  key={c}
-                  onClick={() => setFormColor(c)}
-                  className="w-8 h-8 rounded-full transition-all"
-                  style={{
-                    background: c,
-                    border: formColor === c ? `3px solid #1a1814` : '3px solid transparent',
-                    transform: formColor === c ? 'scale(1.15)' : 'scale(1)',
-                  }}
-                />
-              ))}
-            </div>
+            <MemberColorPicker
+              value={formColor}
+              onChange={setFormColor}
+              presets={COLORS}
+              onValidityChange={setColorValid}
+              previewName={formName}
+              previewAvatar={formEmoji}
+              previewPhoto={formPhoto}
+            />
 
             <div className="flex gap-2">
               <button
@@ -314,7 +315,8 @@ export default function MembersPage() {
               </button>
               <button
                 onClick={handleSave}
-                className="flex-1 py-2.5 rounded-xl text-sm font-sans font-medium text-white transition-all active:scale-95"
+                disabled={!colorValid}
+                className="flex-1 py-2.5 rounded-xl text-sm font-sans font-medium text-white transition-all active:scale-95 disabled:opacity-50 disabled:active:scale-100"
                 style={{ background: formColor }}
               >
                 {editUser ? 'Speichern' : 'Hinzufügen'}
@@ -324,6 +326,9 @@ export default function MembersPage() {
         </div>
       )}
       </div>
+      {/* After the edit dialog: both use z-50, so the later one is on top and
+          the PIN pad would otherwise sit unreachable behind the dialog. */}
+      {pinModal}
     </div>
   );
 }
