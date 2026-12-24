@@ -6,8 +6,10 @@
 // Variants:
 //   actuator: false (default) - the tab contains no FRITZ! write node at all. Even with every
 //             switch set, nothing can reach a radiator. Writes are simulated in core.js.
-//   actuator: true            - adds one "fritz-thermostat" node (setTempTarget) behind a guard
-//             that re-checks the local configuration for every message.
+//   actuator: true            - adds the FRITZ! write node (fritz-write.js) behind a guard that
+//             re-checks the local configuration for every message. The write node logs in on
+//             its own and never uses the shared "Fritzbox" connection of the other FRITZ! flows:
+//             a failing or hanging write cannot stall them, and nothing is ever written twice.
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -19,7 +21,9 @@ const LINK_OUT = 'fa18dec26b000100'; // lives in the Phase 2A tab
 const STATE_DIR = '/data/family-heating-2b';
 const id = (n) => 'fa18dec26b0000' + n.toString(16).padStart(2, '0');
 
+const WRITE_WINDOW = 15000; // an actuator message not written within 15 s is dropped
 const coreSource = () => fs.readFileSync(path.join(__dirname, 'core.js'), 'utf8');
+const writerSource = () => fs.readFileSync(path.join(__dirname, 'fritz-write.js'), 'utf8');
 
 // "On Start" of the gateway function node: build the gateway, load the persisted state.
 function initialize(stateDir = STATE_DIR) {
@@ -93,7 +97,8 @@ node.status(gw.status());
 const http = request
   ? { topic: 'sync', url: request.url, method: 'POST', headers: request.headers, payload: request.body, requestTimeout: 10000, followRedirects: false }
   : null;
-const real = acts.filter((a) => !a.simulated).map((a) => ({ deviceId: a.deviceId, ain: a.ain, targetC: a.targetC, kind: a.kind }));
+const notAfter = Date.now() + ${WRITE_WINDOW};
+const real = acts.filter((a) => !a.simulated).map((a) => ({ deviceId: a.deviceId, ain: a.ain, targetC: a.targetC, kind: a.kind, notAfter }));
 return [http, real.length ? real : null];
 `;
 
@@ -107,14 +112,54 @@ const released = s('FAMILY_2B_DEVICES').split(',').map((x) => x.trim());
 const ok =
   s('FAMILY_2B_ENABLED') === 'true' && s('FAMILY_2B_MODE') === 'full' && s('FAMILY_2B_WRITE') === 'true' &&
   s('FAMILY_2B_ACTUATOR') === 'fritz' && released.includes(msg.deviceId) && ains[msg.deviceId] === msg.ain &&
-  Number.isFinite(msg.targetC) && msg.targetC >= 8 && msg.targetC <= 28 && Math.round(msg.targetC * 2) === msg.targetC * 2;
+  Number.isFinite(msg.targetC) && msg.targetC >= 8 && msg.targetC <= 28 && Math.round(msg.targetC * 2) === msg.targetC * 2 &&
+  Number.isFinite(msg.notAfter);
 if (!ok) {
   node.warn('Aktorausgabe verworfen: ' + msg.deviceId);
   node.status({ fill: 'red', shape: 'ring', text: 'verworfen ' + msg.deviceId });
   return null;
 }
 node.status({ fill: 'blue', shape: 'dot', text: msg.deviceId + ' → ' + msg.targetC + ' °C' });
-return { ain: msg.ain, topic: msg.ain, payload: msg.targetC };
+return { deviceId: msg.deviceId, ain: msg.ain, targetC: msg.targetC, notAfter: msg.notAfter };
+`;
+
+// FRITZ! write node. Contained: the handler returns at once, the write resolves to an outcome
+// (see fritz-write.js), the outcome goes to the node status and the log. No retry: the
+// gateway's read-back decides confirmed/uncertain exactly as before.
+const writerInit = () => `// Generated from loki/heating-gateway (family_app repository). Do not edit here.
+const { createWriter } = (() => {
+  const module = { exports: {} };
+${writerSource()}
+  return module.exports;
+})();
+context.set('writer', createWriter({
+  env: (k) => env.get(k),
+  http,
+  https,
+  md5: (buf) => crypto.createHash('md5').update(buf).digest('hex'),
+  now: () => Date.now(),
+  setTimeout,
+  clearTimeout,
+}));
+node.status({});
+`;
+
+const writerCode = `const writer = context.get('writer');
+if (!writer) {
+  node.error('FRITZ!-Schreibpfad nicht bereit, verworfen: ' + msg.deviceId);
+  return null;
+}
+node.status({ fill: 'blue', shape: 'dot', text: msg.deviceId + ' → ' + msg.targetC + ' °C …' });
+writer
+  .write(msg)
+  .then((r) => {
+    const text = r.deviceId + ' ' + r.targetC + ' °C: ' + r.outcome + (r.reason ? ' (' + r.reason + ')' : '') + ', ' + r.ms + ' ms';
+    node.status({ fill: r.outcome === 'sent' ? 'green' : r.outcome === 'not_sent' ? 'yellow' : 'red', shape: 'dot', text });
+    if (r.outcome === 'sent') node.log('FRITZ! ' + text);
+    else node.warn('FRITZ! ' + text + ' – keine Wiederholung, die Rückmessung entscheidet');
+  })
+  .catch(() => {});
+return null;
 `;
 
 function nodes({ actuator = false, stateDir = STATE_DIR } = {}) {
@@ -129,7 +174,8 @@ function nodes({ actuator = false, stateDir = STATE_DIR } = {}) {
       info:
         'Heizungssteuerung der Familien-App (Phase 2B), generiert aus loki/heating-gateway im family_app-Repository.\n\n' +
         'Konfiguration über Umgebungsvariablen des Node-RED-Containers: FAMILY_2B_ENABLED, FAMILY_2B_MODE (p0|full), ' +
-        'FAMILY_2B_WRITE, FAMILY_2B_ACTUATOR (simulated|fritz), FAMILY_2B_DEVICES, FAMILY_HEATING_CONTROL_TOKEN.\n\n' +
+        'FAMILY_2B_WRITE, FAMILY_2B_ACTUATOR (simulated|fritz), FAMILY_2B_DEVICES, FAMILY_HEATING_CONTROL_TOKEN; ' +
+        'mit Aktor zusätzlich FAMILY_2B_FRITZ_URL, FAMILY_2B_FRITZ_USER, FAMILY_2B_FRITZ_PASSWORD.\n\n' +
         'NOTAUS: Knopf "NOTAUS" drücken. Wirkt sofort und bleibt über Neustarts bestehen.\n' +
         (actuator ? 'Variante MIT FRITZ!-Aktor.' : 'Variante OHNE FRITZ!-Aktor: kann keine Heizkörper verstellen.'),
       env: [],
@@ -269,13 +315,22 @@ function nodes({ actuator = false, stateDir = STATE_DIR } = {}) {
   if (actuator)
     list.push({
       id: id(9),
-      type: 'fritz-thermostat',
+      type: 'function',
       z: TAB,
-      name: 'FRITZ! Sollwert setzen',
-      connection: FRITZ_API,
-      action: 'setTempTarget',
+      name: 'FRITZ! Sollwert schreiben',
+      func: writerCode,
+      outputs: 0,
+      timeout: 0,
+      noerr: 0,
+      initialize: writerInit(),
+      finalize: '',
+      libs: [
+        { var: 'http', module: 'http' },
+        { var: 'https', module: 'https' },
+        { var: 'crypto', module: 'crypto' },
+      ],
       ...at(880, 220),
-      wires: [[]],
+      wires: [],
     });
   // In the Phase 2A tab: forwards the existing getDevice messages to this tab.
   const link = {

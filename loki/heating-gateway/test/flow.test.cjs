@@ -33,8 +33,11 @@ test('generated nodes: unique ids, valid wiring, no actuator unless asked', () =
     assert.equal(ids.size, all.length);
     for (const n of all) for (const out of n.wires ?? []) for (const w of out) assert.ok(ids.has(w), n.id + ' -> ' + w);
     assert.ok(all.every((n) => n.type === 'tab' || n.z === flow.TAB || n.id === flow.LINK_OUT));
-    assert.equal(all.filter((n) => n.type === 'fritz-thermostat').length, actuator ? 1 : 0);
-    if (actuator) assert.equal(all.find((n) => n.type === 'fritz-thermostat').action, 'setTempTarget');
+    // The write path is our own node; the shared fritz-api connection (and its call queue used
+    // by every other FRITZ! flow) is never used by this tab.
+    assert.equal(all.filter((n) => n.type === 'fritz-thermostat').length, 0);
+    assert.ok(all.every((n) => n.connection === undefined && !JSON.stringify(n).includes(flow.FRITZ_API)));
+    assert.equal(all.filter((n) => n.name === 'FRITZ! Sollwert schreiben').length, actuator ? 1 : 0);
     assert.ok(!JSON.stringify(all).match(/[-_A-Za-z0-9]{43}/), 'no token in the flow');
   }
 });
@@ -107,11 +110,14 @@ test('function node: status sync, write-ahead persistence, guard in front of FRI
     expiresAt: new Date(Date.now() + 110000).toISOString(),
   };
   const [, acts] = rt.send({ topic: 'sync', statusCode: 200, payload: JSON.stringify({ schemaVersion: 1, gatewayId: 'loki', command: c }) });
-  assert.deepEqual(acts, [{ deviceId: 'thermostat_buero', ain: AIN.thermostat_buero, targetC: 21, kind: 'manual' }]);
+  // Every actuator message carries a deadline: the write path never sends it later.
+  assert.ok(acts[0].notAfter > Date.now() && acts[0].notAfter <= Date.now() + 15000);
+  assert.deepEqual(acts, [{ deviceId: 'thermostat_buero', ain: AIN.thermostat_buero, targetC: 21, kind: 'manual', notAfter: acts[0].notAfter }]);
   const disk = JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8'));
   assert.equal(disk.journal.find((r) => r.commandId === c.commandId).status, 'pending', 'journalled before the output');
   // The guard re-checks the configuration for every message.
-  assert.deepEqual(rt.guard(acts[0]), { ain: AIN.thermostat_buero, topic: AIN.thermostat_buero, payload: 21 });
+  assert.deepEqual(rt.guard(acts[0]), { deviceId: 'thermostat_buero', ain: AIN.thermostat_buero, targetC: 21, notAfter: acts[0].notAfter });
+  assert.equal(rt.guard({ ...acts[0], notAfter: undefined }), null, 'no deadline, no write');
   assert.equal(rt.guard({ ...acts[0], ain: AIN.thermostat_kueche }), null, 'AIN must match the device');
   assert.equal(rt.guard({ ...acts[0], deviceId: 'thermostat_kueche', ain: AIN.thermostat_kueche }), null, 'device not released');
   assert.equal(rt.guard({ ...acts[0], targetC: 40 }), null);
@@ -154,4 +160,83 @@ test('damaged state file: no request is ever sent', (t) => {
   assert.equal(http, null);
   assert.equal(rt.node.last.fill, 'red');
   assert.equal(fs.readFileSync(path.join(dir, 'state.json'), 'utf8'), '{"version":1,', 'damaged file left for inspection');
+});
+
+// The FRITZ! write node as Node-RED runs it (libs as arguments), against a fake FRITZ!Box.
+// A failed or hanging write must end in a status and a warning, never in an exception or an
+// unhandled rejection, and the handler itself returns at once (Node-RED keeps processing).
+test('write node: outcomes as status and log, failures contained, one request per command', async (t) => {
+  const http = require('node:http');
+  const https = require('node:https');
+  const crypto = require('node:crypto');
+  const escaped = [];
+  const onRej = (e) => escaped.push(e);
+  process.on('unhandledRejection', onRej);
+  process.on('uncaughtException', onRej);
+  t.after(() => {
+    process.off('unhandledRejection', onRej);
+    process.off('uncaughtException', onRej);
+  });
+  const box = { mode: 'ok', writes: 0 };
+  const server = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://x');
+    if (u.pathname === '/login_sid.lua')
+      return res.end(`<SessionInfo><SID>${u.searchParams.get('response') ? 'aaaabbbbccccdddd' : '0000000000000000'}</SID><Challenge>a1b2c3d4</Challenge><BlockTime>0</BlockTime></SessionInfo>`);
+    box.writes++;
+    if (box.mode === 'hang') return;
+    if (box.mode === 'http500') res.statusCode = 500;
+    res.end('\n');
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const env = {
+    FAMILY_2B_FRITZ_URL: 'http://127.0.0.1:' + server.address().port,
+    FAMILY_2B_FRITZ_USER: 'heizung',
+    FAMILY_2B_FRITZ_PASSWORD: 'pw',
+  };
+  const { tab } = flow.nodes({ actuator: true });
+  const wn = tab.find((n) => n.name === 'FRITZ! Sollwert schreiben');
+  assert.equal(wn.type, 'function');
+  assert.deepEqual(wn.libs.map((l) => l.module).sort(), ['crypto', 'http', 'https']);
+  const store = new Map();
+  const log = [];
+  const node = { status: (s) => log.push(['status', s]), error: (e) => log.push(['error', e]), warn: (e) => log.push(['warn', e]), log: (e) => log.push(['log', e]) };
+  const context = { get: (k) => store.get(k), set: (k, v) => store.set(k, v) };
+  const envApi = { get: (k) => env[k] };
+  new Function('node', 'context', 'env', 'http', 'https', 'crypto', wn.initialize)(node, context, envApi, http, https, crypto);
+  const run = new Function('msg', 'node', 'context', 'env', 'http', 'https', 'crypto', wn.func);
+  const send = (m) => run(m, node, context, envApi, http, https, crypto);
+  const settle = async (n) => {
+    for (let i = 0; i < 700 && log.filter(([k]) => k === 'log' || k === 'warn').length < n; i++) await new Promise((r) => setTimeout(r, 20));
+  };
+  const msg = (o = {}) => ({ deviceId: 'thermostat_buero', ain: AIN.thermostat_buero, targetC: 21.5, notAfter: Date.now() + 15000, ...o });
+
+  assert.equal(send(msg()), null, 'returns at once');
+  await settle(1);
+  assert.match(log.find(([k]) => k === 'log')[1], /thermostat_buero 21\.5 °C: sent/);
+  assert.equal(log.filter(([k]) => k === 'status').at(-1)[1].fill, 'green');
+
+  for (const mode of ['hang', 'http500']) {
+    box.mode = mode;
+    const before = box.writes;
+    const warns = log.filter(([k]) => k === 'warn').length;
+    assert.equal(send(msg()), null);
+    await settle(log.filter(([k]) => k === 'log' || k === 'warn').length + 1);
+    assert.equal(box.writes - before, 1, mode + ': exactly one write request');
+    const w = log.filter(([k]) => k === 'warn');
+    assert.equal(w.length, warns + 1, mode);
+    assert.match(w.at(-1)[1], /unknown .*keine Wiederholung/);
+    assert.equal(log.filter(([k]) => k === 'status').at(-1)[1].fill, 'red');
+  }
+  assert.ok(!JSON.stringify(log).includes('aaaabbbbccccdddd') && !JSON.stringify(log).includes('"pw"'), 'no secrets logged');
+
+  // Broken runtime pieces: no exception, no rejection.
+  const broken = new Function('msg', 'node', 'context', 'env', 'http', 'https', 'crypto', wn.func);
+  assert.equal(broken(msg(), node, { get: () => undefined }, envApi, http, https, crypto), null, 'not initialised');
+  assert.ok(log.some(([k, m]) => k === 'error' && /nicht bereit/.test(m)));
+  await new Promise((r) => setTimeout(r, 100));
+  assert.deepEqual(escaped, []);
 });

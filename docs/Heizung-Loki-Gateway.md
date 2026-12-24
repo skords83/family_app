@@ -10,7 +10,7 @@ Familien-App (Browser, Eltern-PIN, CSRF, Idempotenzschlüssel)
   ← Loki holt alle 15 s ab: POST /api/smarthome/v2/heating/sync (Bearer-v2-Token, nur ausgehend von Loki)
 Loki / Node-RED, Tab „Familien-App · Steuerung“ (loki/heating-gateway)
   → prüft erneut, journalisiert und speichert vor jeder Ausgabe (/data/family-heating-2b/state.json)
-  → FRITZ! setTempTarget (nur Variante mit Aktor) oder Simulation
+  → eigener FRITZ!-Schreibknoten mit eigener Anmeldung (nur Variante mit Aktor) oder Simulation
   ← Rücklesen über die vorhandenen getDevice-Abfragen aus „Flow 2“ (Abzweig im Tab „Familien-App“)
   → Ergebnis im nächsten Sync: confirmed / rejected / uncertain / overridden / stored
 ```
@@ -41,7 +41,35 @@ Ein Heizkörper wird nur verstellt, wenn **alle** Ebenen freigeben:
 2. **Betreiberdatei** `/etc/family/heating-mode` mit Inhalt `released`. Das Backend liest sie alle 2 s (Mount `/etc/family:/run/family:ro`). Jeder andere Inhalt, eine fehlende oder unlesbare Datei sperren.
 3. **Loki-Konfiguration** (Umgebung des Node-RED-Containers): `FAMILY_2B_ENABLED=true`, `FAMILY_2B_MODE=full`, `FAMILY_2B_WRITE=true`, dazu NOTAUS nicht aktiv und Zustandsdatei schreibbar.
 4. **Gerätefreigabe auf Loki**: `FAMILY_2B_DEVICES` (kommagetrennte IDs, z. B. `thermostat_buero`).
-5. **Aktor vorhanden**: Nur die mit `--actuator` installierte Tab-Variante enthält einen FRITZ!-Schreibknoten. Davor prüft „Aktor-Schutz“ bei jeder Nachricht erneut `FAMILY_2B_ACTUATOR=fritz`, Gerätefreigabe, AIN und Wertebereich.
+5. **Aktor vorhanden**: Nur die mit `--actuator` installierte Tab-Variante enthält einen FRITZ!-Schreibknoten. Davor prüft „Aktor-Schutz“ bei jeder Nachricht erneut `FAMILY_2B_ACTUATOR=fritz`, Gerätefreigabe, AIN, Wertebereich und die Frist des Befehls.
+
+### FRITZ!-Schreibpfad
+
+Der Knoten „FRITZ! Sollwert schreiben“ (`loki/heating-gateway/fritz-write.js`) ersetzt seit 2026-12-24 die Aktion `setTempTarget` von `node-red-contrib-fritzapi`. Grund: Ein isolierter Test auf Loki (Produktions-Image, simulierte FRITZ!Box) zeigte, dass dieser Knoten
+
+- keine Zeitgrenze hat und alle Aufrufe über die gemeinsame Verbindung „Fritzbox“ nacheinander abarbeitet. Ein hängender Schreibbefehl hält alle 27 übrigen FRITZ!-Abfragen auf und kann Minuten später noch ausgeführt werden.
+- den Schreibbefehl nach einer neuen Anmeldung (403, Login-Seite) ein zweites Mal sendet.
+- Fehler nur als „Unhandled rejection“ ins Log schreibt. Einen Neustart von Node-RED löste das im Test nicht aus (bluebird-Promises), kontrolliert ist es trotzdem nicht.
+
+Der eigene Schreibpfad:
+
+- meldet sich für jeden Befehl selbst an (eigene Sitzung, MD5-Challenge-Response, Abmeldung danach) und nutzt die Verbindung „Fritzbox“ der übrigen Flows nicht.
+- sendet genau eine Anfrage `sethkrtsoll`. Es gibt keine Wiederholung und keine Warteschlange: Ein zweiter Befehl während eines laufenden Schreibvorgangs wird verworfen.
+- sendet nichts mehr nach Ablauf der Frist (`notAfter`, 15 s nach der Ausgabe durch das Gateway).
+- begrenzt die Anmeldung auf 5 s je Anfrage und den Schreibvorgang auf 8 s.
+- fängt jeden Fehler ab: `write()` liefert immer ein Ergebnis, nie eine Ausnahme. Das Ergebnis (`sent`, `not_sent`, `unknown` mit Grund) steht im Knotenstatus und im Log. Passwort und Sitzungs-ID kommen dort nicht vor.
+
+Das Ergebnis ist nur eine Information. Ob ein Befehl als bestätigt gilt, entscheidet wie bisher die Rücklesung des Gateways: Stimmt der Sollwert, ist der Befehl `confirmed`, sonst nach 150 s `uncertain` bzw. `overridden`. Ein Schreibvorgang endet nach spätestens rund 18 s, also lange vor dieser Entscheidung.
+
+Zugang auf Loki (Umgebung des Node-RED-Containers, als Dockhand-Secrets wie die Tokens):
+
+| Variable | Inhalt |
+|---|---|
+| `FAMILY_2B_FRITZ_URL` | `http://10.99.1.1` (nur Schema, Host, optional Port) |
+| `FAMILY_2B_FRITZ_USER` | eigener FRITZ!Box-Benutzer nur mit dem Recht „Smart Home“ (empfohlen: `familie-heizung`) |
+| `FAMILY_2B_FRITZ_PASSWORD` | dessen Passwort |
+
+Fehlt eine davon, schreibt der Knoten nichts (`not_sent (config)`).
 
 Ohne `--actuator` und mit `FAMILY_2B_ACTUATOR=simulated` simuliert Loki das Schreiben: Der Sollwert erscheint in App und Rücklesung bis zum nächsten Schaltpunkt, an den Geräten ändert sich nichts.
 
@@ -112,9 +140,10 @@ Das Skript sichert die laufenden Flows nach `~/Dokumente/Backups/loki-nodered/` 
 | Prüfung | Datei | Umfang |
 |---|---|---|
 | Kern | `loki/heating-gateway/test/core.test.cjs` | Konfiguration, P0, Bestätigung, Rücklesen, Ablehnungen, Neustart, Endzeit, Programm, Ferien (Übernahme, Rückgabe, Storno, keine Nachholung, Wochenende) |
-| Flow | `loki/heating-gateway/test/flow.test.cjs` | Knoten, Varianten, Installationsplan (Rückbau exakt), Funktionsknoten mit Datei-Persistenz, Aktor-Schutz, beschädigte Datei |
+| Flow | `loki/heating-gateway/test/flow.test.cjs` | Knoten, Varianten, Installationsplan (Rückbau exakt), Funktionsknoten mit Datei-Persistenz, Aktor-Schutz mit Frist, beschädigte Datei, Schreibknoten wie in Node-RED (Status, Log, eingegrenzte Fehler) |
+| FRITZ!-Schreibpfad | `loki/heating-gateway/test/fritz-write.test.cjs` | Gegen eine simulierte FRITZ!Box über HTTP: AVM-Anmeldung, Kodierung, Anmeldefehler, Nichterreichbarkeit, HTTP 500, Reset, Hänger, Riesenantwort, Tropfantwort, 403/Login-Seite ohne Wiederholung, Frist, parallele Befehle, ungültige Befehle und Konfiguration, defekte HTTP-Bibliothek. Prüft je Fall: höchstens eine Schreibanfrage, Zeitgrenze, keine Ausnahme und keine unbehandelte Rejection, keine Geheimnisse im Ergebnis |
 | Kette | `loki/heating-gateway/test/e2e.test.cjs` | Browser-Aufrufe → Backend → Warteschlange (PGlite) → Gateway → simulierter FRITZ! → Rücklesen. 13 Szenarien inkl. Verbindungsabbruch, Neustart, Offline, Ferien, alle Notabschaltungen, falscher Token |
-| Node-RED | `loki/heating-gateway/test/nodered-e2e.cjs` | Gleiche Kette in Node-RED 5.0.12 in Echtzeit, echter Neustart, NOTAUS |
+| Node-RED | `loki/heating-gateway/test/nodered-e2e.cjs` | Gleiche Kette in Node-RED 5.0.12 in Echtzeit mit dem echten Schreibknoten gegen eine simulierte FRITZ!Box: echter Neustart, hängender Schreibvorgang (kein Neustart, keine Wiederholung, Lese-Flow läuft weiter, App zeigt „unsicher“), NOTAUS |
 | Deployment | `scripts/ci/test-deploy-guard.sh` | 89 Fälle, davon Betriebsarten, Widersprüche, Dateirechte, Vertragslabel, Rollback nur über Images, `family-heating` |
 
 ## Inbetriebnahmeplan
@@ -124,7 +153,7 @@ Jeder Schritt mit Freigabe. Zwischen den Schritten bleibt der vorherige Zustand 
 0. **Vorbereitung (ohne Aktor).** PR mergen (automatisches Deployment, Betriebsart bleibt `p0`). Auf Sleipnir `deploy/sleipnir/install-deploy-user.sh --update`. Auf Loki Umgebung wie oben mit `FAMILY_2B_MODE=p0`, Tab ohne Aktor installieren. Erwartet: App zeigt Steuerstand der 9 Thermostate, v1-Telemetrie unverändert, `family-heating status` konsistent `p0`.
 1. **Ende-zu-Ende ohne Aktorausgabe in Produktion.** Freigabe nötig, weil das Backend dafür schreiben muss. Loki: `FAMILY_2B_MODE=full`, `FAMILY_2B_WRITE=true`, `FAMILY_2B_ACTUATOR=simulated`, `FAMILY_2B_DEVICES=` ein Thermostat. Sleipnir: `family-heating release`. In der App einen Sollwert, eine Endzeit, „Zurück zum Programm“ und einen Ferienplan in der Zukunft testen. Erwartet: „Sollwert bestätigt“ mit simuliertem Wert, an den Geräten keine Änderung (FRITZ!-Oberfläche).
 2. **Ausdrückliche Freigabe** des echten Aktors durch dich, mit Wahl des Heizkörpers. Vorher `adminAuth` auf Loki.
-3. **Ein Heizkörper.** `FAMILY_2B_ACTUATOR=fritz`, `FAMILY_2B_DEVICES=<gewählter Thermostat>`, Tab mit `--actuator` installieren.
+3. **Ein Heizkörper.** FRITZ!Box-Benutzer für den Schreibpfad anlegen, `FAMILY_2B_FRITZ_URL`, `FAMILY_2B_FRITZ_USER`, `FAMILY_2B_FRITZ_PASSWORD` als Dockhand-Secrets setzen. `FAMILY_2B_ACTUATOR=fritz`, `FAMILY_2B_DEVICES=<gewählter Thermostat>`, Tab mit `--actuator` installieren. Knotenstatus „FRITZ! Sollwert schreiben“ ist leer, keine Warnung.
 4. **Prüfung.** Sollwert um 0,5 °C ändern, in der FRITZ!-Oberfläche und in der App „Sollwert bestätigt“ prüfen. Endzeit 1 Stunde testen.
 5. **Reguläres Programm.** „Zurück zum Programm“ auslösen, FRITZ! zeigt wieder den Programmwert.
 6. **Notabschaltung.** NOTAUS auf Loki: App sperrt. Aufheben. `family-heating lock`: App sperrt binnen Sekunden, `status` konsistent `locked`. Danach `family-heating release`.
