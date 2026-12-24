@@ -3,12 +3,21 @@ import { z } from 'zod';
 export const MealSlotSchema = z.enum(['Breakfast', 'Lunch', 'Dinner', 'Snack']);
 export type MealSlot = z.infer<typeof MealSlotSchema>;
 
+/** Norish plans recipes and free-text notes in the same list (`?include=notes`). */
+export const PlannedItemTypeSchema = z.enum(['recipe', 'note']);
+export type PlannedItemType = z.infer<typeof PlannedItemTypeSchema>;
+
 export const PlannedRecipeSchema = z.object({
   id: z.string(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD'),
   slot: MealSlotSchema,
   sortOrder: z.number(),
-  recipeId: z.string(),
+  // Defaults keep entries cached before notes were supported readable.
+  itemType: PlannedItemTypeSchema.default('recipe'),
+  /** Text of a note; null for recipes. */
+  title: z.string().nullable().default(null),
+  /** Null for notes. */
+  recipeId: z.string().nullable(),
   version: z.number(),
   recipeName: z.string().nullable(),
   recipeImage: z.string().nullable(),

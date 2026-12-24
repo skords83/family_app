@@ -5,11 +5,14 @@ import Link from 'next/link';
 import { useClientDateStr } from '@/hooks/useClientDate';
 import { Freshness } from './CalendarWidget';
 import { planMeals, type Slot } from './dayPlan';
+import { isNote, mealName, NoteIcon, NOTE_ICON_BG, NOTE_ICON_COLOR, type MealItemType } from '@/app/meals/mealItem';
 
 interface PlannedRecipe {
   id: string;
   date: string;
   slot: Slot;
+  itemType?: MealItemType;
+  title?: string | null;
   recipeName: string | null;
   imageUrl?: string | null;
 }
@@ -46,8 +49,15 @@ function isStale(fetchedAt?: string, maxAgeMs = 60 * 60 * 1000): boolean {
 
 // The image comes with the plan the dashboard already loaded; only the
 // highlighted meal shows it, and a broken image falls back to the slot icon.
-function Thumb({ url, slot }: { url?: string | null; slot: Slot }) {
+// A meal made only of notes shows the neutral cutlery symbol instead.
+function Thumb({ url, slot, note = false }: { url?: string | null; slot: Slot; note?: boolean }) {
   const [broken, setBroken] = useState(false);
+  if (note && (!url || broken))
+    return (
+      <span className="grid place-items-center rounded-lg flex-shrink-0" style={{ width: 34, height: 34, background: NOTE_ICON_BG, color: NOTE_ICON_COLOR }}>
+        <NoteIcon size={20} />
+      </span>
+    );
   if (!url || broken)
     return (
       <span className="grid place-items-center rounded-lg flex-shrink-0 bg-white" style={{ width: 34, height: 34 }}>
@@ -98,7 +108,7 @@ export default function MealsWidget({ byDate = {}, degraded, fetched_at, loading
       ) : (
         <Link href="/meals" className="block space-y-1">
           {meals.map(({ slot, items, next, past }) => {
-            const names = items.map((r) => r.recipeName ?? '–').join(', ');
+            const names = items.map(mealName).join(', ');
             return next ? (
               <div
                 key={slot}
@@ -106,14 +116,21 @@ export default function MealsWidget({ byDate = {}, degraded, fetched_at, loading
                 className="flex items-center gap-2.5 rounded-xl px-2.5 py-1.5"
                 style={{ background: 'var(--family-surface2)', borderLeft: `3px solid ${SLOT_ICONS[slot].color}` }}
               >
-                <Thumb url={items.find((r) => r.imageUrl)?.imageUrl} slot={slot} />
+                <Thumb
+                  url={items.find((r) => !isNote(r) && r.imageUrl)?.imageUrl}
+                  slot={slot}
+                  note={items.every(isNote)}
+                />
                 <div className="min-w-0 flex-1">
                   <p className="text-[10px] font-sans font-semibold uppercase tracking-wide" style={{ color: '#6b6760' }}>
                     {SLOT_LABELS[slot]}
                   </p>
-                  <p className="font-sans font-semibold leading-tight truncate" style={{ color: '#1a1814', fontSize: 16 }} title={names}>
-                    {names}
-                  </p>
+                  {/* One line per entry: recipes and notes stay equally visible. */}
+                  {items.map((r) => (
+                    <p key={r.id} className="font-sans font-semibold leading-tight truncate" style={{ color: '#1a1814', fontSize: 16 }} title={mealName(r)}>
+                      {mealName(r)}
+                    </p>
+                  ))}
                 </div>
               </div>
             ) : (
@@ -126,7 +143,7 @@ export default function MealsWidget({ byDate = {}, degraded, fetched_at, loading
                 <span className="text-[12px] font-sans flex-shrink-0" style={{ color: '#6b6760', minWidth: 58 }}>
                   {SLOT_LABELS[slot]}
                 </span>
-                <span className="text-[13px] font-sans truncate" style={{ color: '#1a1814' }}>
+                <span className="text-[13px] font-sans line-clamp-2" style={{ color: '#1a1814' }} title={names}>
                   {names}
                 </span>
               </div>

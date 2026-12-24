@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import CalendarWidget from './CalendarWidget';
 import MealsWidget from './MealsWidget';
 import WasteWidget from './WasteWidget';
-import { planCalendarDay, planMeals, startsIn, type DayEvent } from './dayPlan';
+import { planCalendarDay, planMeals, startsIn, type DayEvent, type Slot } from './dayPlan';
 import { calendarFromResponse } from './calendarFeed';
 
 vi.mock('@/hooks/useClientDate', () => ({ useClientDateStr: () => '2026-12-23' }));
@@ -209,4 +209,48 @@ it('waste: bins due tonight are highlighted; missing data takes one quiet line',
   cleanup();
   render(<WasteWidget data={{ active: false, events: [], next: null, fetched_at: '' } as never} />);
   expect(screen.getByText('Müllabfuhr · keine Termine bekannt')).toBeTruthy();
+});
+
+// ── Free-text entries (Norish notes) ─────────────────────────────────────────
+const noteEntry = (slot: Slot, title: string) => ({
+  id: 'note-' + n++, date: today, slot, itemType: 'note' as const, title, recipeName: null, imageUrl: null,
+});
+
+it('meals: a day with only a note is planned, highlighted with the cutlery symbol', () => {
+  const { container } = render(
+    <MealsWidget byDate={{ [today]: { Dinner: [noteEntry('Dinner', 'Essen im Restaurant')] } }}
+      fetched_at={new Date().toISOString()} now={at('17:00')} />,
+  );
+  expect(screen.queryByText('Heute nichts geplant')).toBeNull();
+  const next = container.querySelector('[data-next]') as HTMLElement;
+  expect(within(next).getByText('Essen im Restaurant')).toBeTruthy();
+  expect(next.querySelector('[data-meal-note-icon]')).toBeTruthy();
+  expect(next.querySelector('img')).toBeNull();
+  expect(next.textContent).toBe('AbendEssen im Restaurant');
+});
+
+it('meals: recipe and notes of one meal are listed equally in Norish order', () => {
+  const dinner = [
+    { ...recipe('Dinner', 'Piroggen mit Sauerkraut-Pilz-Füllung', '/api/widgets/meals/image?url=p'), itemType: 'recipe' as const },
+    noteEntry('Dinner', 'Pommes'),
+    noteEntry('Dinner', 'Fischstäbchen'),
+  ];
+  const { container, unmount } = render(
+    <MealsWidget byDate={{ [today]: { Lunch: [recipe('Lunch', 'Linsensuppe')], Dinner: dinner } }}
+      fetched_at={new Date().toISOString()} now={at('17:00')} />,
+  );
+  const next = container.querySelector('[data-next]') as HTMLElement;
+  // Each entry gets its own line, none is cut off behind another.
+  expect([...next.querySelectorAll('p')].map((p) => p.textContent)).toEqual([
+    'Abend', 'Piroggen mit Sauerkraut-Pilz-Füllung', 'Pommes', 'Fischstäbchen',
+  ]);
+  // The recipe image stands for the meal; notes add no image of their own.
+  expect(next.querySelector('img')?.getAttribute('src')).toBe('/api/widgets/meals/image?url=p');
+  expect(next.querySelector('[data-meal-note-icon]')).toBeNull();
+  unmount();
+
+  // Before dinner, the same entries appear in the compact row, unchanged.
+  render(<MealsWidget byDate={{ [today]: { Lunch: [recipe('Lunch', 'Linsensuppe')], Dinner: dinner } }}
+    fetched_at={new Date().toISOString()} now={at('11:00')} />);
+  expect(screen.getByText('Piroggen mit Sauerkraut-Pilz-Füllung, Pommes, Fischstäbchen')).toBeTruthy();
 });

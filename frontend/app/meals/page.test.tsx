@@ -180,3 +180,123 @@ it('changes the date only at local midnight', async () => {
   expect(within(card).getByText('Morgen')).toBeTruthy();
   expect(within(card).queryByText('Souvlaki')).toBeNull();
 });
+
+// ── Free-text entries (Norish notes) ─────────────────────────────────────────
+// Shape of the production entries of 25./26.12.2026.
+function note(id: string, date: string, title: string, sortOrder: number) {
+  return {
+    id, date, slot: 'Dinner', sortOrder, version: 1, itemType: 'note', title,
+    recipeId: null, recipeName: null, recipeImage: null, imageUrl: null, servings: null, calories: null,
+  };
+}
+const piroggen = 'Piroggen mit Sauerkraut-Pilz-Füllung';
+function christmasPlan() {
+  return {
+    '2026-12-25': { Dinner: [note('restaurant', '2026-12-25', 'Essen im Restaurant', 0)] },
+    '2026-12-26': {
+      Dinner: [
+        { ...recipe('piroggen', '2026-12-26', piroggen), itemType: 'recipe', title: null, imageUrl: '/test/piroggen.jpg' },
+        note('pommes', '2026-12-26', 'Pommes', 1),
+        note('fisch', '2026-12-26', 'Fischstäbchen', 2),
+      ],
+    },
+  };
+}
+
+it('shows a day with only a note as planned, with the cutlery symbol and no recipe data', async () => {
+  vi.setSystemTime(new Date(2026, 11, 25, 17));
+  respond(christmasPlan());
+  render(<MealsPage />);
+  const card = await screen.findByRole('region', { name: 'Heute' });
+  const row = await within(card).findByRole('article', { name: 'Essen im Restaurant' });
+  expect(within(card).getByText('Essen im Restaurant')).toBeTruthy();
+  expect(highlightedMeal()?.getAttribute('aria-label')).toBe('Abendessen');
+  expect(row.querySelector('[data-meal-note-icon]')).toBeTruthy();
+  expect(row.querySelector('img')).toBeNull();
+  expect(row.textContent).toBe('Essen im Restaurant');
+  expect(screen.queryByText('Kein Eintrag für heute')).toBeNull();
+});
+
+it('keeps recipe and notes of one meal equal and in Norish order', async () => {
+  vi.setSystemTime(new Date(2026, 11, 26, 8));
+  respond(christmasPlan());
+  render(<MealsPage />);
+  const meal = await screen.findByRole('region', { name: 'Abendessen' });
+  const rows = within(meal).getAllByRole('article');
+  expect(rows.map(row => row.getAttribute('aria-label'))).toEqual([piroggen, 'Pommes', 'Fischstäbchen']);
+  // Dinner is the only meal, so all three get the same highlighted layout.
+  expect(rows.map(row => row.className)).toEqual(['today-highlighted', 'today-highlighted', 'today-highlighted']);
+  expect(within(rows[0]).getByRole('img', { name: piroggen }).getAttribute('src')).toBe('/test/piroggen.jpg');
+  expect(rows[0].textContent).toContain('4 Port. · 500 kcal');
+  for (const row of rows.slice(1)) {
+    expect(row.querySelector('[data-meal-note-icon]')).toBeTruthy();
+    expect(row.querySelector('img')).toBeNull();
+    expect(row.textContent).not.toMatch(/Port\.|kcal|–/);
+  }
+});
+
+it('shows the highlighted note with a cutlery block instead of a recipe image', async () => {
+  vi.setSystemTime(new Date(2026, 11, 26, 17));
+  respond(christmasPlan());
+  render(<MealsPage />);
+  const meal = await screen.findByRole('region', { name: 'Abendessen' });
+  expect(meal.getAttribute('aria-current')).toBe('true');
+  const rows = within(meal).getAllByRole('article');
+  expect(within(rows[0]).getByRole('img', { name: piroggen }).getAttribute('src')).toBe('/test/piroggen.jpg');
+  expect(rows[1].querySelector('[data-meal-note-icon]')).toBeTruthy();
+  expect(rows[1].querySelector('img')).toBeNull();
+  expect(within(rows[1]).getByText('Pommes')).toBeTruthy();
+});
+
+it('lists a future day with only a note as planned in the day tiles', async () => {
+  vi.setSystemTime(new Date(2026, 11, 24, 12));
+  respond(christmasPlan());
+  render(<MealsPage />);
+  const name = await screen.findByText('Essen im Restaurant');
+  const tile = name.closest('div[style*="border-radius: 16px"]') as HTMLElement;
+  expect(within(tile).getByText('25. Dezember')).toBeTruthy();
+  expect(tile.querySelector('[data-meal-note-icon]')).toBeTruthy();
+  expect(within(tile).queryByText(/Port\.|kcal/)).toBeNull();
+  // One entry fills the tile like a single recipe does; the day is not "unplanned".
+  expect(within(tile).getAllByText('Nicht geplant')).toHaveLength(1);
+  expect(within(tile).getByText('Weiterer Slot')).toBeTruthy();
+  const next = screen.getByText('26. Dezember').closest('div[style*="border-radius: 16px"]') as HTMLElement;
+  expect([...next.querySelectorAll('div[style*="Georgia"]')].map(n => n.textContent))
+    .toEqual([piroggen, 'Pommes', 'Fischstäbchen']);
+});
+
+it('tightens a day tile from three entries on, with the meal label once per meal', async () => {
+  vi.setSystemTime(new Date(2026, 11, 24, 12));
+  respond(christmasPlan());
+  render(<MealsPage />);
+  await screen.findByText('Fischstäbchen');
+  const full = document.querySelector('[data-day-tile="2026-12-26"]') as HTMLElement;
+  expect(full.hasAttribute('data-compact')).toBe(true);
+  const entries = [...full.querySelectorAll('[data-meal-entry]')];
+  expect(entries.map(e => e.textContent)).toEqual([
+    `Abend${piroggen}4 Port. · 500 kcal`, 'Pommes', 'Fischstäbchen',
+  ]);
+  const list = entries[0].parentElement as HTMLElement;
+  expect(list.style.getPropertyValue('--today-thumb-size')).toBe('32px');
+  expect(list.style.gap).toBe('4px');
+  // A single entry keeps the previous tile.
+  const single = document.querySelector('[data-day-tile="2026-12-25"]') as HTMLElement;
+  expect(single.hasAttribute('data-compact')).toBe(false);
+  expect(single.querySelector('[data-meal-entry]')!.textContent).toBe('AbendEssen im Restaurant');
+  const singleList = single.querySelector('[data-meal-entry]')!.parentElement as HTMLElement;
+  expect(singleList.style.getPropertyValue('--today-thumb-size')).toBe('');
+  expect(singleList.style.gap).toBe('10px');
+});
+
+it('keeps two entries in a day tile unchanged, each with its meal label', async () => {
+  respond({
+    '2026-12-13': { Dinner: [recipe('a', '2026-12-13', 'Flammkuchen'), recipe('b', '2026-12-13', 'Salat')] },
+  });
+  render(<MealsPage />);
+  await screen.findByText('Salat');
+  const tile = document.querySelector('[data-day-tile="2026-12-13"]') as HTMLElement;
+  expect(tile.hasAttribute('data-compact')).toBe(false);
+  expect([...tile.querySelectorAll('[data-meal-entry]')].map(e => e.textContent)).toEqual([
+    'AbendFlammkuchen4 Port. · 500 kcal', 'AbendSalat4 Port. · 500 kcal',
+  ]);
+});

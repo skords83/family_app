@@ -63,39 +63,72 @@ function norishFetch(path: string, init?: RequestInit): Promise<FetchResponse> {
 
 // ─── Norish API calls ────────────────────────────────────────────────────────
 
+type RawPlannedItem = Omit<PlannedRecipe, 'imageUrl' | 'itemType' | 'title'> & {
+  itemType?: string;
+  title?: string | null;
+};
+
+/**
+ * Brings Norish's planned items (recipes and notes) into the app's shape.
+ * Duplicates (month and week overlap) are dropped, the order is Norish's own
+ * (date, then sortOrder within a slot). A note never carries recipe data:
+ * no image, servings or calories, even if a payload sent some.
+ */
+export function normalizePlannedItems(raw: RawPlannedItem[]): PlannedRecipe[] {
+  const seen = new Set<string>();
+  const unique = raw.filter(item => {
+    if (seen.has(item.id)) return false;
+    seen.add(item.id);
+    return true;
+  });
+  // Stable sort: equal keys keep the order Norish delivered.
+  unique.sort((a, b) => a.date.localeCompare(b.date) || a.sortOrder - b.sortOrder);
+  return unique.map(item => {
+    if (item.itemType === 'note') {
+      return PlannedRecipeSchema.parse({
+        ...item,
+        recipeId: null,
+        recipeName: null,
+        recipeImage: null,
+        imageUrl: null,
+        servings: null,
+        calories: null,
+      });
+    }
+    return PlannedRecipeSchema.parse({
+      ...item,
+      itemType: 'recipe',
+      title: null,
+      imageUrl: proxyImageUrl(item.recipeImage),
+    });
+  });
+}
+
 async function fetchPlannedRecipes(range: 'today' | 'week' | 'month'): Promise<PlannedRecipe[]> {
+  // include=notes: free-text entries come in the same list as recipes.
   if (range !== 'month') {
-    const res: FetchResponse = await norishFetch(`/planned-recipes/${range}`);
+    const res: FetchResponse = await norishFetch(`/planned-recipes/${range}?include=notes`);
     if (!res.ok) throw new Error(`Norish /planned-recipes/${range} → ${res.status}`);
-    const raw = await res.json() as Omit<PlannedRecipe, 'imageUrl'>[];
-    return raw.map(item => PlannedRecipeSchema.parse({ ...item, imageUrl: proxyImageUrl(item.recipeImage) }));
+    return normalizePlannedItems(await res.json() as RawPlannedItem[]);
   }
 
   const [monthRes, weekRes] = await Promise.all([
-    norishFetch('/planned-recipes/month'),
-    norishFetch('/planned-recipes/week'),
+    norishFetch('/planned-recipes/month?include=notes'),
+    norishFetch('/planned-recipes/week?include=notes'),
   ]);
 
   if (!monthRes.ok) throw new Error(`Norish /planned-recipes/month → ${monthRes.status}`);
 
-  const monthRaw = await monthRes.json() as Omit<PlannedRecipe, 'imageUrl'>[];
-  const weekRaw: Omit<PlannedRecipe, 'imageUrl'>[] = weekRes.ok
-    ? (await weekRes.json()) as Omit<PlannedRecipe, 'imageUrl'>[]
+  const monthRaw = await monthRes.json() as RawPlannedItem[];
+  const weekRaw: RawPlannedItem[] = weekRes.ok
+    ? (await weekRes.json()) as RawPlannedItem[]
     : [];
 
   if (!weekRes.ok) {
     console.warn(`Norish /planned-recipes/week → ${weekRes.status} (non-fatal, using month only)`);
   }
 
-  const seen = new Set<string>();
-  const merged = [...monthRaw, ...weekRaw].filter(item => {
-    if (seen.has(item.id)) return false;
-    seen.add(item.id);
-    return true;
-  });
-  merged.sort((a, b) => a.date.localeCompare(b.date));
-
-  return merged.map(item => PlannedRecipeSchema.parse({ ...item, imageUrl: proxyImageUrl(item.recipeImage) }));
+  return normalizePlannedItems([...monthRaw, ...weekRaw]);
 }
 
 async function fetchGroceries(): Promise<GroceryItem[]> {
