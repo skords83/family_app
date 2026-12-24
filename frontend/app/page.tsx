@@ -1,5 +1,6 @@
 'use client';
 import { TaskList, type DailyRow } from '@/components/DashboardTaskList';
+import { memberCardBackground, MEMBER_STRIP_WIDTH } from '@/components/memberCard';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
@@ -68,19 +69,6 @@ interface BirthdaysData {
   fetched_at: string;
 }
 
-const PASTELS: Record<string, string> = {
-  '#e85d3a': '#fff5f3',
-  '#4a9eed': '#f0f7ff',
-  '#5cb85c': '#f2fbf2',
-  '#9b59b6': '#f8f2fd',
-  '#f0a500': '#fffbf0',
-  '#00bcd4': '#f0fbfd',
-  '#f59e0b': '#fffbeb',
-  '#3b82f6': '#eff6ff',
-  '#10b981': '#f0fdf4',
-  '#ec4899': '#fdf2f8',
-  '#6366f1': '#eef2ff',
-};
 
 // Avatar mit Fortschritts-Ring — das einzige Fortschritts-Signal pro Person
 function AvatarRing({ user, pct, size = 56 }: { user: User; pct: number; size?: number }) {
@@ -330,12 +318,19 @@ export default function HomePage() {
                   <Link
                     key={user.id}
                     href={'/user?id=' + user.id}
-                    className="rounded-2xl flex flex-col min-h-0 overflow-hidden border border-black/5 active:opacity-75"
+                    className="relative rounded-2xl flex flex-col min-h-0 overflow-hidden border border-black/5 active:opacity-75"
                     style={{
                       padding: 'clamp(10px,1vw,20px)',
-                      background: PASTELS[user.color] ?? user.color + '18',
+                      background: memberCardBackground(user.color),
                     }}
                   >
+                    {/* Solid colour strip; overflow-hidden clips it to the rounded corners. */}
+                    <span
+                      aria-hidden
+                      data-testid="member-strip"
+                      className="absolute inset-y-0 left-0 pointer-events-none"
+                      style={{ width: MEMBER_STRIP_WIDTH, background: user.color }}
+                    />
                     <div className="flex items-center gap-3 mb-2">
                       <AvatarRing user={user} pct={pct} size={48} />
                       <div className="flex-1 min-w-0">
