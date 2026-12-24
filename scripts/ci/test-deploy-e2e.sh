@@ -152,8 +152,8 @@ invariants "${v2[0]}" "${v2[1]}" 'Unhealthy-Release'
 ok 'Fehlgeschlagener Healthcheck: automatisches Rollback auf v2'
 
 # 7. Two releases at once: exactly one runs, the other stops before any change -------------------
-(bash "$deploy" deploy "${v1[@]}" > "$work/a" 2>&1; echo $? > "$work/a.rc") &
-(sleep 1; bash "$deploy" deploy "${v1[@]}" > "$work/b" 2>&1; echo $? > "$work/b.rc") &
+(r=0; bash "$deploy" deploy "${v1[@]}" > "$work/a" 2>&1 || r=$?; echo $r > "$work/a.rc") &
+(r=0; sleep 1; bash "$deploy" deploy "${v1[@]}" > "$work/b" 2>&1 || r=$?; echo $r > "$work/b.rc") &
 wait
 rcs=$(cat "$work/a.rc" "$work/b.rc" | sort | paste -sd' ')
 [[ $rcs == '0 1' ]] && cat "$work/a" "$work/b" | grep -q 'anderes Deployment' || { cat "$work/a" "$work/b"; fail "Parallele Deployments ($rcs)"; }
