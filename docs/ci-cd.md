@@ -102,3 +102,17 @@ Schritte:
 - **Dockhand-Updates**: Ein künftiges Dockhand, das `.env` anders behandelt, würde zuerst im Abbruch von `deploy.sh` sichtbar (Fingerabdruck oder nicht gesetzte Variablen). Vor Dockhand-Updates das Changelog prüfen.
 - **Schema-Änderungen** blockieren das automatische Deployment absichtlich. Die Migration bleibt ein manueller, freigabepflichtiger Schritt (Backup, Migrationsrolle, dann Deployment).
 - **Google Fonts beim Build**, **Busybox-APKs vom Alpine-CDN**, **Node-Binary ohne Trivy-Erkennung** und das **Root-Lockfile mit React 18** bleiben wie bisher bekannt (Build bricht im Zweifel ab, siehe auch `project_react_18_19_split`).
+
+## Produktive Einrichtung, Stand 2026-12-24
+
+- `family-deploy` ist eingerichtet: Schlüssel `github-actions-family-deploy`, nur als Forced Command. Shell, Deploy ohne Digest und Portweiterleitung werden abgewiesen.
+- Die Dockhand-Secrets sind in die `.env` übernommen (Modus 600), die Secret-Einträge in Dockhand entfernt. Sicherung: `/root/family-secrets-migration-20261224T104214Z`.
+- `adopt --apply` wurde ohne Neustart der Container ausgeführt. Die Image-Zeilen der `.env` sind jetzt Digests.
+- GitHub: Secrets `SSH_PRIVATE_KEY`, `SSH_HOST` und `SSH_KNOWN_HOSTS` liegen nur noch im Environment `production`. Dort gibt es keinen Pflicht-Reviewer mehr, aber die Regel „nur geschützte Branches“ gilt weiter.
+- Entfernt: die Repository-Secrets `SSH_PRIVATE_KEY`, `SSH_HOST` und `CR_PAT` sowie der Root-Schlüssel `family-organizer-deploy`. Die Root-Schlüssel `github-actions-termina` und `termix-sleipnir` gehören zu anderen Diensten.
+- Deploy-Läufe:
+  - 51568630464: Probelauf mit `main-8b1e27c`, „Nichts geändert“
+  - 51568733193: echtes Deployment von `main-9689882`
+  - 51569256633: Wiederholung nach dem Entfernen der alten Zugänge, „Nichts geändert“
+- Ein Dockhand-Render im Dockhand-Container ergibt dieselben Digests, ohne fehlende Variablen. Compose führt die Container weiterhin als Projekt `family`.
+- `FAMILY_AUTO_DEPLOY` ist nicht gesetzt.
