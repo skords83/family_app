@@ -4,6 +4,8 @@ import { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import PageHeader from '@/components/ui/PageHeader';
 import { useClientDate } from '@/hooks/useClientDate';
 import { nextPlannedMeal } from './meal-times';
+import { isNote, mealName, NoteIcon, NOTE_ICON_BG, NOTE_ICON_COLOR, type MealItemType } from './mealItem';
+import { Utensils } from 'lucide-react';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? '';
 
@@ -13,6 +15,8 @@ interface PlannedRecipe {
   id: string;
   date: string;
   slot: Slot;
+  itemType?: MealItemType;
+  title?: string | null;
   recipeName: string | null;
   recipeImage: string | null;
   imageUrl: string | null;
@@ -67,13 +71,14 @@ function longDayDate(dateStr: string): string {
 }
 
 // ── Thumbnail mit Fallback ────────────────────────────────────────────────────
-function MealThumb({ imageUrl, slot }: { imageUrl: string | null; slot: Slot }) {
+function MealThumb({ imageUrl, slot, note = false }: { imageUrl: string | null; slot: Slot; note?: boolean }) {
   const [err, setErr] = useState(false);
-  const show = !!imageUrl && !err;
+  const show = !note && !!imageUrl && !err;
   return (
     <div style={{
       width: 'var(--today-thumb-size, 48px)', height: 'var(--today-thumb-size, 48px)', borderRadius: 8, flexShrink: 0, overflow: 'hidden',
-      background: show ? '#2e2520' : THUMB_FALLBACK_BG[slot],
+      background: show ? '#2e2520' : note ? NOTE_ICON_BG : THUMB_FALLBACK_BG[slot],
+      color: note ? NOTE_ICON_COLOR : undefined,
       display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20,
     }}>
       {show ? (
@@ -83,6 +88,8 @@ function MealThumb({ imageUrl, slot }: { imageUrl: string | null; slot: Slot }) 
           onError={() => setErr(true)}
           style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
         />
+      ) : note ? (
+        <NoteIcon size={20} />
       ) : (
         <i className={`ti ${THUMB_FALLBACK_ICON[slot].icon}`} aria-hidden="true" style={{ color: THUMB_FALLBACK_ICON[slot].color }} />
       )}
@@ -97,6 +104,17 @@ const TODAY_SLOT_LABELS: Record<Slot, string> = {
 
 function TodayRecipeImage({ recipe, slot }: { recipe: PlannedRecipe; slot: Slot }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  if (isNote(recipe)) {
+    return (
+      <div style={{
+        width: 'var(--today-image-width, 100%)', height: 'var(--today-image-height, auto)', aspectRatio: '16 / 9', flexShrink: 0, borderRadius: 8,
+        background: NOTE_ICON_BG, color: NOTE_ICON_COLOR,
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+      }}>
+        <NoteIcon size={40} />
+      </div>
+    );
+  }
   return recipe.imageUrl && recipe.imageUrl !== failedUrl ? (
     <img
       src={recipe.imageUrl}
@@ -203,27 +221,29 @@ function TodayCard({ daySlots, dateStr, localMinutes }: {
                 </h3>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--today-row-gap, 9px)' }}>
                   {daySlots[slot]!.map(recipe => (
-                    <article className={highlighted ? 'today-highlighted' : undefined} key={recipe.id} aria-label={recipe.recipeName ?? 'Gericht'} style={{
+                    <article className={highlighted ? 'today-highlighted' : undefined} key={recipe.id} aria-label={mealName(recipe)} style={{
                       display: 'flex', flexDirection: highlighted ? undefined : 'row',
                       alignItems: highlighted ? 'stretch' : 'flex-start', gap: 'var(--today-recipe-gap, 8px)', minWidth: 0,
                     }}>
                       {highlighted
                         ? <TodayRecipeImage recipe={recipe} slot={slot} />
-                        : <MealThumb key={recipe.imageUrl} imageUrl={recipe.imageUrl} slot={slot} />}
+                        : <MealThumb key={recipe.imageUrl} imageUrl={recipe.imageUrl} slot={slot} note={isNote(recipe)} />}
                       <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
                         <div style={{
                           fontSize: highlighted ? 22 : 12, lineHeight: 1.35,
                           fontFamily: highlighted ? 'Georgia, serif' : undefined,
                           color: 'var(--family-text)',
                         }}>
-                          {recipe.recipeName ?? '–'}
+                          {mealName(recipe)}
                         </div>
-                        <div style={{ fontSize: 10, color: 'var(--family-text2)', marginTop: 2 }}>
-                          {[
-                            recipe.servings ? `${recipe.servings} Port.` : null,
-                            recipe.calories ? `${recipe.calories} kcal` : null,
-                          ].filter(Boolean).join(' · ')}
-                        </div>
+                        {!isNote(recipe) && (
+                          <div style={{ fontSize: 10, color: 'var(--family-text2)', marginTop: 2 }}>
+                            {[
+                              recipe.servings ? `${recipe.servings} Port.` : null,
+                              recipe.calories ? `${recipe.calories} kcal` : null,
+                            ].filter(Boolean).join(' · ')}
+                          </div>
+                        )}
                       </div>
                     </article>
                   ))}
@@ -282,20 +302,22 @@ function DayCard({ dateStr, daySlots, style }: {
         {presentSlots.flatMap(slot => daySlots[slot]!.map(recipe => {
           return (
             <div key={recipe.id} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <MealThumb imageUrl={recipe.imageUrl} slot={slot} />
+              <MealThumb imageUrl={recipe.imageUrl} slot={slot} note={isNote(recipe)} />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 8, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.07em', color: 'var(--family-text2)', marginBottom: 3 }}>
                   {SLOT_LABELS[slot]}
                 </div>
                 <div style={{ fontSize: 13, fontWeight: 400, color: 'var(--family-text)', lineHeight: 1.35, fontFamily: 'Georgia, serif', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-                  {recipe.recipeName ?? '–'}
+                  {mealName(recipe)}
                 </div>
-                <div style={{ fontSize: 10, color: 'var(--family-text2)', marginTop: 2 }}>
-                  {[
-                    recipe.servings ? `${recipe.servings} Port.` : null,
-                    recipe.calories ? `${recipe.calories} kcal` : null,
-                  ].filter(Boolean).join(' · ')}
-                </div>
+                {!isNote(recipe) && (
+                  <div style={{ fontSize: 10, color: 'var(--family-text2)', marginTop: 2 }}>
+                    {[
+                      recipe.servings ? `${recipe.servings} Port.` : null,
+                      recipe.calories ? `${recipe.calories} kcal` : null,
+                    ].filter(Boolean).join(' · ')}
+                  </div>
+                )}
               </div>
             </div>
           );
@@ -394,7 +416,7 @@ export default function MealsPage() {
             background: 'var(--family-surface)',
             border: '0.5px solid var(--family-border)',
           }}>
-            <i className="ti ti-bowl" style={{ fontSize: 32, color: '#d8d4cf', display: 'block', marginBottom: 12 }} />
+            <Utensils aria-hidden="true" size={32} color="#d8d4cf" style={{ display: 'block', margin: '0 auto 12px' }} />
             <p style={{ fontSize: 14, fontWeight: 500, color: 'var(--family-text)', marginBottom: 6 }}>
               Kein Essensplan verfügbar
             </p>
