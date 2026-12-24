@@ -1,7 +1,9 @@
 # Build, Veröffentlichung und automatisches Deployment (GitHub Actions → GHCR → Sleipnir)
 
-Stand 2026-12-24, Branch `feature/auto-deploy`. Das automatische Deployment ist vorbereitet, aber
-**nicht aktiv**. `FAMILY_AUTO_DEPLOY` ist nicht gesetzt, und Sleipnir ist noch nicht umgestellt (Abschnitt 6).
+Stand 2026-12-24: **Das automatische Deployment ist aktiv** (`FAMILY_AUTO_DEPLOY=true`). Jeder freigegebene
+Merge nach `main` wird nach grüner CI automatisch auf Sleipnir bereitgestellt. Die Merge-Freigabe ist die
+Deployment-Freigabe, eine zweite Bestätigung gibt es nicht. Abschalten: `gh variable delete FAMILY_AUTO_DEPLOY`
+(Releases werden dann weiter veröffentlicht, aber nicht deployt).
 
 ## 1. Ablauf
 
@@ -115,4 +117,4 @@ Schritte:
   - 51568733193: echtes Deployment von `main-9689882`
   - 51569256633: Wiederholung nach dem Entfernen der alten Zugänge, „Nichts geändert“
 - Ein Dockhand-Render im Dockhand-Container ergibt dieselben Digests, ohne fehlende Variablen. Compose führt die Container weiterhin als Projekt `family`.
-- `FAMILY_AUTO_DEPLOY` ist nicht gesetzt.
+- `FAMILY_AUTO_DEPLOY=true` wurde am 2026-12-24 nach Freigabe gesetzt. Seitdem deployt jeder Merge nach `main` automatisch.
