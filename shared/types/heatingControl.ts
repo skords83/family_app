@@ -81,6 +81,20 @@ export const heatingAction = z.discriminatedUnion('type', [
       expectedNextAt: iso,
       expectedNextC: degrees,
       expectedRevision: revision,
+      // Optional end of the change before the next switch point. Loki returns to the
+      // programme value at this time. Without it the change lasts until the switch point.
+      untilAt: iso.optional(),
+    })
+    .strict(),
+  // Return a manual change to the programme value Loki observed before it.
+  z
+    .object({
+      type: z.literal('restoreProgram'),
+      deviceId: id,
+      expectedTargetC: degrees,
+      expectedNextAt: iso,
+      expectedNextC: degrees,
+      expectedRevision: revision,
     })
     .strict(),
   z.object({ type: z.literal('setVacation'), ...dates, expectedRevision: revision }).strict(),

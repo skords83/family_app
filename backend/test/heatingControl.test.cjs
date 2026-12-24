@@ -159,12 +159,19 @@ test(
     ]);
     const token = secret(),
       telemetry = secret();
+    // Operator release file (family-heating on Sleipnir), here in a temporary directory.
+    const releaseDir = require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'release-'));
+    t.after(() => require('node:fs').rmSync(releaseDir, { recursive: true, force: true }));
+    const releaseFile = releaseDir + '/heating-mode';
+    require('node:fs').writeFileSync(releaseFile, 'released\n');
     Object.assign(process.env, {
       JWT_SECRET: secret(),
       HEATING_SOURCE: 'loki',
       HEATING_CONTROL_ENABLED: 'true',
       HEATING_CONTROL_P0: 'false',
       HEATING_CONTROL_WRITE: embedded ? 'false' : 'true',
+      HEATING_CONTROL_RELEASE: embedded ? 'disabled' : 'approved',
+      HEATING_RELEASE_FILE: releaseFile,
       FAMILY_TELEMETRY_TOKEN: telemetry,
       FAMILY_HEATING_CONTROL_TOKEN: token,
       ADMIN_PIN: '5830',

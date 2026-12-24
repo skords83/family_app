@@ -29,6 +29,7 @@ check(i["Architecture"]=="amd64" and i["Os"]=="linux","platform linux/amd64")
 check(c["User"]=="1000:1000","non-root user 1000:1000")
 check(L["org.opencontainers.image.revision"]==rev,"revision label")
 check(L["de.skords.family.schema"]==schema,"schema label "+L.get("de.skords.family.schema","-")+" != migration "+schema)
+check(L.get("de.skords.family.heating-contract")=="2","heating-contract label 2 (deploy.sh needs it for an approved release)")
 env={e.split("=",1)[0]:e.split("=",1)[1] for e in c["Env"]}
 check(not any(k.startswith("HEATING") or k in ("DATABASE_URL","JWT_SECRET") for k in env),"no heating flags or secrets baked into the image")
 print("PASS Image-Konfiguration: amd64, 1000:1000, Schema "+schema+", keine Heizungs-Defaults im Image")

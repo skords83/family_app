@@ -14,6 +14,8 @@ Stand 19.12.2026 · Vertrag mit Loki, Revision 2. Die Implementierung ist für d
 
 **Sollwert.** 18 bis 23 °C in Schritten von 0,5 °C bis zum nächsten Schaltpunkt. Beobachtung höchstens 90 Sekunden alt, nächster Wechsel in mehr als 120 Sekunden und höchstens 24 Stunden. Aktueller Sollwert, Zeitpunkt und Folgewert müssen der Vorschau entsprechen. Die lokale Gerätefreigabe und die Schutzbedingungen prüft Loki erneut. Eine reine Feriensperre verhindert keine manuelle Auswahl.
 
+**Endzeit und Programm.** Optional `untilAt` (mindestens 10 Minuten, spätestens zwei Minuten vor dem Schaltpunkt): Loki stellt dann den vor der Änderung beobachteten Programmwert selbst wieder her und meldet die Übernahme über `ownedUntil`. `restoreProgram` setzt diesen Programmwert sofort, solange der Schaltpunkt derselbe ist (sonst `restore_unverified`). Beide werden wie `setTarget` über das Rücklesen bestätigt. Loki-Seite und Betrieb: `docs/Heizung-Loki-Gateway.md`.
+
 **Ferien.** Anfang und letzter Tag einschließlich werden manuell gewählt, maximal 90 Berliner Kalendertage. Die Vorschau zeigt wegfallende Tage. Keine Kopplung an Schulferien. Loki entscheidet werktags ab 08:00 und strikt vor 08:15 anhand des beobachteten Übergangs über 21 °C bis 13:00 im Wohnbereich, 13:30 in den Kinderzimmern und 15:00 im Büro. Keine Nachholung, kein Schlafzimmer, keine Abendverlängerung, keine Änderungen der FRITZ!-Grundprogramme.
 
 **Rückmeldung.** stored bestätigt nur die passende Planrevision mit passendem Zeitraum oder leerem Plan bei Storno. Ein Stornowunsch allein beendet den Plan nicht. pending stoppt die Zustellung. confirmed bezieht sich auf den Sollwert. already_set bezeichnet einen bereits passenden Wert. Eine erreichte Raumtemperatur lässt sich daraus nicht ableiten. Nur ein zukünftiges ownedUntil belegt die weiter gemeldete Ferienübernahme. Rücknahmen und Teilergebnisse sind je Gerät sichtbar.
@@ -31,6 +33,8 @@ Die bestehende Schema-Initialisierung ergänzt idempotent heating_control mit de
 | FAMILY_HEATING_CONTROL_TOKEN | Separat auf beiden Seiten hinterlegen. 32 zufällige Bytes, 43 Base64url-Zeichen ohne Padding. |
 | HEATING_CONTROL_ENABLED | Standard false. Bei späterer Abnahme zuerst nur Status prüfen. |
 | HEATING_CONTROL_WRITE | Standard false. Freigabe separat nach Prüfung der Geräte und Gruppen. |
+| HEATING_CONTROL_RELEASE | `approved` nur zusammen mit WRITE=true. |
+| HEATING_RELEASE_FILE | Pfad der Betreiberdatei im Container (`/run/family/heating-mode`). Schreiben nur, solange sie `released` enthält. Wird alle 2 s gelesen. |
 
 Sync-Limit je Backend-Prozess 10 pro Minute, 524288 Byte, höchstens 2048 Journalzeilen. Bei vollem Journal keine Ausgabe. Die Aktionssperre ist datenbankweit. Konfiguration für eine Familie und einen Loki pro Installation.
 

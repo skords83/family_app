@@ -131,6 +131,23 @@ jobs:
         env:
           TEST_HEATING_PG_URL: ${{ env.PG_URL }}
         run: node --test --test-name-pattern='Isolated control queue' test/heatingControl.test.cjs
+      - name: Loki heating gateway (core, Node-RED flow, isolated end-to-end chain)
+        env:
+          TEST_PGLITE: '1'
+        run: |
+          set -o pipefail
+          mkdir -p test-results
+          node --test --test-reporter=tap 'loki/heating-gateway/test/*.test.cjs' | tee test-results/loki-gateway.tap
+          grep -qE '^# skipped 0$' test-results/loki-gateway.tap
+          grep -qE '^# fail 0$' test-results/loki-gateway.tap
+          TZ=UTC node --test 'loki/heating-gateway/test/*.test.cjs'
+      - name: Loki heating gateway in a real Node-RED 5.0.12 runtime (as on Loki, fake FRITZ! actuator)
+        env:
+          TEST_PGLITE: '1'
+        run: |
+          nr=$(mktemp -d)
+          npm install --prefix "$nr" --ignore-scripts --no-audit --no-fund --no-save node-red@5.0.12 >/dev/null
+          NODE_RED_DIR="$nr" timeout 480 node loki/heating-gateway/test/nodered-e2e.cjs
       - name: Deployment safety checks (deploy.sh against fake docker, real compose interpolation)
         env:
           REAL_DOCKER: /usr/bin/docker

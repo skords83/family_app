@@ -1,0 +1,133 @@
+# Heizungssteuerung · Loki-Gateway, Betriebsarten und Inbetriebnahme
+
+Stand 24.12.2026. Ergänzt `docs/Heizung-Phase-2B.md` (Vertrag App ↔ Loki) um die Loki-Seite, die Freigabe auf Sleipnir und den Inbetriebnahmeplan.
+
+## Überblick
+
+```
+Familien-App (Browser, Eltern-PIN, CSRF, Idempotenzschlüssel)
+  → Backend auf Sleipnir: POST /api/heating/commands → Warteschlange heating_commands (PostgreSQL)
+  ← Loki holt alle 15 s ab: POST /api/smarthome/v2/heating/sync (Bearer-v2-Token, nur ausgehend von Loki)
+Loki / Node-RED, Tab „Familien-App · Steuerung“ (loki/heating-gateway)
+  → prüft erneut, journalisiert und speichert vor jeder Ausgabe (/data/family-heating-2b/state.json)
+  → FRITZ! setTempTarget (nur Variante mit Aktor) oder Simulation
+  ← Rücklesen über die vorhandenen getDevice-Abfragen aus „Flow 2“ (Abzweig im Tab „Familien-App“)
+  → Ergebnis im nächsten Sync: confirmed / rejected / uncertain / overridden / stored
+```
+
+Die App baut keine Verbindung zu Loki auf. Loki braucht nur ausgehend HTTPS zu `family.skords.de`.
+
+## Funktionen
+
+| Funktion | Umsetzung |
+|---|---|
+| Anzeige | 13 Geräte über v1-Telemetrie (Phase 2A), 9 Thermostate zusätzlich mit Steuerstand (Soll, nächster Schaltpunkt, Sperrgrund, letzte Aktion) |
+| Vorübergehende Änderung | `setTarget` 18–23 °C in 0,5-Schritten bis zum nächsten FRITZ!-Schaltpunkt |
+| Zeitlich begrenzt | `setTarget` mit `untilAt` (1, 2, 3, 4 oder 6 Stunden, mindestens 10 min, spätestens 2 min vor dem Schaltpunkt). Loki stellt zur Endzeit den vorher beobachteten Programmwert wieder her |
+| Zurück zum Programm | `restoreProgram`: Loki setzt den vor der manuellen Änderung beobachteten Programmwert. Nur solange derselbe Schaltpunkt gilt, sonst `restore_unverified` |
+| Ferien zu Hause | Plan in Loki (Revision), werktags 08:00–08:15 Übernahme nach beobachtetem Absenken von ≥ 21 °C, Rückgabe 13:00 Wohnbereich, 13:30 Kinderzimmer, 15:00 Büro. Nie Schlafzimmer, keine Nachholung, Wochenende nach Programm. Storno gibt laufende Übernahmen sofort zurück |
+| Rückbestätigung | Erfolg nur nach Rücklesen des Sollwerts. Kein Rücklesen in 150 s: `uncertain`. Anderer Wert: `overridden` |
+| Doppelausführung | Auftrags-ID wird vor der Ausgabe dauerhaft gespeichert (Write-ahead). Erneut angebotene IDs werden ignoriert. Aufträge, die vor dem Start des Prozesses ausgestellt wurden, werden abgelehnt |
+| Neustart Loki | Offene Schreibvorgänge werden als `uncertain` gemeldet, nie wiederholt. Plan, Revision, Journal, Übernahmen und NOTAUS überstehen den Neustart. Beschädigte Zustandsdatei: kein Sync mehr (Revision 0 würde sonst die Historie überschreiben) |
+| Verbindungsabbruch | Loki wiederholt nach 15, 30, 60 s. Ein zugestellter, aber unbestätigter Auftrag wird in der App „ungeklärt“ und sperrt, bis der Beleg nachkommt |
+| Nicht erreichbare Geräte | `offline`, `fault_or_unknown`, `protected_or_unknown` (Fenster, Boost, Urlaub, Sommer, Ein/Aus), `stale` (> 90 s) sperren das Gerät in App und Loki |
+| Elternrechte | Persönliche Eltern-PIN, Elternrolle oder gekoppeltes Wanddisplay, Origin, CSRF, eine Minute zwischen Aufträgen |
+
+## Sicherheitsebenen
+
+Ein Heizkörper wird nur verstellt, wenn **alle** Ebenen freigeben:
+
+1. **Backend-Flags** in `compose.yaml` auf Sleipnir: `HEATING_CONTROL_P0=false`, `HEATING_CONTROL_WRITE=true`, `HEATING_CONTROL_RELEASE=approved`, `HEATING_RELEASE_FILE=/run/family/heating-mode`.
+2. **Betreiberdatei** `/etc/family/heating-mode` mit Inhalt `released`. Das Backend liest sie alle 2 s (Mount `/etc/family:/run/family:ro`). Jeder andere Inhalt, eine fehlende oder unlesbare Datei sperren.
+3. **Loki-Konfiguration** (Umgebung des Node-RED-Containers): `FAMILY_2B_ENABLED=true`, `FAMILY_2B_MODE=full`, `FAMILY_2B_WRITE=true`, dazu NOTAUS nicht aktiv und Zustandsdatei schreibbar.
+4. **Gerätefreigabe auf Loki**: `FAMILY_2B_DEVICES` (kommagetrennte IDs, z. B. `thermostat_buero`).
+5. **Aktor vorhanden**: Nur die mit `--actuator` installierte Tab-Variante enthält einen FRITZ!-Schreibknoten. Davor prüft „Aktor-Schutz“ bei jeder Nachricht erneut `FAMILY_2B_ACTUATOR=fritz`, Gerätefreigabe, AIN und Wertebereich.
+
+Ohne `--actuator` und mit `FAMILY_2B_ACTUATOR=simulated` simuliert Loki das Schreiben: Der Sollwert erscheint in App und Rücklesung bis zum nächsten Schaltpunkt, an den Geräten ändert sich nichts.
+
+## Betriebsarten auf Sleipnir
+
+| Betreiberdatei | Backend-Flags | Loki `FAMILY_2B_MODE` | Bedeutung |
+|---|---|---|---|
+| fehlt oder `p0` | P0=true, WRITE=false, RELEASE=disabled | `p0` | Heute. Nur Beobachtung, Loki darf nur Revision 0 ohne Belege senden |
+| `locked` | P0=false, WRITE=false, RELEASE=disabled | `full` | Gesperrt nach erster Nutzung. Status, Plan und Belege laufen, keine neuen Aufträge |
+| `released` | P0=false, WRITE=true, RELEASE=approved + Datei | `full` | Freigegeben |
+
+Passt Loki nicht zur App (z. B. `full` gegen P0), lehnt das Backend die Syncs mit 400 ab. Das ist sicher, die Statusanzeige fehlt dann. Zurück nach P0 geht nur, solange es nie einen Auftrag gab (`family-heating observe`).
+
+### family-heating (Sleipnir, nur root)
+
+```sh
+family-heating status    # Betreiberdatei, Compose-Flags, laufendes Backend, Aufträge, Konsistenz
+family-heating lock      # NOTABSCHALTUNG
+family-heating release   # Freigabe, interaktiv mit Eingabe FREIGEBEN
+family-heating observe   # zurück nach P0, nur ohne Auftragshistorie
+```
+
+`release` verlangt ein laufendes Backend mit Image-Label `de.skords.family.heating-contract` ≥ 2 und `ENABLED=true`, sichert `compose.yaml` nach `.deploy-backups/<zeit>-heating-release`, setzt Flags und Mount, schreibt die Datei und erstellt nur das Backend neu. Scheitert etwas, setzt es `locked` und stellt die Compose-Datei wieder her.
+
+### Deployment und Rollback
+
+`deploy.sh` liest die Betreiberdatei einmal unter der Deploy-Sperre und bricht ab, wenn die gerenderte Konfiguration nicht exakt zur Betriebsart passt, die Datei nicht root gehört, für andere schreibbar, ein Symlink ist oder einen unbekannten Inhalt hat. Außerhalb von P0 akzeptiert es nur Backends mit Heizungsvertrag ≥ 2, auch beim Rollback. Es ändert weder Datei noch Flags. Ein Rollback (`deploy.sh rollback <sicherung>`) setzt nur die Image-Digests der Sicherung und durchläuft alle Prüfungen eines Deployments. Heizungswerte und Tokens aus der Sicherung werden nie übernommen. Datenbankmigrationen sind für die Heizungsintegration nicht nötig (Schema 3 bleibt). Aufträge liegen als JSONB vor, die neuen Aktionsarten brauchen keine Spalte.
+
+## Notabschaltung
+
+| Hebel | Wirkung | Dauer |
+|---|---|---|
+| Loki: Knopf **NOTAUS** im Tab „Familien-App · Steuerung“ | Keine Ausgabe mehr, `writeEnabled=false`, übersteht Neustarts. Aufheben mit „Notaus aufheben“ | sofort |
+| Sleipnir: `family-heating lock` | Betreiberdatei `locked` (App nimmt binnen 2 s keine Aufträge mehr an), danach Flags gesperrt und Backend neu erstellt | 2 s / ≤ 3 min |
+| Loki: `FAMILY_2B_WRITE=false` und Container neu starten | Kein Schreiben mehr, Status läuft weiter | ≤ 1 min |
+| Sleipnir: `docker stop family-backend-1` | App komplett aus, auch keine Anzeige | sofort |
+
+Laufende Übernahmen (Ferien, Endzeit) bleiben bei NOTAUS stehen. Die FRITZ! kehrt spätestens am nächsten Schaltpunkt zum Programm zurück.
+
+## Installation auf Loki
+
+Voraussetzung im Node-RED-Container (gleiche Stelle wie `FAMILY_TELEMETRY_TOKEN` für Phase 2A):
+
+```sh
+FAMILY_HEATING_CONTROL_TOKEN=<v2-Token, identisch mit Sleipnir, ≠ v1-Token>
+FAMILY_2B_ENABLED=true          # ohne: Tab sendet nichts
+FAMILY_2B_MODE=p0               # passend zur Betreiberdatei auf Sleipnir
+FAMILY_2B_WRITE=false
+FAMILY_2B_ACTUATOR=simulated
+FAMILY_2B_DEVICES=              # leer: kein Thermostat freigegeben
+```
+
+Tab einspielen (vom Arbeitsrechner, Admin-API von Loki):
+
+```sh
+node loki/heating-gateway/install.cjs                 # Probelauf: Sicherung, Plan, Invarianten
+node loki/heating-gateway/install.cjs --apply         # ohne Aktor
+node loki/heating-gateway/install.cjs --actuator --apply   # erst zur Freigabe, Schritt 3
+node loki/heating-gateway/install.cjs --remove --apply     # vollständiger Rückbau
+```
+
+Das Skript sichert die laufenden Flows nach `~/Dokumente/Backups/loki-nodered/` (Modus 600), prüft, dass alle Knoten außerhalb des neuen Tabs bytegleich bleiben (einzige Änderung im Phase-2A-Tab: ein zusätzlicher Ausgang an „FRITZ! getDevice × 9“ zu einem Link-Knoten), deployt mit `Node-RED-Deployment-Type: nodes` (nur geänderte Knoten starten neu) und der gelesenen Revision und liest das Ergebnis zurück.
+
+**Hinweis:** Die Admin-API von Node-RED auf Loki ist derzeit ohne Anmeldung aus dem LAN erreichbar (`adminAuth` nicht gesetzt). Wer im LAN ist, kann Flows lesen und ändern, also auch die FRITZ!-Steuerung. Vor der Freigabe der Aktorausgabe `adminAuth` in `settings.js` aktivieren. `install.cjs` unterstützt dann `NODE_RED_TOKEN`.
+
+## Prüfungen
+
+| Prüfung | Datei | Umfang |
+|---|---|---|
+| Kern | `loki/heating-gateway/test/core.test.cjs` | Konfiguration, P0, Bestätigung, Rücklesen, Ablehnungen, Neustart, Endzeit, Programm, Ferien (Übernahme, Rückgabe, Storno, keine Nachholung, Wochenende) |
+| Flow | `loki/heating-gateway/test/flow.test.cjs` | Knoten, Varianten, Installationsplan (Rückbau exakt), Funktionsknoten mit Datei-Persistenz, Aktor-Schutz, beschädigte Datei |
+| Kette | `loki/heating-gateway/test/e2e.test.cjs` | Browser-Aufrufe → Backend → Warteschlange (PGlite) → Gateway → simulierter FRITZ! → Rücklesen. 13 Szenarien inkl. Verbindungsabbruch, Neustart, Offline, Ferien, alle Notabschaltungen, falscher Token |
+| Node-RED | `loki/heating-gateway/test/nodered-e2e.cjs` | Gleiche Kette in Node-RED 5.0.12 in Echtzeit, echter Neustart, NOTAUS |
+| Deployment | `scripts/ci/test-deploy-guard.sh` | 89 Fälle, davon Betriebsarten, Widersprüche, Dateirechte, Vertragslabel, Rollback nur über Images, `family-heating` |
+
+## Inbetriebnahmeplan
+
+Jeder Schritt mit Freigabe. Zwischen den Schritten bleibt der vorherige Zustand stabil.
+
+0. **Vorbereitung (ohne Aktor).** PR mergen (automatisches Deployment, Betriebsart bleibt `p0`). Auf Sleipnir `deploy/sleipnir/install-deploy-user.sh --update`. Auf Loki Umgebung wie oben mit `FAMILY_2B_MODE=p0`, Tab ohne Aktor installieren. Erwartet: App zeigt Steuerstand der 9 Thermostate, v1-Telemetrie unverändert, `family-heating status` konsistent `p0`.
+1. **Ende-zu-Ende ohne Aktorausgabe in Produktion.** Freigabe nötig, weil das Backend dafür schreiben muss. Loki: `FAMILY_2B_MODE=full`, `FAMILY_2B_WRITE=true`, `FAMILY_2B_ACTUATOR=simulated`, `FAMILY_2B_DEVICES=` ein Thermostat. Sleipnir: `family-heating release`. In der App einen Sollwert, eine Endzeit, „Zurück zum Programm“ und einen Ferienplan in der Zukunft testen. Erwartet: „Sollwert bestätigt“ mit simuliertem Wert, an den Geräten keine Änderung (FRITZ!-Oberfläche).
+2. **Ausdrückliche Freigabe** des echten Aktors durch dich, mit Wahl des Heizkörpers. Vorher `adminAuth` auf Loki.
+3. **Ein Heizkörper.** `FAMILY_2B_ACTUATOR=fritz`, `FAMILY_2B_DEVICES=<gewählter Thermostat>`, Tab mit `--actuator` installieren.
+4. **Prüfung.** Sollwert um 0,5 °C ändern, in der FRITZ!-Oberfläche und in der App „Sollwert bestätigt“ prüfen. Endzeit 1 Stunde testen.
+5. **Reguläres Programm.** „Zurück zum Programm“ auslösen, FRITZ! zeigt wieder den Programmwert.
+6. **Notabschaltung.** NOTAUS auf Loki: App sperrt. Aufheben. `family-heating lock`: App sperrt binnen Sekunden, `status` konsistent `locked`. Danach `family-heating release`.
+7. **Übrige Heizkörper.** Gesonderte Freigabe, dann `FAMILY_2B_DEVICES` erweitern.
+
+Rückweg jederzeit: `family-heating lock`, auf Loki NOTAUS oder `install.cjs --remove --apply`. Die Tabellen bleiben erhalten.

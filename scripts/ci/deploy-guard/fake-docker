@@ -127,11 +127,17 @@ def compose(a):
             sys.exit(1 if os.environ.get("FAKE_LOCK_OPEN") == "1" else 0)
         elif "to_regclass" in cmd:
             print("t")
+        elif "last_action IS NOT NULL" in cmd:
+            print(os.environ.get("FAKE_OBSERVE_OK", "t"))
+        elif "GROUP BY" in cmd and "heating_commands" in cmd:
+            print(os.environ.get("FAKE_QUEUE_STATUS", "keine"))
         elif "heating_commands" in cmd:
             q = os.environ.get("FAKE_QUEUE", "0")
             if os.path.exists(os.path.join(state, "up-by-deploy")):
                 q = os.environ.get("FAKE_QUEUE_AFTER_UP", q)
             print(q)
+        elif "to_char(now()" in cmd:
+            print("2027-01-11T08:00:00.000000Z")
         elif "SELECT max(version)" in cmd:
             print(os.environ.get("FAKE_SCHEMA", "3"))
         elif "pg_dump" in cmd:
