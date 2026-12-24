@@ -73,8 +73,8 @@ def render(files, env_file):
             cmd += ["-f", f]
         cmd += ["--env-file", env_file, "config", "--format", "json"]
         r = subprocess.run(cmd, capture_output=True, text=True, env={"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "/tmp")})
+        sys.stderr.write(r.stderr)  # warnings too: deploy.sh refuses unset variables
         if r.returncode:
-            sys.stderr.write(r.stderr)
             sys.exit(r.returncode)
         return json.loads(r.stdout)
     import yaml
