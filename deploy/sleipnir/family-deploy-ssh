@@ -1,0 +1,20 @@
+#!/bin/bash
+# SSH forced command for the user family-deploy on Sleipnir (installed as
+# /usr/local/sbin/family-deploy-ssh by install-deploy-user.sh). authorized_keys:
+#   restrict,command="/usr/local/sbin/family-deploy-ssh" ssh-ed25519 AAAA… github-actions-family-deploy
+# The key can do exactly three things, and nothing else (no shell, no forwarding, no pty):
+#   version | check | deploy <frontend@sha256:…> <backend@sha256:…>
+# rollback and adopt stay local to root on Sleipnir. family-deploy is not in the docker group;
+# sudo runs only the root-owned /usr/local/sbin/family-deploy with a reset environment.
+set -euo pipefail
+cmd=${SSH_ORIGINAL_COMMAND:-}
+[[ ${#cmd} -le 400 && $cmd =~ ^[A-Za-z0-9@:/._\ -]+$ ]] || { echo 'family-deploy-ssh: Befehl nicht erlaubt' >&2; exit 2; }
+read -r -a a <<<"$cmd"
+case "${a[0]:-}:${#a[@]}" in
+  version:1 | check:1) ;;
+  deploy:3)
+    [[ ${a[1]} =~ ^[a-z0-9./-]+/family-frontend@sha256:[0-9a-f]{64}$ && ${a[2]} =~ ^[a-z0-9./-]+/family-backend@sha256:[0-9a-f]{64}$ ]] \
+      || { echo 'family-deploy-ssh: nur Digest-Referenzen' >&2; exit 2; } ;;
+  *) echo 'family-deploy-ssh: Befehl nicht erlaubt' >&2; exit 2 ;;
+esac
+exec sudo -n /usr/local/sbin/family-deploy "${a[@]}"
