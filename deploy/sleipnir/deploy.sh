@@ -243,7 +243,9 @@ mkdir -p "$backup"
 cp -p "$compose_file" .env "$backup/"
 current_images > "$backup/previous-images.txt"
 dc exec -T postgres pg_dump -U family -d family_organizer -Fc > "$backup/family_organizer.dump"
-dc exec -T postgres pg_restore -l < "$backup/family_organizer.dump" | grep -q 'TABLE DATA public users' || die 'Datenbanksicherung unvollständig.'
+# Listing first, then grep: `pg_restore | grep -q` would fail under pipefail (SIGPIPE).
+toc=$(dc exec -T postgres pg_restore -l < "$backup/family_organizer.dump") || die 'Datenbanksicherung nicht lesbar.'
+grep -q 'TABLE DATA public users' <<<"$toc" || die 'Datenbanksicherung unvollständig.'
 printf 'frontend %s\nbackend %s\nrevision %s\nschema %s\n' "$fe" "$be" "$rev" "$schema" > "$backup/target.txt"
 log "Backup $backup ($(du -h "$backup/family_organizer.dump" | cut -f1) Dump)"
 

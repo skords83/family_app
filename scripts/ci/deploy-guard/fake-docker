@@ -138,7 +138,15 @@ def compose(a):
             print("fake-dump")
         elif "pg_restore" in cmd:
             sys.stdin.read()
-            print("1; 2 0 TABLE DATA public users family")
+            # Long listing, users early: a `| grep -q` consumer would hit SIGPIPE.
+            try:
+                print("1; 2 0 TABLE DATA public users family", flush=True)
+                for i in range(200000):
+                    print(f"{i}; 0 0 COMMENT - EXTENSION filler{i}")
+                sys.stdout.flush()
+            except BrokenPipeError:
+                os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+                sys.exit(141)
         else:
             sys.exit("unexpected exec: " + cmd)
     elif sub == "up":
