@@ -60,6 +60,7 @@ const messages: Record<string, string> = {
   restore: 'Rücknahme',
   parent: 'Persönliche Eltern-PIN prüfen',
   wait: 'Eine Minute zwischen Aufträgen abwarten',
+  persistence: 'Loki konnte den Auftrag nicht speichern · nicht ausgeführt',
 };
 const msg = (s: string) =>
   Object.prototype.hasOwnProperty.call(messages, s) ? messages[s] : 'Unbekannter Status · gesperrt';
@@ -71,10 +72,20 @@ type Target = {
   expectedTargetC: number;
   expectedNextC: number;
   expectedNextAt: string;
+  untilAt?: string;
 };
-type Action = ({ type: 'cancelVacation' } | ({ type: 'setVacation' } & Plan) | Target) & {
+type Restore = {
+  type: 'restoreProgram';
+  deviceId: string;
+  expectedTargetC: number;
+  expectedNextC: number;
+  expectedNextAt: string;
+};
+type Action = ({ type: 'cancelVacation' } | ({ type: 'setVacation' } & Plan) | Target | Restore) & {
   expectedRevision: number;
 };
+const clock = (v: string) =>
+  new Date(v).toLocaleTimeString('de-DE', { timeZone: 'Europe/Berlin', timeStyle: 'short' });
 type Device = {
   deviceId: string;
   observedAt: string | null;
@@ -118,7 +129,9 @@ function why(d: Device, now: number) {
 }
 const period = (p: Plan) => label(p.startDate) + ' bis einschließlich ' + label(p.endDate);
 function describe(a: Action) {
-  if (a.type === 'setTarget') return room(a.deviceId) + ' · ' + temp(a.targetC);
+  if (a.type === 'setTarget')
+    return room(a.deviceId) + ' · ' + temp(a.targetC) + (a.untilAt ? ' bis ' + clock(a.untilAt) + ' Uhr' : '');
+  if (a.type === 'restoreProgram') return room(a.deviceId) + ' · zurück zum Programm';
   if (a.type === 'cancelVacation') return 'Ferien beenden';
   return 'Ferien · ' + period(a);
 }
@@ -203,7 +216,7 @@ export function useControl(now: number) {
     (!snap ||
       proposal.approval.until <= now ||
       review?.expectedRevision !== snap.revision ||
-      (review?.type === 'setTarget' &&
+      ((review?.type === 'setTarget' || review?.type === 'restoreProgram') &&
         !snap.devices.some(
           (d) =>
             d.deviceId === review.deviceId &&
@@ -265,7 +278,8 @@ export function useControl(now: number) {
         )}
         {d.ownedUntil && Date.parse(d.ownedUntil) > now && (
           <p className="text-teal-800">
-            {offline ? 'Zuletzt gemeldet' : 'Ferienübernahme'} bis {stamp(d.ownedUntil)}
+            {offline ? 'Zuletzt gemeldet' : d.lastKind === 'manual' ? 'Manuell' : 'Ferienübernahme'} bis{' '}
+            {stamp(d.ownedUntil)} · danach Programm
           </p>
         )}
         {stop && <p className="text-amber-900">{stop}</p>}
@@ -286,6 +300,23 @@ export function useControl(now: number) {
             }
           >
             Sollwert ändern
+          </button>
+        )}
+        {data?.approval && !block && !stop && d.lastKind === 'manual' && d.last === 'confirmed' && (
+          <button
+            className="min-h-11 ml-4 text-teal-900 font-bold"
+            onClick={() =>
+              preview({
+                type: 'restoreProgram',
+                deviceId: id,
+                expectedRevision: snap.revision,
+                expectedTargetC: d.targetC!,
+                expectedNextC: d.nextC!,
+                expectedNextAt: d.nextAt!,
+              })
+            }
+          >
+            Zurück zum Programm
           </button>
         )}
       </div>
@@ -369,6 +400,15 @@ export function useControl(now: number) {
   ) : null;
   return { device, banner };
 }
+// Whole hours from now that end at least two minutes before the switch point (backend rule).
+function durations(now: number, nextAt: string) {
+  const out: string[] = [];
+  for (const h of [1, 2, 3, 4, 6]) {
+    const v = Math.floor((now + h * 3600000) / 60000) * 60000;
+    if (v <= Date.parse(nextAt) - 300000) out.push(new Date(v).toISOString());
+  }
+  return out;
+}
 function Review({
   initial,
   old,
@@ -433,7 +473,11 @@ function Review({
         }}
       >
         <h2 className="text-xl font-bold">
-          {ready ? 'Elternfreigabe' : a.type === 'setTarget' ? room(a.deviceId) : 'Ferien zu Hause'}
+          {ready
+            ? 'Elternfreigabe'
+            : a.type === 'setTarget' || a.type === 'restoreProgram'
+              ? room(a.deviceId)
+              : 'Ferien zu Hause'}
         </h2>
         {a.type === 'setTarget' ? (
           <>
@@ -452,12 +496,35 @@ function Review({
                 ))}
               </select>
             </label>
+            <label className="flex flex-wrap items-center gap-3">
+              Dauer
+              <select
+                className={input}
+                disabled={ready}
+                value={a.untilAt ?? ''}
+                onChange={(e) => edit({ ...a, untilAt: e.target.value || undefined })}
+              >
+                <option value="">bis zum Schaltpunkt {clock(a.expectedNextAt)} Uhr</option>
+                {durations(now, a.expectedNextAt).map((v) => (
+                  <option key={v} value={v}>
+                    bis {clock(v)} Uhr
+                  </option>
+                ))}
+              </select>
+            </label>
             <p>
-              Bis zum nächsten Schaltpunkt um {stamp(a.expectedNextAt)} Uhr. Danach laut Programm{' '}
-              {temp(a.expectedNextC)}.
+              {a.untilAt
+                ? `Um ${clock(a.untilAt)} Uhr stellt Loki den Programmwert wieder her.`
+                : `Bis zum nächsten Schaltpunkt um ${stamp(a.expectedNextAt)} Uhr.`}{' '}
+              Danach laut Programm {temp(a.expectedNextC)}.
             </p>
             <p>Die manuelle Wahl hat Vorrang vor den Ferienzeiten.</p>
           </>
+        ) : a.type === 'restoreProgram' ? (
+          <p>
+            Loki stellt den Sollwert von {temp(a.expectedTargetC)} zurück auf den Wert des Heizprogramms. Ab{' '}
+            {stamp(a.expectedNextAt)} Uhr gilt ohnehin wieder das Programm.
+          </p>
         ) : (
           <>
             {old && old.endDate >= today && (

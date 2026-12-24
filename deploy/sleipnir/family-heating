@@ -1,0 +1,160 @@
+#!/bin/bash
+# Heating release of the family app on Sleipnir, decided by the operator and independent of any
+# software deployment. Installed as /usr/local/sbin/family-heating (install-deploy-user.sh).
+# Root only; the deploy user has no access (not in sudoers, not in the SSH forced command).
+#
+#   family-heating status     operator file, compose flags, running backend, queue
+#   family-heating lock       EMERGENCY STOP: no new heating commands (status and receipts stay)
+#   family-heating release    approve actuator commands (interactive confirmation)
+#   family-heating observe    back to P0 observation (only while no command was ever stored)
+#
+# Two layers, both needed for a write:
+#   1. /etc/family/heating-mode (root, 0644): p0 | locked | released. Mounted read-only into the
+#      backend (/run/family); the backend re-reads it every 2 s and refuses commands unless it
+#      says "released". `lock` changes this first, so the stop works within seconds and even if
+#      the container cannot be recreated.
+#   2. Backend flags in compose.yaml: HEATING_CONTROL_P0 / _WRITE / _RELEASE (+ release file).
+# deploy.sh only verifies that both layers match and never changes either of them.
+set -euo pipefail
+umask 022
+STACK=${FAMILY_STACK_DIR:-/var/lib/docker/volumes/docker_dockhand_data/_data/stacks/Sleipnir/family}
+MODE_FILE=${FAMILY_HEATING_MODE_FILE:-/etc/family/heating-mode}
+DEPLOY=${FAMILY_DEPLOY:-/usr/local/sbin/family-deploy}
+WAIT=${FAMILY_WAIT_TIMEOUT:-180}
+LOCK_WAIT=${FAMILY_LOCK_WAIT:-600}
+log(){ printf '%s %s\n' "$(date -u +%H:%M:%S)" "$*"; }
+die(){ log "STOP $*" >&2; exit 1; }
+[[ ${FAMILY_HEATING_TEST:-} == 1 || $(id -u) == 0 ]] || die 'Nur als root.'
+cd "$STACK"
+compose_file=$(ls compose.yaml compose.yml docker-compose.yaml docker-compose.yml 2>/dev/null | head -1 || true)
+[[ -n $compose_file && -f .env ]] || die "Compose-Datei oder .env fehlt in $STACK"
+dc(){ docker compose --project-name family "$@"; }
+db(){ dc exec -T postgres psql -X -U family -d family_organizer -tA -c "$1"; }
+
+mode(){ if [[ -e $MODE_FILE ]]; then cat "$MODE_FILE"; else echo p0; fi; }
+write_mode(){ # <p0|locked|released>: atomic, root-owned, 0644, in a directory mounted read-only
+  local dir tmp; dir=$(dirname "$MODE_FILE")
+  install -d -m 0755 "$dir"
+  tmp=$(mktemp "$dir/.heating-mode.XXXXXX")
+  printf '%s\n' "$1" > "$tmp"; chmod 0644 "$tmp"; mv -f "$tmp" "$MODE_FILE"
+  [[ $(mode) == "$1" ]] || die "$MODE_FILE nicht geschrieben"
+  log "Betreiberdatei $MODE_FILE: $1"
+}
+# Rewrites the three backend flags in the compose file; for locked/released also the release
+# file variable and the read-only mount. Refuses if anything else would render differently.
+set_flags(){ # <p0|locked|released>
+  local m=$1 new; new=$(mktemp "$compose_file.heating.XXXXXX")
+  python3 -I - "$compose_file" "$m" "$(dirname "$MODE_FILE")" > "$new" <<'PY'
+import re,sys
+p,m,src=sys.argv[1:]
+s=open(p).read()
+flags={"p0":("'true'","'false'","disabled"),"locked":("'false'","'false'","disabled"),"released":("'false'","'true'","approved")}[m]
+svc=re.search(r"(?ms)^  backend:\n(.*?)(?=^  \S|\Z)",s)
+if not svc: sys.exit("backend-Dienst nicht gefunden")
+b=svc.group(1)
+for k,v in zip(("HEATING_CONTROL_P0","HEATING_CONTROL_WRITE","HEATING_CONTROL_RELEASE"),flags):
+  b,n=re.subn(rf"(?m)^(      {k}: ).*$",lambda x:x.group(1)+v,b)
+  if n!=1: sys.exit(f"{k} nicht genau einmal im backend-Dienst")
+if m!="p0":
+  if not re.search(r"(?m)^      HEATING_RELEASE_FILE: ",b):
+    b,n=re.subn(r"(?m)^(      HEATING_CONTROL_RELEASE: .*\n)",r"\1      HEATING_RELEASE_FILE: /run/family/heating-mode\n",b)
+  if src+":/run/family:ro" not in b:
+    if re.search(r"(?m)^    volumes:\n",b):
+      b=re.sub(r"(?m)^(    volumes:\n)",lambda x:x.group(1)+"      - "+src+":/run/family:ro\n",b,count=1)
+    else:
+      b,n=re.subn(r"(?m)^(    environment:\n)",lambda x:"    volumes:\n      - "+src+":/run/family:ro\n"+x.group(1),b,count=1)
+      if n!=1: sys.exit("environment-Block des backend-Dienstes nicht gefunden")
+sys.stdout.write(s[:svc.start(1)]+b+s[svc.end(1):])
+PY
+  chmod --reference="$compose_file" "$new"
+  dc -f "$new" config --quiet || { rm -f "$new"; die 'Neue Compose-Datei ungültig. Nichts geändert.'; }
+  if cmp -s "$compose_file" "$new"; then rm -f "$new"; return 0; fi
+  diff -u "$compose_file" "$new" | grep -E '^[-+] ' || true
+  mv -f "$new" "$compose_file"
+}
+running_flags(){
+  local id; id=$(dc ps -q backend); [[ -n $id ]] || { echo 'backend läuft nicht'; return 0; }
+  docker inspect "$id" --format '{{range .Config.Env}}{{println .}}{{end}}' \
+    | grep -E '^HEATING_(CONTROL_(P0|WRITE|RELEASE|ENABLED)|SOURCE|RELEASE_FILE)=' | sort
+}
+recreate(){ # backend only, same images; waits for health
+  log 'Backend wird mit der neuen Heizungskonfiguration neu erstellt'
+  dc up -d --no-deps --no-build --wait --wait-timeout "$WAIT" backend
+}
+expect_running(){ # <mode>
+  local want got
+  case $1 in
+    p0) want='HEATING_CONTROL_P0=true HEATING_CONTROL_RELEASE=disabled HEATING_CONTROL_WRITE=false' ;;
+    locked) want='HEATING_CONTROL_P0=false HEATING_CONTROL_RELEASE=disabled HEATING_CONTROL_WRITE=false' ;;
+    released) want='HEATING_CONTROL_P0=false HEATING_CONTROL_RELEASE=approved HEATING_CONTROL_WRITE=true HEATING_RELEASE_FILE=/run/family/heating-mode' ;;
+  esac
+  got=$(running_flags)
+  for kv in $want; do grep -qx "$kv" <<<"$got" || return 1; done
+}
+take_lock(){
+  exec 9>"$STACK/.deploy.lock"
+  flock -w "$LOCK_WAIT" 9 || die "Deployment-Sperre nach $LOCK_WAIT s nicht frei."
+}
+
+case ${1:-} in
+status)
+  [[ $# == 1 ]] || die 'Aufruf: family-heating status'
+  echo "Betreiberdatei   $MODE_FILE: $(mode)"
+  echo "Compose-Flags    $(grep -E '^      HEATING_(CONTROL_(P0|WRITE|RELEASE)|RELEASE_FILE):' "$compose_file" | tr -s ' ' | tr '\n' ';')"
+  echo "Laufendes Backend $(running_flags | tr '\n' ' ')"
+  echo "Aufträge         $(db "SELECT coalesce(string_agg(status||'='||n, ', '),'keine') FROM (SELECT status,count(*) n FROM heating_commands GROUP BY 1) x" 2>/dev/null || echo unbekannt)"
+  m=$(mode)
+  if [[ $m =~ ^(p0|locked|released)$ ]] && expect_running "$m"; then echo "Zustand         konsistent: $m"
+  else echo "Zustand         WIDERSPRUCH: Betreiberdatei '$m' passt nicht zum laufenden Backend"; exit 1; fi ;;
+lock)
+  [[ $# == 1 ]] || die 'Aufruf: family-heating lock'
+  case $(mode) in
+    p0) log 'Bereits gesperrt (P0, nur Beobachtung).'; expect_running p0 || log 'WARNUNG: laufendes Backend nicht im P0-Modus, bitte family-heating status prüfen.'; exit 0 ;;
+    released|locked) ;;
+    *) log "Unbekannte Betreiberdatei, wird auf locked gesetzt." ;;
+  esac
+  # 1. Immediate effect: the running backend re-reads the file within 2 s.
+  write_mode locked
+  log 'Neue Heizungsaufträge sind ab sofort gesperrt (wirksam binnen 2 s).'
+  # 2. Also take the flags back, under the deployment lock.
+  take_lock
+  set_flags locked
+  if recreate && expect_running locked; then log 'Notabschaltung vollständig: WRITE=false, RELEASE=disabled, Status-Sync läuft weiter.'
+  else log 'WARNUNG: Backend nicht neu erstellt. Sperre wirkt über die Betreiberdatei; family-heating status prüfen.'; exit 1; fi ;;
+release)
+  [[ $# == 1 ]] || die 'Aufruf: family-heating release'
+  m=$(mode); [[ $m == p0 || $m == locked ]] || die "Freigabe nur aus p0 oder locked (jetzt: $m)."
+  take_lock
+  id=$(dc ps -q backend); [[ -n $id ]] || die 'Backend läuft nicht.'
+  c=$(docker image inspect "$(docker inspect "$id" --format '{{.Image}}')" --format '{{index .Config.Labels "de.skords.family.heating-contract"}}')
+  [[ $c =~ ^[0-9]+$ && $c -ge 2 ]] || die "Laufendes Backend ohne Heizungsvertrag ≥ 2 ('${c:-}'). Zuerst ein aktuelles Release deployen."
+  grep -qx 'HEATING_CONTROL_ENABLED=true' <<<"$(running_flags)" || die 'HEATING_CONTROL_ENABLED=true (Node-RED-Sync mit v2-Token) fehlt.'
+  echo 'Freigabe der Heizkörpersteuerung durch die Familien-App.'
+  echo 'Auf Loki entscheidet zusätzlich FAMILY_2B_WRITE / FAMILY_2B_DEVICES, welche Thermostate schalten dürfen.'
+  if [[ ${FAMILY_HEATING_TEST:-} == 1 && -n ${FAMILY_HEATING_CONFIRM:-} ]]; then answer=$FAMILY_HEATING_CONFIRM
+  else
+    [[ -t 0 ]] || die 'Freigabe nur interaktiv.'
+    read -r -p 'Zum Bestätigen FREIGEBEN eingeben: ' answer
+  fi
+  [[ $answer == FREIGEBEN ]] || die 'Nicht bestätigt. Nichts geändert.'
+  b=$STACK/.deploy-backups/$(date -u +%Y%m%dT%H%M%SZ)-heating-release
+  mkdir -p "$b"; cp -p "$compose_file" "$b/"; echo "$m" > "$b/heating-mode"
+  set_flags released
+  write_mode released
+  if recreate && expect_running released; then
+    log "Heizungsaufträge freigegeben. Notabschaltung: family-heating lock. Sicherung $b"
+  else
+    write_mode locked; cp -p "$b/$compose_file" "$compose_file"; set_flags locked
+    recreate || true
+    die "Freigabe fehlgeschlagen, wieder gesperrt (locked). Sicherung $b"
+  fi ;;
+observe)
+  [[ $# == 1 ]] || die 'Aufruf: family-heating observe'
+  take_lock
+  [[ $(db "SELECT (SELECT count(*) FROM heating_commands)=0 AND NOT EXISTS (SELECT 1 FROM heating_control WHERE last_action IS NOT NULL OR conflict IS NOT NULL)") == t ]] \
+    || die 'Es gibt bereits Aufträge oder Konflikte. P0 ist danach nicht mehr möglich (Backend würde p0_history melden); family-heating lock verwenden.'
+  write_mode p0
+  set_flags p0
+  recreate && expect_running p0 && log 'Zurück in P0 (nur Beobachtung). Loki: FAMILY_2B_MODE=p0 setzen.' || die 'P0-Wechsel nicht bestätigt; family-heating status prüfen.' ;;
+*) sed -n 5,9p "$0"; exit 2 ;;
+esac

@@ -40,14 +40,13 @@ export function validPlan(p: { startDate: string; endDate: string }) {
   const span = Date.parse(p.endDate) - Date.parse(p.startDate);
   return span >= 0 && span < 90 * 86400000;
 }
+// Device actions are confirmed by read-back, plan actions by the stored plan revision.
+const onDevice = (type: Action['type']) => type === 'setTarget' || type === 'restoreProgram';
 function matches(c: Command, s: Snapshot) {
-  return (
-    c.type !== 'setTarget' &&
-    s.revision === c.expectedRevision + 1 &&
-    (c.type === 'cancelVacation'
-      ? s.plan === null
-      : s.plan?.startDate === c.startDate && s.plan.endDate === c.endDate)
-  );
+  if (c.type === 'setTarget' || c.type === 'restoreProgram' || s.revision !== c.expectedRevision + 1) return false;
+  return c.type === 'cancelVacation'
+    ? s.plan === null
+    : s.plan?.startDate === c.startDate && s.plan.endDate === c.endDate;
 }
 export function manualBlock(d: Snapshot['devices'][number], now: number) {
   if (d.blocked !== null) return d.blocked;
@@ -72,12 +71,19 @@ function reason(s: Snapshot, a: Action, now: number) {
   if (a.type === 'setVacation') return !validPlan(a) || a.startDate < day(now) ? 'invalid' : null;
   if (a.type === 'cancelVacation') return !s.plan || s.plan.endDate < day(now) ? 'no_plan' : null;
   const d = s.devices.find((d) => d.deviceId === a.deviceId)!;
-  return (
+  const block =
     manualBlock(d, now) ??
     (d.targetC !== a.expectedTargetC || d.nextAt !== a.expectedNextAt || d.nextC !== a.expectedNextC
       ? 'state_conflict'
-      : null)
-  );
+      : null);
+  if (block) return block;
+  if (a.type === 'restoreProgram') return d.lastKind === 'manual' && d.last === 'confirmed' ? null : 'restore_unverified';
+  if (a.untilAt !== undefined) {
+    // At least ten minutes, and ending before the switch point would end it anyway.
+    const until = Date.parse(a.untilAt);
+    if (until - now < 600000 || until > Date.parse(a.expectedNextAt) - 120000) return 'invalid';
+  }
+  return null;
 }
 async function transaction<T>(work: (db: PoolClient, g: Gateway, now: number) => Promise<T>) {
   const db = await pool.connect();
@@ -193,7 +199,7 @@ async function reconcile(db: PoolClient, g: Gateway, s: Sync) {
       Date.parse(r.at) < Date.parse(c.issuedAt) - 5000 ||
       (old && (r.at <= old.at || old.status !== 'pending')) ||
       (r.status === 'stored' && !matches(c, s)) ||
-      (r.status !== 'stored' && r.status !== 'rejected' && c.type !== 'setTarget') ||
+      (r.status !== 'stored' && r.status !== 'rejected' && !onDevice(c.type)) ||
       (r.reason !== null &&
         r.status !== 'rejected' &&
         !(r.status === 'confirmed' && r.reason === 'already_set'))

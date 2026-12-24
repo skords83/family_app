@@ -86,7 +86,7 @@ new_stack(){
   python3 -I - "$state" "$rev" "$other" "$fe" "$be" "$be_other" "$rc4_fe" "$rc4_be" <<'EOF'
 import json,sys
 st,rev,other,fe,be,be_other,rc4_fe,rc4_be=sys.argv[1:]
-lab=lambda r: {"org.opencontainers.image.revision":r,"de.skords.family.schema":"3"}
+lab=lambda r: {"org.opencontainers.image.revision":r,"de.skords.family.schema":"3","de.skords.family.heating-contract":"2"}
 json.dump({fe:{"id":"sha256:fe-new","user":"1001:1001","labels":lab(rev),"digests":[fe]},
            be:{"id":"sha256:be-new","user":"1000:1000","labels":lab(rev),"digests":[be]},
            "ghcr.io/skords83/family-frontend:main-aaaaaaa":{"id":"sha256:fe-new","user":"1001:1001","labels":lab(rev),"digests":[fe]},
@@ -100,7 +100,9 @@ EOF
   : > "$state/calls.log"
   cp -p "$stack/compose.yaml" "$stack/.env" "$state/" # snapshot for "unchanged" checks
 }
-run(){ out=$(cd "$work" && env FAKE_STATE="$state" FAMILY_STACK_DIR="$stack" "$@" bash "$deploy" "${args[@]}" 2>&1); rc=$?; }
+modefile=$work/no-mode-file # default: no operator decision on file = p0
+run(){ out=$(cd "$work" && env FAKE_STATE="$state" FAMILY_STACK_DIR="$stack" FAMILY_HEATING_MODE_FILE="$modefile" \
+  FAMILY_HEATING_MODE_OWNER="$(id -u)" "$@" bash "$deploy" "${args[@]}" 2>&1); rc=$?; }
 unchanged(){ cmp -s "$stack/compose.yaml" "$state/compose.yaml" && cmp -s "$stack/.env" "$state/.env"; }
 running(){ python3 -I -c 'import json,sys;r=json.load(open(sys.argv[1]+"/running.json"))[sys.argv[2]];print(r["image"]);print("\n".join(r["env"]))' "$state" "$1"; }
 called(){ grep -qE "$1" "$state/calls.log"; }
@@ -177,24 +179,122 @@ new_stack ghcr; args=(deploy "$fe" "$be"); run FAKE_UNHEALTHY=1
 new_stack ghcr; args=(deploy "$fe" "$be"); run FAKE_UP_FAIL=1
 [[ $rc != 0 ]] && grep -q 'zurückgerollt' <<<"$out" && unchanged && ok 'fehlgeschlagenes up: Rollback' || ko 'Auto-Rollback up' "$out"
 
-echo '== 7. rollback auf die bisherige RC4a-Compose'
-mk_backup(){ mkdir -p "$stack/.deploy-backups"; b=$(mktemp -d "$stack/.deploy-backups/test.XXXX"); cp "$fixture" "$b/compose.yaml"
-  { printf 'POSTGRES_PASSWORD=synthetic-pg\nFAMILY_APP_PASSWORD_URI=synthetic-app\nJWT_SECRET=synthetic-jwt\nFAMILY_TELEMETRY_TOKEN=%s\nFAMILY_HEATING_CONTROL_TOKEN=%s\n' "$tok1" "$1"; plain_vars; } > "$b/.env"; }
-new_stack ghcr FAMILY_FRONTEND_IMAGE="$fe" FAMILY_BACKEND_IMAGE="$be"; mk_backup "$tok2"; args=(rollback "$b"); run; r=$(running backend)
-if [[ $rc == 0 ]] && grep -q 'Rollback abgeschlossen' <<<"$out" && cmp -s "$stack/compose.yaml" "$fixture" \
-   && [[ $(head -1 <<<"$r") == "$rc4_be" ]] && grep -qx 'HEATING_CONTROL_ENABLED=true' <<<"$r" \
-   && grep -qx 'HEATING_CONTROL_P0=true' <<<"$r" && grep -qx "FAMILY_HEATING_CONTROL_TOKEN=$tok2" <<<"$r" \
-   && grep -q 'ENABLED=true, Node-RED-Sync aktiv' <<<"$out"; then
-  ok 'rollback auf RC4a-Compose (ohne Image-Variablen) gelingt, Produktionsmodus bleibt erhalten'
-else ko 'rollback RC4a' "$out"; fi
-new_stack ghcr FAMILY_FRONTEND_IMAGE="$fe" FAMILY_BACKEND_IMAGE="$be"; mk_backup "$tok2"; setflag "$b/compose.yaml" HEATING_CONTROL_WRITE "'true'"
-args=(rollback "$b"); run; expect_refused 'rollback verweigert Sicherung mit WRITE=true, bevor etwas kopiert wird' 'Sperrmodus'
-new_stack ghcr FAMILY_FRONTEND_IMAGE="$fe" FAMILY_BACKEND_IMAGE="$be"; mk_backup ""; args=(rollback "$b"); run
-expect_refused 'rollback verweigert Sicherung mit leerem v2-Token' 'P0 token required|FAMILY_HEATING_CONTROL_TOKEN'
+echo '== 7. rollback: nur die Images einer Sicherung, mit allen Prüfungen eines Deployments'
+mk_backup(){ # <v2-token> [with-images]: backup with the RC4a compose and optionally digest lines
+  mkdir -p "$stack/.deploy-backups"; b=$(mktemp -d "$stack/.deploy-backups/test.XXXX"); cp "$fixture" "$b/compose.yaml"
+  { printf 'POSTGRES_PASSWORD=synthetic-pg\nFAMILY_APP_PASSWORD_URI=synthetic-app\nJWT_SECRET=synthetic-jwt\nFAMILY_TELEMETRY_TOKEN=%s\nFAMILY_HEATING_CONTROL_TOKEN=%s\n' "$tok1" "$1"; plain_vars
+    [[ -z ${2:-} ]] || printf 'FAMILY_FRONTEND_IMAGE=%s\nFAMILY_BACKEND_IMAGE=%s\n' "$fe" "$be"; } > "$b/.env"; }
+new_stack ghcr; mk_backup "$tok2" images; setflag "$b/compose.yaml" HEATING_CONTROL_WRITE "'true'"
+args=(rollback "$b"); run; r=$(running backend)
+if [[ $rc == 0 ]] && grep -q 'Rollback abgeschlossen' <<<"$out" && cmp -s "$stack/compose.yaml" "$state/compose.yaml" \
+   && [[ $(head -1 <<<"$r") == "$be" ]] && grep -qx 'HEATING_CONTROL_WRITE=false' <<<"$r" && grep -qx 'HEATING_CONTROL_P0=true' <<<"$r" \
+   && grep -qx "FAMILY_BACKEND_IMAGE=$be" "$stack/.env" && grep -qx "FAMILY_HEATING_CONTROL_TOKEN=$tok2" <<<"$r"; then
+  ok 'rollback setzt nur die Images der Sicherung, Heizungswerte der Sicherung (WRITE=true) werden nie übernommen'
+else ko 'rollback Images' "$out"; fi
+new_stack ghcr; mk_backup "$tok2"; args=(rollback "$b"); run
+expect_refused 'rollback verweigert Sicherung ohne Digest-Images (adopt-Sicherung)' 'keine Digest-Images'
+new_stack ghcr; mk_backup "" images; args=(rollback "$b"); run; r=$(running backend)
+[[ $rc == 0 && $(head -1 <<<"$r") == "$be" ]] && grep -qx "FAMILY_HEATING_CONTROL_TOKEN=$tok2" <<<"$r" \
+  && ok 'rollback übernimmt keine Tokens aus der Sicherung' || ko 'rollback Token' "$out"
 new_stack ghcr; mkdir -p "$stack/.deploy-backups"; b=$(mktemp -d "$stack/.deploy-backups/empty.XXXX"); args=(rollback "$b"); run; expect_refused 'rollback verweigert unvollständige Sicherung' 'unvollständig'
 new_stack ghcr FAMILY_FRONTEND_IMAGE="$fe" FAMILY_BACKEND_IMAGE="$be"; mk_backup "$tok2"; mv "$b" "$stack/elsewhere"
 args=(rollback "$stack/elsewhere"); run; expect_refused 'rollback nur aus <stack>/.deploy-backups/' 'nur aus'
 args=(rollback "$stack/.deploy-backups/../elsewhere"); run; expect_refused 'rollback verweigert ../-Ausbruch' 'nur aus'
+
+echo '== 7b. Betriebsart aus der Betreiberdatei (family-heating), nie durch ein Deployment'
+modes=$work/modes; mkdir -p "$modes"
+set_mode(){ printf '%s\n' "$1" > "$modes/heating-mode"; chmod 644 "$modes/heating-mode"; modefile=$modes/heating-mode; }
+locked_compose(){ setflag "$stack/compose.yaml" HEATING_CONTROL_P0 "'false'"; cp "$stack/compose.yaml" "$state/compose.yaml"; }
+released_compose(){ # P0=false, WRITE=true, RELEASE=approved, release file and read-only mount
+  setflag "$stack/compose.yaml" HEATING_CONTROL_P0 "'false'"; setflag "$stack/compose.yaml" HEATING_CONTROL_WRITE "'true'"
+  setflag "$stack/compose.yaml" HEATING_CONTROL_RELEASE approved
+  python3 -I - "$stack/compose.yaml" "$modes" "${1:-}" <<'PY'
+import re,sys
+p,src,nomount=sys.argv[1:]; s=open(p).read()
+s,n=re.subn(r"(?m)^(      HEATING_CONTROL_RELEASE: .*\n)",r"\1      HEATING_RELEASE_FILE: /run/family/heating-mode\n",s); assert n==1
+if not nomount:
+  s,n=re.subn(r"(?m)^(  backend:\n(?:    .*\n)*?)(    environment:\n)",lambda m:m.group(1)+"    volumes:\n      - "+src+":/run/family:ro\n"+m.group(2),s); assert n==1
+open(p,"w").write(s)
+PY
+  cp "$stack/compose.yaml" "$state/compose.yaml"; }
+new_stack ghcr; set_mode locked; args=(check); run
+expect_refused 'Betriebsart locked, Compose noch P0: Abbruch' 'Sperrmodus der Betriebsart locked'
+new_stack ghcr; set_mode released; args=(check); run
+expect_refused 'Betriebsart released, Compose gesperrt: Abbruch' 'Sperrmodus der Betriebsart released'
+new_stack ghcr; released_compose; modefile=$work/no-mode-file; args=(check); run
+expect_refused 'freigegebene Compose ohne Betreiberdatei: Abbruch' 'Sperrmodus der Betriebsart p0'
+new_stack ghcr; set_mode bogus; args=(check); run; expect_refused 'unbekannte Betriebsart: Abbruch' 'unbekannte Betriebsart'
+new_stack ghcr; set_mode p0; chmod 664 "$modes/heating-mode"; args=(check); run
+expect_refused 'Betreiberdatei für andere schreibbar: Abbruch' 'nur für root schreibbar'
+new_stack ghcr; rm -f "$modes/heating-mode"; ln -s "$work/no-mode-file" "$modes/heating-mode"; modefile=$modes/heating-mode; args=(check); run
+expect_refused 'Betreiberdatei als Symlink: Abbruch' 'keine reguläre Datei'; rm -f "$modes/heating-mode"
+new_stack ghcr FAMILY_FRONTEND_IMAGE="$fe" FAMILY_BACKEND_IMAGE="$be"; set_mode p0; args=(check); run
+[[ $rc == 0 ]] && grep -q 'Betriebsart p0' <<<"$out" && unchanged && ok 'Betreiberdatei p0 entspricht dem heutigen Sperrmodus' || ko 'p0-Datei' "$out"
+new_stack ghcr; set_mode locked; locked_compose; args=(deploy "$fe" "$be"); run; r=$(running backend)
+[[ $rc == 0 ]] && grep -q 'Heizungsbetriebsart unverändert: locked' <<<"$out" && grep -qx 'HEATING_CONTROL_P0=false' <<<"$r" \
+  && grep -qx 'HEATING_CONTROL_WRITE=false' <<<"$r" && cmp -s "$stack/compose.yaml" "$state/compose.yaml" && [[ $(<"$modes/heating-mode") == locked ]] \
+  && ok 'locked: Deployment behält P0=false/WRITE=false und die Betreiberdatei' || ko 'locked deploy' "$out"
+new_stack ghcr FAMILY_FRONTEND_IMAGE="$fe" FAMILY_BACKEND_IMAGE="$be"; set_mode locked; locked_compose; mk_backup "$tok2"
+printf 'FAMILY_FRONTEND_IMAGE=%s\nFAMILY_BACKEND_IMAGE=%s\n' "$rc4_fe" "$rc4_be" >> "$b/.env"
+args=(deploy "$rc4_fe" "$rc4_be"); run; expect_refused 'locked: Tag-Referenzen werden verweigert' 'kein Digest'
+new_stack ghcr; set_mode released; released_compose; args=(deploy "$fe" "$be"); run; r=$(running backend)
+[[ $rc == 0 ]] && grep -q 'Heizungsbetriebsart unverändert: released' <<<"$out" && grep -qx 'HEATING_CONTROL_WRITE=true' <<<"$r" \
+  && grep -qx 'HEATING_RELEASE_FILE=/run/family/heating-mode' <<<"$r" && cmp -s "$stack/compose.yaml" "$state/compose.yaml" \
+  && [[ $(<"$modes/heating-mode") == released ]] && ok 'released: Deployment hält die Freigabe, ändert sie aber nicht' || ko 'released deploy' "$out"
+new_stack ghcr; set_mode released; released_compose nomount; args=(check); run
+expect_refused 'released ohne Mount der Betreiberdatei: Abbruch' 'Mount'
+new_stack ghcr; set_mode released; released_compose; python3 -I - "$state/images.json" "$be" <<'PY'
+import json,sys
+p,be=sys.argv[1:]; d=json.load(open(p)); d[be]["labels"].pop("de.skords.family.heating-contract"); json.dump(d,open(p,"w"))
+PY
+args=(deploy "$fe" "$be"); run # pull is needed to read the label; nothing may be started or changed
+[[ $rc != 0 ]] && grep -q 'Heizungsvertrag' <<<"$out" && unchanged && ! called 'compose .* up' \
+  && ok 'released: Backend ohne Heizungsvertrag 2 wird verweigert (auch als Rollback), nichts gestartet' || ko 'released Vertrag' "$out"
+new_stack ghcr; set_mode released; released_compose; args=(deploy "$fe" "$be"); run FAKE_UNHEALTHY=1; r=$(running backend)
+[[ $rc != 0 ]] && grep -q 'zurückgerollt' <<<"$out" && unchanged && [[ $(<"$modes/heating-mode") == released ]] \
+  && ok 'released: automatisches Rollback lässt Betriebsart und Compose unverändert' || ko 'released auto-rollback' "$out"
+modefile=$work/no-mode-file
+
+echo '== 7c. family-heating: Freigabe und Notabschaltung unabhängig vom Deployment'
+heating="$repo/deploy/sleipnir/family-heating"
+hrun(){ out=$(cd "$work" && env FAKE_STATE="$state" FAMILY_STACK_DIR="$stack" FAMILY_HEATING_MODE_FILE="$modes/heating-mode" \
+  FAMILY_HEATING_TEST=1 FAMILY_LOCK_WAIT=5 "${henv[@]}" bash "$heating" "$@" 2>&1); rc=$?; henv=(); }
+henv=()
+flag(){ grep -E "^      $1: " "$stack/compose.yaml" | sed -E 's/^ +[A-Z_0-9]+: //'; }
+new_stack ghcr FAMILY_FRONTEND_IMAGE="$fe" FAMILY_BACKEND_IMAGE="$be"; rm -f "$modes/heating-mode"; hrun lock
+[[ $rc == 0 ]] && grep -q 'Bereits gesperrt (P0' <<<"$out" && unchanged && [[ ! -e $modes/heating-mode ]] \
+  && ok 'lock in P0: nichts zu tun, nichts geändert' || ko 'lock p0' "$out"
+args=(deploy "$fe" "$be"); modefile=$modes/heating-mode; run; henv=(FAMILY_HEATING_CONFIRM=nein); hrun release
+[[ $rc != 0 ]] && grep -q 'Nicht bestätigt' <<<"$out" && [[ $(flag HEATING_CONTROL_WRITE) == "'false'" && ! -e $modes/heating-mode ]] \
+  && ok 'release ohne Bestätigung: nichts geändert' || ko 'release unbestätigt' "$out"
+henv=(FAMILY_HEATING_CONFIRM=FREIGEBEN); hrun release; r=$(running backend)
+if [[ $rc == 0 ]] && [[ $(<"$modes/heating-mode") == released && $(flag HEATING_CONTROL_WRITE) == "'true'" && $(flag HEATING_CONTROL_RELEASE) == approved ]] \
+   && [[ $(flag HEATING_CONTROL_P0) == "'false'" ]] && grep -q "$modes:/run/family:ro" "$stack/compose.yaml" \
+   && grep -qx 'HEATING_CONTROL_WRITE=true' <<<"$r" && grep -qx 'HEATING_RELEASE_FILE=/run/family/heating-mode' <<<"$r" \
+   && cmp -s "$stack/.env" "$state/.env"; then ok 'release: Betreiberdatei, Compose-Flags, Mount und laufendes Backend freigegeben, .env unverändert'
+else ko 'release' "$out"; fi
+cp "$stack/compose.yaml" "$state/compose.yaml"; args=(check); run
+[[ $rc == 0 ]] && grep -q 'Betriebsart released' <<<"$out" && ok 'deploy.sh check akzeptiert die Freigabe von family-heating' || ko 'check nach release' "$out"
+args=(deploy "$fe" "$be"); run
+[[ $rc == 0 ]] && grep -q 'läuft bereits gesund (Betriebsart released)' <<<"$out" && [[ $(<"$modes/heating-mode") == released ]] \
+  && ok 'Deployment im freigegebenen Betrieb: idempotent, Freigabe unverändert' || ko 'deploy nach release' "$out"
+hrun lock; r=$(running backend)
+if [[ $rc == 0 ]] && [[ $(<"$modes/heating-mode") == locked && $(flag HEATING_CONTROL_WRITE) == "'false'" && $(flag HEATING_CONTROL_RELEASE) == disabled ]] \
+   && [[ $(flag HEATING_CONTROL_P0) == "'false'" ]] && grep -qx 'HEATING_CONTROL_WRITE=false' <<<"$r" && grep -q 'wirksam binnen 2 s' <<<"$out"; then
+  ok 'lock: Betreiberdatei sofort locked, danach Flags und Backend gesperrt, P0 bleibt aus (Status und Belege laufen weiter)'
+else ko 'lock' "$out"; fi
+cp "$stack/compose.yaml" "$state/compose.yaml"; args=(check); run
+[[ $rc == 0 ]] && grep -q 'Betriebsart locked' <<<"$out" && ok 'deploy.sh check akzeptiert die Notabschaltung' || ko 'check nach lock' "$out"
+hrun status; [[ $rc == 0 ]] && grep -q 'konsistent: locked' <<<"$out" && ok 'status: konsistent' || ko 'status' "$out"
+printf 'released\n' > "$modes/heating-mode"; hrun status
+[[ $rc != 0 ]] && grep -q 'WIDERSPRUCH' <<<"$out" && ok 'status meldet Widerspruch zwischen Datei und Backend' || ko 'status Widerspruch' "$out"
+printf 'locked\n' > "$modes/heating-mode"; henv=(FAKE_OBSERVE_OK=f); hrun observe
+[[ $rc != 0 ]] && grep -q 'P0 ist danach nicht mehr möglich' <<<"$out" && [[ $(<"$modes/heating-mode") == locked ]] \
+  && ok 'observe verweigert die Rückkehr nach P0, sobald es Aufträge gab' || ko 'observe' "$out"
+new_stack ghcr; set_mode locked; locked_compose; henv=(FAMILY_HEATING_CONFIRM=FREIGEBEN); hrun release
+[[ $rc != 0 ]] && grep -q 'Heizungsvertrag' <<<"$out" && [[ $(<"$modes/heating-mode") == locked ]] && unchanged \
+  && ok 'release verweigert ein laufendes Backend ohne Heizungsvertrag 2' || ko 'release ohne Vertrag' "$out"
+modefile=$work/no-mode-file
 
 echo '== 8. Dockhand-Secrets / nicht gesetzte Variablen'
 for mode in check deploy; do

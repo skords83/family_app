@@ -63,6 +63,10 @@ ARG APP_VERSION=unversioned
 ARG BUILD_DATE=
 # de.skords.family.schema must equal the family_schema version written by src/db/migration.ts
 # (checked in CI). Deployments compare it with the database before switching images.
+# de.skords.family.heating-contract: version of the heating release semantics
+# (backend/src/lib/heatingPolicy.ts + Loki gateway contract). With an approved heating release
+# deploy.sh only accepts images that declare contract 2 or later, so neither a deployment nor a
+# rollback can bring back a backend that does not know the release rules.
 LABEL org.opencontainers.image.title=family-backend \
       org.opencontainers.image.source=https://github.com/skords83/family_app \
       org.opencontainers.image.revision=$VCS_REF \
@@ -70,7 +74,8 @@ LABEL org.opencontainers.image.title=family-backend \
       org.opencontainers.image.created=$BUILD_DATE \
       org.opencontainers.image.base.name=docker.io/library/node:24.24.0-alpine3.25 \
       org.opencontainers.image.base.digest=sha256:315dfd2667ee8871f17e3ff68ceb3712a85c42f50356853103d1d341e7b5fb70 \
-      de.skords.family.schema=3
+      de.skords.family.schema=3 \
+      de.skords.family.heating-contract=2
 COPY --from=production /runtime/ /
 COPY --from=production /app /app
 ENV NODE_ENV=production PORT=3001 PATH=/usr/local/bin HOME=/tmp

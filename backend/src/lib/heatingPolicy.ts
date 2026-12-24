@@ -1,7 +1,33 @@
+import { readFileSync } from 'node:fs';
+
 // P0 is the Compose default. Full reconciliation remains possible during a later
 // R2 write freeze, which is deliberately distinct from first-time observation.
 export const p0 = () => process.env.HEATING_CONTROL_P0 !== 'false';
-export const writing = () => !p0() && process.env.HEATING_CONTROL_WRITE === 'true';
+
+// Operator decision, independent of any deployment: the root-owned file
+// /etc/family/heating-mode on Sleipnir, mounted read-only into the container
+// (deploy/sleipnir/family-heating). Writing needs the content "released" in addition to the
+// Compose flags. `family-heating lock` rewrites it and stops new commands within seconds,
+// before any container is recreated. Missing, unreadable or any other content means locked.
+let cached = { at: 0, path: '', released: false };
+export function releasedByOperator(now = Date.now()) {
+  const path = process.env.HEATING_RELEASE_FILE ?? '';
+  if (!path.startsWith('/')) return false;
+  if (cached.path === path && now - cached.at < 2000 && now >= cached.at) return cached.released;
+  let released = false;
+  try {
+    released = readFileSync(path, 'utf8').trim() === 'released';
+  } catch {
+    released = false;
+  }
+  cached = { at: now, path, released };
+  return released;
+}
+export const writing = () =>
+  !p0() &&
+  process.env.HEATING_CONTROL_WRITE === 'true' &&
+  process.env.HEATING_CONTROL_RELEASE === 'approved' &&
+  releasedByOperator();
 export const validMode = () =>
   ['true', 'false'].includes(process.env.HEATING_CONTROL_P0 ?? 'true') &&
   (!p0() || process.env.HEATING_CONTROL_WRITE === 'false');
@@ -23,6 +49,8 @@ export function validateHeatingMode(env: NodeJS.ProcessEnv) {
   if (write === 'true') {
     if (observe !== 'false' || release !== 'approved')
       throw Error('Heating write release missing or inconsistent');
+    if (!(env.HEATING_RELEASE_FILE ?? '').startsWith('/'))
+      throw Error('HEATING_RELEASE_FILE required for an approved release');
   } else if (release && release !== 'disabled') {
     throw Error('Remove stale heating release');
   }

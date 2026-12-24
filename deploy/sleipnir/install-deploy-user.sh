@@ -1,7 +1,7 @@
 #!/bin/bash
 # One-time setup on Sleipnir, run as root from a checkout of this repository:
 #   deploy/sleipnir/install-deploy-user.sh '<ssh-ed25519 public key of the GitHub deploy key>'
-#   deploy/sleipnir/install-deploy-user.sh --update      # only reinstall the two scripts
+#   deploy/sleipnir/install-deploy-user.sh --update      # only reinstall the scripts
 # Creates the locked user family-deploy (no password, not in the docker group), installs
 # deploy.sh as /usr/local/sbin/family-deploy and the forced command family-deploy-ssh (both
 # root:root 0755), a sudoers rule for exactly that one program, and an authorized_keys entry
@@ -13,7 +13,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 user=family-deploy
 install -o root -g root -m 0755 "$here/deploy.sh" /usr/local/sbin/family-deploy
 install -o root -g root -m 0755 "$here/family-deploy-ssh" /usr/local/sbin/family-deploy-ssh
-echo "Installiert: family-deploy $(/usr/local/sbin/family-deploy version)"
+# Heating release tool for root only: deliberately not in sudoers and not in the forced command.
+install -o root -g root -m 0700 "$here/family-heating" /usr/local/sbin/family-heating
+echo "Installiert: family-deploy $(/usr/local/sbin/family-deploy version), family-heating (nur root)"
 [[ ${1:-} == --update ]] && exit 0
 
 key=${1:?Aufruf: install-deploy-user.sh '<ssh-ed25519 AAAA… kommentar>'}

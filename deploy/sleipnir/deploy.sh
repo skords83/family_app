@@ -6,7 +6,7 @@
 #   deploy.sh check                         read-only: heating lock, images, schema, health
 #   deploy.sh version                       sha256 of this script (CI compares it with the repo)
 #   deploy.sh deploy <frontend@sha256:…> <backend@sha256:…>
-#   deploy.sh rollback <backup-dir>         restore compose + .env of a backup, then up --wait
+#   deploy.sh rollback <backup-dir>         deploy the image digests recorded in a backup (all checks)
 #   deploy.sh adopt [--apply]               one-time: tag-based compose -> FAMILY_*_IMAGE digests
 #
 # Single source of truth for the deployed version: FAMILY_FRONTEND_IMAGE and FAMILY_BACKEND_IMAGE
@@ -14,8 +14,11 @@
 #   - never changes heating flags, tokens, Node-RED, Traefik, volumes or the database schema
 #     (it only rewrites the two image lines in .env and verifies that nothing else renders
 #     differently),
-#   - refuses to run unless the rendered backend config keeps the heating actuator locked
-#     (P0, WRITE=false, RELEASE=disabled; v2 sync token must stay valid if ENABLED=true),
+#   - never changes the heating mode: the operator sets it with family-heating in
+#     /etc/family/heating-mode (p0 | locked | released); the script refuses to run unless the
+#     rendered backend config matches that mode exactly, and outside P0 it only accepts
+#     backends with heating contract label >= 2,
+#   - rolls back by image lines only, so a rollback keeps the current heating mode,
 #   - refuses unset compose variables (e.g. Dockhand secrets, which only Dockhand can inject),
 #   - refuses images whose schema label differs from the database (no implicit migration),
 #   - refuses frontend/backend images from different commits,
@@ -27,6 +30,8 @@ set -euo pipefail
 umask 077
 STACK=${FAMILY_STACK_DIR:-/var/lib/docker/volumes/docker_dockhand_data/_data/stacks/Sleipnir/family}
 REPO=${FAMILY_IMAGE_REPO:-ghcr.io/skords83}
+MODE_FILE=${FAMILY_HEATING_MODE_FILE:-/etc/family/heating-mode}
+MODE_OWNER=${FAMILY_HEATING_MODE_OWNER:-0} # tests only; sudo resets the environment
 WAIT=${FAMILY_WAIT_TIMEOUT:-180}
 [[ $WAIT =~ ^[0-9]+$ ]] || { echo 'FAMILY_WAIT_TIMEOUT ungültig' >&2; exit 2; }
 if [[ ${1:-} == version ]]; then sha256sum "$(readlink -f "$0")" | cut -d' ' -f1; exit 0; fi
@@ -53,20 +58,38 @@ render(){ # [compose options, e.g. -f <file> --env-file <file>]: default is the 
   printf '%s' "$out"
 }
 
-# Heating actuator lock. Accepted (mirrors backend/src/lib/heatingPolicy.ts, which refuses to
-# start otherwise): P0=true, WRITE=false, RELEASE=disabled, SOURCE=loki and either
-# ENABLED=false (gateway off) or ENABLED=true with an independent 43-char v2 token
-# (production mode: Node-RED status sync authenticated, actuator output blocked by P0).
+# Heating mode. The operator decides it with family-heating (root, never a deployment) in the
+# root-owned file $MODE_FILE: p0 (default when the file is missing), locked or released.
+# A deployment only verifies that the rendered backend config matches that decision exactly and
+# never changes it. Accepted (mirrors backend/src/lib/heatingPolicy.ts):
+#   p0        P0=true,  WRITE=false, RELEASE=disabled; ENABLED=false, or true with a v2 token
+#   locked    P0=false, WRITE=false, RELEASE=disabled, ENABLED=true, v2 token
+#   released  P0=false, WRITE=true,  RELEASE=approved, ENABLED=true, v2 token,
+#             HEATING_RELEASE_FILE=/run/family/heating-mode on a read-only mount of $(dirname $MODE_FILE)
+# Anything else, or a file that is not root-owned or has other content, stops before any change.
+heating_mode(){ # only at top level, as HEATING_MODE=$(heating_mode): errexit then stops on die
+  [[ -e $MODE_FILE || -L $MODE_FILE ]] || { echo p0; return 0; }
+  [[ -f $MODE_FILE && ! -L $MODE_FILE ]] || die >&2 "$MODE_FILE ist keine reguläre Datei."
+  [[ $(stat -c '%u' "$MODE_FILE") == "$MODE_OWNER" && $(( 0$(stat -c '%a' "$MODE_FILE") & 022 )) == 0 ]] \
+    || die >&2 "$MODE_FILE muss root gehören und darf nur für root schreibbar sein."
+  local m; m=$(<"$MODE_FILE")
+  case $m in p0|locked|released) echo "$m" ;; *) die >&2 "$MODE_FILE: unbekannte Betriebsart (erlaubt: p0, locked, released)." ;; esac
+}
 check_heating(){ # [compose options]
-  local cfg
+  local cfg mode=$HEATING_MODE
+  [[ $mode =~ ^(p0|locked|released)$ ]] || die 'Heizungsbetriebsart nicht ermittelt.'
   cfg=$(render "$@") || die 'Konfiguration nicht auswertbar.'
   python3 -I -c '
-import json,re,sys
+import json,os,re,sys
+mode,modefile=sys.argv[1:3]
 c=json.load(sys.stdin)["services"]
 env={k:("" if v is None else str(v)) for k,v in (c["backend"].get("environment") or {}).items()}
 tok=lambda k: re.fullmatch(r"[-_a-zA-Z0-9]{43}", env.get(k,"")) is not None
-want={"HEATING_CONTROL_P0":"true","HEATING_CONTROL_WRITE":"false",
-      "HEATING_CONTROL_RELEASE":"disabled","HEATING_SOURCE":"loki"}
+want={"HEATING_SOURCE":"loki"}
+want.update({"p0":{"HEATING_CONTROL_P0":"true","HEATING_CONTROL_WRITE":"false","HEATING_CONTROL_RELEASE":"disabled"},
+  "locked":{"HEATING_CONTROL_P0":"false","HEATING_CONTROL_WRITE":"false","HEATING_CONTROL_RELEASE":"disabled","HEATING_CONTROL_ENABLED":"true"},
+  "released":{"HEATING_CONTROL_P0":"false","HEATING_CONTROL_WRITE":"true","HEATING_CONTROL_RELEASE":"approved","HEATING_CONTROL_ENABLED":"true",
+    "HEATING_RELEASE_FILE":"/run/family/heating-mode"}}[mode])
 bad=[k for k,v in want.items() if env.get(k)!=v]
 en=env.get("HEATING_CONTROL_ENABLED")
 if en not in ("true","false"): bad.append("HEATING_CONTROL_ENABLED")
@@ -74,13 +97,41 @@ if not tok("FAMILY_TELEMETRY_TOKEN"): bad.append("FAMILY_TELEMETRY_TOKEN (Format
 if en=="true":
   if not tok("FAMILY_HEATING_CONTROL_TOKEN"): bad.append("FAMILY_HEATING_CONTROL_TOKEN (Format)")
   elif env["FAMILY_HEATING_CONTROL_TOKEN"]==env.get("FAMILY_TELEMETRY_TOKEN"): bad.append("FAMILY_HEATING_CONTROL_TOKEN (= v1-Token)")
-if bad: raise SystemExit("Heizungskonfiguration nicht im zulässigen Sperrmodus: "+", ".join(bad))
+if mode=="released":
+  def norm(v):
+    if isinstance(v,str):
+      p=v.split(":"); return {"source":p[0],"target":p[1] if len(p)>1 else "","read_only":len(p)>2 and "ro" in p[2].split(",")}
+    return v
+  mounts=[v for v in map(norm,c["backend"].get("volumes") or []) if v.get("target")=="/run/family"]
+  if len(mounts)!=1 or mounts[0].get("source")!=os.path.dirname(modefile) or not mounts[0].get("read_only"):
+    bad.append("Mount "+os.path.dirname(modefile)+" -> /run/family (read-only)")
+if bad: raise SystemExit("Heizungskonfiguration nicht im zulässigen Sperrmodus der Betriebsart "+mode+" ("+modefile+"): "+", ".join(bad))
 for s in ("backend","frontend"):
   hc=(c[s].get("healthcheck") or {})
   if hc.get("disable"): raise SystemExit("Healthcheck deaktiviert: "+s)
-mode="Node-RED-Sync aktiv, v2-Token gesetzt" if en=="true" else "Gateway aus"
-print(f"Heizung: Aktorausgabe gesperrt (P0=true, WRITE=false, RELEASE=disabled; ENABLED={en}, {mode})")
-' <<<"$cfg" || die 'Konfiguration verletzt die Heizungssperre.'
+text={"p0":"Aktorausgabe gesperrt (P0=true, WRITE=false, RELEASE=disabled)",
+  "locked":"Aktorausgabe gesperrt (P0=false, WRITE=false, RELEASE=disabled; Status und Belege, keine Aufträge)",
+  "released":"Aktorausgabe FREIGEGEBEN durch Betreiberentscheidung (WRITE=true, RELEASE=approved)"}[mode]
+gw="Node-RED-Sync aktiv, v2-Token gesetzt" if en=="true" else "Gateway aus"
+print(f"Heizung: Betriebsart {mode} · {text}; ENABLED={en}, {gw}")
+' "$mode" "$MODE_FILE" <<<"$cfg" || die 'Konfiguration verletzt die Heizungsbetriebsart.'
+}
+# Flags a running backend must show for the current mode.
+mode_flags(){
+  case $1 in
+    '') die 'Heizungsbetriebsart nicht ermittelt.' ;;
+    p0) echo HEATING_CONTROL_P0=true HEATING_CONTROL_WRITE=false HEATING_CONTROL_RELEASE=disabled HEATING_SOURCE=loki ;;
+    locked) echo HEATING_CONTROL_P0=false HEATING_CONTROL_WRITE=false HEATING_CONTROL_RELEASE=disabled HEATING_CONTROL_ENABLED=true HEATING_SOURCE=loki ;;
+    released) echo HEATING_CONTROL_P0=false HEATING_CONTROL_WRITE=true HEATING_CONTROL_RELEASE=approved HEATING_CONTROL_ENABLED=true HEATING_SOURCE=loki HEATING_RELEASE_FILE=/run/family/heating-mode ;;
+    *) die "Unbekannte Betriebsart $1" ;;
+  esac
+}
+# Outside P0 only backends that know the release rules (label set since heating contract 2).
+check_contract(){ # <backend-image>
+  local mode=$HEATING_MODE c
+  [[ $mode == p0 ]] && return 0
+  c=$(docker image inspect "$1" --format '{{index .Config.Labels "de.skords.family.heating-contract"}}' 2>/dev/null || true)
+  [[ $c =~ ^[0-9]+$ && $c -ge 2 ]] || die "Betriebsart $mode verlangt ein Backend mit Heizungsvertrag ≥ 2 (Label fehlt oder alt: '${c:-}'). Nichts geändert."
 }
 # Hash of everything the stack renders except the two image references and their pull policy:
 # environment, labels (Traefik), networks, volumes, healthchecks. Must not change on deploy.
@@ -105,9 +156,10 @@ check_config(){
 
 db(){ dc exec -T postgres psql -X -U family -d family_organizer -tA -c "$1"; }
 db_schema(){ db 'SELECT max(version) FROM public.family_schema'; }
-heating_queue(){ # number of queued actuator commands; -1 if the table does not exist yet
+heating_queue(){ # [before-iso] number of actuator commands (created before); -1 without table
   if [[ $(db "SELECT to_regclass('public.heating_commands') IS NOT NULL") == t ]]; then
-    db 'SELECT count(*) FROM public.heating_commands'
+    if [[ -n ${1:-} ]]; then db "SELECT count(*) FROM public.heating_commands WHERE created_at < '$1'"
+    else db 'SELECT count(*) FROM public.heating_commands'; fi
   else echo -1; fi
 }
 current_images(){ for s in frontend backend; do id=$(dc ps -q "$s"); [[ -n $id ]] && docker inspect "$id" --format "$s {{.Config.Image}} {{.Image}}"; done; true; }
@@ -127,11 +179,18 @@ running_check(){ # <fe> <be> [queue-before]: containers healthy, locked, reachab
   [[ $(docker inspect "$(dc ps -q backend)" --format '{{.Image}}') == "$(docker image inspect "$be" --format '{{.Id}}')" ]] || { log 'Backend läuft nicht mit dem Ziel-Image'; return 1; }
   [[ $(docker inspect "$(dc ps -q frontend)" --format '{{.Image}}') == "$(docker image inspect "$fe" --format '{{.Id}}')" ]] || { log 'Frontend läuft nicht mit dem Ziel-Image'; return 1; }
   env=$(docker inspect "$(dc ps -q backend)" --format '{{range .Config.Env}}{{println .}}{{end}}')
-  for kv in HEATING_CONTROL_P0=true HEATING_CONTROL_WRITE=false HEATING_CONTROL_RELEASE=disabled HEATING_SOURCE=loki; do
+  local flags; flags=$(mode_flags "$HEATING_MODE") && [[ -n $flags ]] || { log 'Betriebsart unbekannt'; return 1; }
+  for kv in $flags; do
     grep -qx "$kv" <<<"$env" || { log "Laufender Container ohne $kv"; return 1; }
   done
   probe_lock || { log 'Funktionsprüfung: Frontend→Backend oder Zugriffssperre fehlgeschlagen'; return 1; }
-  if [[ -n $q && $(heating_queue) != "$q" ]]; then log 'Heizungs-Warteschlange hat sich verändert'; return 1; fi
+  # A deployment creates or removes no command. Locked: the queue is unchanged. Released:
+  # parents may order during the switch, so only the commands from before must all be there.
+  if [[ -n $q ]]; then
+    if [[ $HEATING_MODE == released ]]; then
+      [[ $(heating_queue "$queue_since") == "$q" ]] || { log 'Heizungsaufträge von vor dem Deployment fehlen'; return 1; }
+    elif [[ $(heating_queue) != "$q" ]]; then log 'Heizungs-Warteschlange hat sich verändert'; return 1; fi
+  fi
 }
 
 set_env(){ # <key> <value>: replace or append in .env, atomically, keeping mode
@@ -141,11 +200,19 @@ set_env(){ # <key> <value>: replace or append in .env, atomically, keeping mode
   chmod --reference=.env "$tmp"; mv "$tmp" .env
 }
 
+backup_image(){ # <backup-dir> <frontend|backend>
+  grep -m1 "^FAMILY_${2^^}_IMAGE=" "$1/.env" | cut -d= -f2- || true
+}
+# Back to the image lines of a backup. Everything else in .env and the compose file stays as it
+# is now, in particular the heating mode: a rollback can never bring back an earlier release.
 restore(){ # <backup-dir>
-  local b=$1
-  [[ -f $b/.env && -f $b/$compose_file ]] || die "Backup $b unvollständig"
-  cp -p "$b/$compose_file" "$compose_file"; cp -p "$b/.env" .env
-  log "Konfiguration aus $b wiederhergestellt, starte Stack"
+  local b=$1 fe be
+  fe=$(backup_image "$b" frontend); be=$(backup_image "$b" backend)
+  # The backup of this very run: the previous image lines exactly as they were.
+  [[ $fe =~ ^[a-z0-9./:@_-]+$ && $be =~ ^[a-z0-9./:@_-]+$ ]] || die "Backup $b enthält keine Image-Zeilen"
+  set_env FAMILY_FRONTEND_IMAGE "$fe"; set_env FAMILY_BACKEND_IMAGE "$be"
+  check_heating >/dev/null
+  log "Images aus $b wiederhergestellt (Heizungsbetriebsart unverändert $HEATING_MODE), starte Stack"
   dc up -d --no-build --wait --wait-timeout "$WAIT" backend frontend
 }
 
@@ -198,22 +265,28 @@ EOF
   log "Umgestellt (Sicherung $b). Laufende Container unverändert; deploy.sh check zeigt den Stand."
 }
 
+# Read the operator decision once, under the lock that family-heating takes as well.
+HEATING_MODE=$(heating_mode)
+
 case ${1:-} in
 check) # read-only; reports a missing image-variable switch instead of stopping
   check_heating
+  id=$(dc ps -q backend); [[ -z $id ]] || check_contract "$(docker inspect "$id" --format '{{.Image}}')"
   check_images_vars && log 'Compose nutzt FAMILY_*_IMAGE.' || log "HINWEIS $compose_file nutzt noch keine FAMILY_*_IMAGE-Variablen (vor dem ersten Deploy: deploy.sh adopt)"
   current_images; log "DB-Schema $(db_schema)"; exit 0 ;;
 adopt)
   [[ $# -le 2 && ${2:---apply} == --apply ]] || die 'Aufruf: deploy.sh adopt [--apply]'
   adopt "${2:-}"; exit 0 ;;
 rollback)
+  # A rollback is a deployment of the images recorded in a backup, with every check of a
+  # deployment (heating mode, contract, schema, same commit, health, automatic rollback).
   [[ $# == 2 ]] || die 'Aufruf: deploy.sh rollback <backup-dir>'
   b=$(readlink -f -- "$2" || true)
   [[ -n $b && -d $b && $b == "$(readlink -f "$STACK")/.deploy-backups/"* ]] || die 'Rollback nur aus <stack>/.deploy-backups/.'
-  [[ -f $b/.env && -f $b/$compose_file ]] || die "Backup $b unvollständig"
-  # Check the backup itself before anything is copied or restarted.
-  check_heating --project-directory "$STACK" -f "$b/$compose_file" --env-file "$b/.env"
-  restore "$b"; check_heating; log 'Rollback abgeschlossen. Datenbank unverändert (Dump im Backup).'; exit 0 ;;
+  [[ -f $b/.env ]] || die "Backup $b unvollständig"
+  set -- deploy "$(backup_image "$b" frontend)" "$(backup_image "$b" backend)"
+  [[ -n $2 && -n $3 ]] || die "Backup $b enthält keine Digest-Images (adopt-Sicherung: Rückweg siehe docs/ci-cd.md)."
+  rolling=$b; log "Rollback auf die Images aus $b" ;;
 deploy)
   [[ $# == 3 ]] || die 'Aufruf: deploy.sh deploy <frontend-digest-ref> <backend-digest-ref>' ;;
 *) sed -n 5,10p "$0"; exit 2 ;;
@@ -229,12 +302,15 @@ label(){ docker image inspect "$1" --format "{{index .Config.Labels \"$2\"}}"; }
 rev=$(label "$be" org.opencontainers.image.revision)
 [[ $rev =~ ^[0-9a-f]{40}$ && $(label "$fe" org.opencontainers.image.revision) == "$rev" ]] || die 'Frontend und Backend stammen nicht aus demselben Commit.'
 [[ $(docker image inspect "$fe" --format '{{.Config.User}}') == 1001:1001 && $(docker image inspect "$be" --format '{{.Config.User}}') == 1000:1000 ]] || die 'Image läuft nicht ohne Root.'
+check_contract "$be"
 schema=$(label "$be" de.skords.family.schema); current=$(db_schema)
 [[ $schema == "$current" ]] || die "Backend erwartet Schema $schema, Datenbank hat $current. Migration nur manuell mit Freigabe (docs/ci-cd.md)."
-queue=$(heating_queue)
+queue_since=$(db "SELECT to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')")
+if [[ $HEATING_MODE == released ]]; then queue=$(heating_queue "$queue_since"); else queue=$(heating_queue); fi
 
 if [[ $(envval FAMILY_FRONTEND_IMAGE) == "$fe" && $(envval FAMILY_BACKEND_IMAGE) == "$be" ]] && running_check "$fe" "$be" >/dev/null; then
-  log "Version ${rev:0:7} läuft bereits gesund und gesperrt. Nichts geändert."; exit 0
+  [[ $HEATING_MODE == released ]] && state='gesund (Betriebsart released)' || state="gesund und gesperrt (Betriebsart $HEATING_MODE)"
+  log "Version ${rev:0:7} läuft bereits $state. Nichts geändert."; exit 0
 fi
 
 ts=$(date -u +%Y%m%dT%H%M%SZ)
@@ -260,7 +336,8 @@ if ! dc up -d --no-build --wait --wait-timeout "$WAIT" backend frontend || ! run
   restore "$backup" || die "Rollback fehlgeschlagen. Manuell: deploy.sh rollback $backup"
   die "Deployment ${rev:0:7} zurückgerollt. Vorheriger Stand läuft wieder, Backup $backup."
 fi
-log "Deployment ${rev:0:7} aktiv. Heizung gesperrt. Rollback: deploy.sh rollback $backup"
+log "Deployment ${rev:0:7} aktiv. Heizungsbetriebsart unverändert: $HEATING_MODE. Rollback: deploy.sh rollback $backup"
+[[ -z ${rolling:-} ]] || log "Rollback abgeschlossen (Images aus $rolling). Datenbank unverändert (Dump im Backup)."
 # Keep the newest FAMILY_KEEP_BACKUPS deployment backups (default 10); adopt backups stay.
 keep=${FAMILY_KEEP_BACKUPS:-10}
 [[ $keep =~ ^[1-9][0-9]*$ ]] || keep=10
