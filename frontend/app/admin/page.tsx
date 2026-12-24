@@ -18,8 +18,12 @@ import PinModal from '@/components/ui/PinModal';
 import { useSSE } from '@/hooks/useSSE';
 import { useParentAuth } from '@/hooks/useParentAuth';
 import PageHeader from '@/components/ui/PageHeader';
+import MemberColorPicker from '@/components/ui/MemberColorPicker';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? '';
+
+/** Quick-pick colours of the create-member form (unchanged eight). */
+const ADMIN_MEMBER_COLORS = ['#6366f1', '#ec4899', '#f59e0b', '#10b981', '#3b82f6', '#ef4444', '#8b5cf6', '#06b6d4'];
 
 const WEEKDAYS = [
   { key: 'mon', label: 'Mo' },
@@ -205,6 +209,7 @@ export default function AdminPage() {
   const [editRewardForm, setEditRewardForm] = useState({ title: '', points_cost: 50, available_to: [] as string[] });
   const [manualPoints, setManualPoints] = useState({ user_id: '', points: 0, reason: '' });
   const [newUser, setNewUser] = useState({ name: '', avatar: '👤', color: '#6366f1', role: 'child' as 'child' | 'parent', pin: '', birthdate: '' });
+  const [newUserColorValid, setNewUserColorValid] = useState(true);
   const [nfcEditingUserId, setNfcEditingUserId] = useState<string | null>(null);
   const [nfcUidInput, setNfcUidInput] = useState('');
   const [birthdateEditingUserId, setBirthdateEditingUserId] = useState<string | null>(null);
@@ -486,6 +491,7 @@ export default function AdminPage() {
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!newUserColorValid) return;
     const res = await authFetch(`${API_BASE}/api/users`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1868,21 +1874,14 @@ export default function AdminPage() {
 
                 <div>
                   <label className="text-xs mb-2 block" style={{ color: 'var(--family-text2)' }}>Farbe</label>
-                  <div className="flex gap-2 flex-wrap">
-                    {['#6366f1', '#ec4899', '#f59e0b', '#10b981', '#3b82f6', '#ef4444', '#8b5cf6', '#06b6d4'].map((c) => (
-                      <button
-                        key={c}
-                        type="button"
-                        onClick={() => setNewUser({ ...newUser, color: c })}
-                        className="w-8 h-8 rounded-full transition-transform active:scale-90"
-                        style={{
-                          background: c,
-                          outline: newUser.color === c ? `3px solid ${c}` : 'none',
-                          outlineOffset: 2,
-                        }}
-                      />
-                    ))}
-                  </div>
+                  <MemberColorPicker
+                    value={newUser.color}
+                    onChange={(color) => setNewUser((u) => ({ ...u, color }))}
+                    presets={ADMIN_MEMBER_COLORS}
+                    onValidityChange={setNewUserColorValid}
+                    previewName={newUser.name}
+                    previewAvatar={newUser.avatar}
+                  />
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
@@ -1914,7 +1913,8 @@ export default function AdminPage() {
 
                 <button
                   type="submit"
-                  className="w-full py-3 font-semibold rounded-xl transition-colors active:scale-95 text-white flex items-center justify-center gap-2"
+                  disabled={!newUserColorValid}
+                  className="w-full py-3 font-semibold rounded-xl transition-colors active:scale-95 text-white flex items-center justify-center gap-2 disabled:opacity-50"
                   style={{ background: newUser.color }}
                 >
                   <Icon name="plus" />

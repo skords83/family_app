@@ -4,6 +4,14 @@ import { pool } from '../db/pool';
 import { verifyParentAuth, hashPin } from '../lib/auth';
 import { requireParentAuth } from '../middleware/auth';
 
+// Member colours are stored as #rrggbb; the frontend appends two-digit alpha
+// suffixes to them, so only that form is accepted on write. Existing rows are
+// never touched: the check runs only when a request sends a colour.
+const MEMBER_COLOR = /^#[0-9a-fA-F]{6}$/;
+function invalidColor(color: unknown): boolean {
+  return color !== undefined && (typeof color !== 'string' || !MEMBER_COLOR.test(color));
+}
+
 export const usersRouter = Router();
 
 // The dashboard and profiles already have their own source of task progress.
@@ -105,6 +113,10 @@ usersRouter.put('/:id', requireParentAuth, async (req: Request, res: Response) =
       nfc_uid?: string | null;
     };
 
+    if (invalidColor(color)) {
+      return res.status(400).json({ error: 'color muss ein HEX-Wert im Format #RRGGBB sein' });
+    }
+
     // PIN changes require admin_pin verification
     let hashedPin: string | undefined;
     if (pin !== undefined) {
@@ -161,6 +173,9 @@ usersRouter.post('/', requireParentAuth, async (req: Request, res: Response) => 
     };
 
     if (!name) return res.status(400).json({ error: 'name is required' });
+    if (invalidColor(color)) {
+      return res.status(400).json({ error: 'color muss ein HEX-Wert im Format #RRGGBB sein' });
+    }
 
     const pinToStore = pin ? await hashPin(pin) : null;
 
