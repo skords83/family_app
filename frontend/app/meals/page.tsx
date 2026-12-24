@@ -269,9 +269,14 @@ function DayCard({ dateStr, daySlots, style }: {
   style?: React.CSSProperties;
 }) {
   const presentSlots = SLOT_ORDER.filter(s => daySlots[s]?.length);
+  const entryCount = presentSlots.reduce((count, slot) => count + daySlots[slot]!.length, 0);
+  // From three entries on, the tile gets tighter so every entry fits a kiosk
+  // tile (1024 × 600): smaller thumbnails and gaps, and the meal label only
+  // once per meal. Font sizes stay; one or two entries look as before.
+  const compact = entryCount >= 3;
 
   return (
-    <div style={{
+    <div data-day-tile={dateStr} data-compact={compact ? '' : undefined} style={{
       borderRadius: 16,
       border: '0.5px solid var(--family-border)',
       background: 'var(--family-surface)',
@@ -298,15 +303,22 @@ function DayCard({ dateStr, daySlots, style }: {
       </div>
 
       {/* Gerichte mit Thumbnail */}
-      <div style={{ padding: '10px 14px 14px', display: 'flex', flexDirection: 'column', gap: 10, flex: 1, overflowY: 'auto', justifyContent: 'flex-start' }}>
-        {presentSlots.flatMap(slot => daySlots[slot]!.map(recipe => {
+      <div style={{
+        padding: compact ? '6px 14px 8px' : '10px 14px 14px', display: 'flex', flexDirection: 'column', gap: compact ? 4 : 10,
+        flex: 1, overflowY: 'auto', justifyContent: 'flex-start',
+        ...(compact ? { '--today-thumb-size': '32px' } as React.CSSProperties : {}),
+      }}>
+        {presentSlots.flatMap(slot => daySlots[slot]!.map((recipe, index) => {
+          const showLabel = !compact || index === 0;
           return (
-            <div key={recipe.id} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div key={recipe.id} data-meal-entry="" style={{ display: 'flex', alignItems: 'center', gap: compact ? 8 : 10 }}>
               <MealThumb imageUrl={recipe.imageUrl} slot={slot} note={isNote(recipe)} />
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 8, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.07em', color: 'var(--family-text2)', marginBottom: 3 }}>
-                  {SLOT_LABELS[slot]}
-                </div>
+                {showLabel && (
+                  <div style={{ fontSize: 8, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.07em', color: 'var(--family-text2)', marginBottom: compact ? 1 : 3 }}>
+                    {SLOT_LABELS[slot]}
+                  </div>
+                )}
                 <div style={{ fontSize: 13, fontWeight: 400, color: 'var(--family-text)', lineHeight: 1.35, fontFamily: 'Georgia, serif', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
                   {mealName(recipe)}
                 </div>
@@ -329,7 +341,7 @@ function DayCard({ dateStr, daySlots, style }: {
           </div>
         )}
         {/* Bei nur einem Gericht die Kachel wie bisher auffüllen */}
-        {presentSlots.reduce((count, slot) => count + daySlots[slot]!.length, 0) === 1 && (
+        {entryCount === 1 && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, opacity: 0.3 }}>
             <div style={{ width: 48, height: 48, borderRadius: 8, background: '#f0ede8', flexShrink: 0, border: '1.5px dashed #c8c4be' }} />
             <div>

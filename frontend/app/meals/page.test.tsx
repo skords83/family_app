@@ -264,3 +264,39 @@ it('lists a future day with only a note as planned in the day tiles', async () =
   expect([...next.querySelectorAll('div[style*="Georgia"]')].map(n => n.textContent))
     .toEqual([piroggen, 'Pommes', 'Fischstäbchen']);
 });
+
+it('tightens a day tile from three entries on, with the meal label once per meal', async () => {
+  vi.setSystemTime(new Date(2026, 11, 24, 12));
+  respond(christmasPlan());
+  render(<MealsPage />);
+  await screen.findByText('Fischstäbchen');
+  const full = document.querySelector('[data-day-tile="2026-12-26"]') as HTMLElement;
+  expect(full.hasAttribute('data-compact')).toBe(true);
+  const entries = [...full.querySelectorAll('[data-meal-entry]')];
+  expect(entries.map(e => e.textContent)).toEqual([
+    `Abend${piroggen}4 Port. · 500 kcal`, 'Pommes', 'Fischstäbchen',
+  ]);
+  const list = entries[0].parentElement as HTMLElement;
+  expect(list.style.getPropertyValue('--today-thumb-size')).toBe('32px');
+  expect(list.style.gap).toBe('4px');
+  // A single entry keeps the previous tile.
+  const single = document.querySelector('[data-day-tile="2026-12-25"]') as HTMLElement;
+  expect(single.hasAttribute('data-compact')).toBe(false);
+  expect(single.querySelector('[data-meal-entry]')!.textContent).toBe('AbendEssen im Restaurant');
+  const singleList = single.querySelector('[data-meal-entry]')!.parentElement as HTMLElement;
+  expect(singleList.style.getPropertyValue('--today-thumb-size')).toBe('');
+  expect(singleList.style.gap).toBe('10px');
+});
+
+it('keeps two entries in a day tile unchanged, each with its meal label', async () => {
+  respond({
+    '2026-12-13': { Dinner: [recipe('a', '2026-12-13', 'Flammkuchen'), recipe('b', '2026-12-13', 'Salat')] },
+  });
+  render(<MealsPage />);
+  await screen.findByText('Salat');
+  const tile = document.querySelector('[data-day-tile="2026-12-13"]') as HTMLElement;
+  expect(tile.hasAttribute('data-compact')).toBe(false);
+  expect([...tile.querySelectorAll('[data-meal-entry]')].map(e => e.textContent)).toEqual([
+    'AbendFlammkuchen4 Port. · 500 kcal', 'AbendSalat4 Port. · 500 kcal',
+  ]);
+});
