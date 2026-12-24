@@ -7,12 +7,15 @@
 #   latest           only for builds of refs/heads/main
 # Feature branches never reach this workflow (validate.yml writes only test-* tags).
 #
-# Deployment runs only when ALL of these hold:
+# Deployment (deploy.yml) runs only when ALL of these hold:
 #   - ref is refs/heads/main and validation + publication succeeded
 #   - repository variable FAMILY_AUTO_DEPLOY is exactly 'true' (absent = off)
-#   - the GitHub environment 'production' approves the job (required reviewers)
-# It transmits only immutable digests; deploy/sleipnir/deploy.sh refuses unlocked heating
-# configuration, schema mismatches and rolls back on failed health checks.
+#   - the GitHub environment 'production' admits the job (protected branches only; the merge
+#     into the protected main branch is the release approval, no second manual approval)
+#   - no newer commit has reached main in the meantime (that one deploys itself)
+# It transmits only immutable digests of the images published above, both from this commit;
+# deploy/sleipnir/deploy.sh refuses unlocked heating configuration, schema mismatches and rolls
+# back on failed health or functional checks.
 name: Release
 
 on:
@@ -86,34 +89,11 @@ jobs:
           docker logout ghcr.io
 
   deploy:
-    name: Deploy to Sleipnir
+    name: Deploy
     needs: publish
     if: github.ref == 'refs/heads/main' && vars.FAMILY_AUTO_DEPLOY == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    environment: production
-    concurrency:
-      group: deploy-production
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Deploy immutable digests
-        env:
-          SSH_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-          SSH_HOST: ${{ secrets.SSH_HOST }}
-          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
-          SSH_USER: ${{ vars.DEPLOY_SSH_USER || 'root' }}
-          FRONTEND: ${{ needs.publish.outputs.frontend }}
-          BACKEND: ${{ needs.publish.outputs.backend }}
-        run: |
-          set -eu
-          [[ -n $SSH_KNOWN_HOSTS ]] || { echo '::error::SSH_KNOWN_HOSTS fehlt (kein Trust-on-first-use).'; exit 1; }
-          install -d -m 700 ~/.ssh
-          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
-          ssh -i ~/.ssh/deploy -o BatchMode=yes -o StrictHostKeyChecking=yes "$SSH_USER@$SSH_HOST" \
-            "f=\$(mktemp) && cat > \"\$f\" && bash \"\$f\" deploy '$FRONTEND' '$BACKEND'; rc=\$?; rm -f \"\$f\"; exit \$rc" \
-            < deploy/sleipnir/deploy.sh
-          rm -f ~/.ssh/deploy
+    uses: ./.github/workflows/deploy.yml
+    with:
+      frontend: ${{ needs.publish.outputs.frontend }}
+      backend: ${{ needs.publish.outputs.backend }}
+    secrets: inherit

@@ -7,8 +7,10 @@
 $FAKE_STATE/running.json. Every call is appended to $FAKE_STATE/calls.log.
 
 Knobs (environment): FAKE_SCHEMA (DB schema, default 3), FAKE_UP_FAIL=1 (up fails),
-FAKE_UNHEALTHY=1 (containers report unhealthy). Image metadata comes from
-$FAKE_STATE/images.json {ref: {id, user, labels}}.
+FAKE_UNHEALTHY=1 (containers report unhealthy), FAKE_LOCK_OPEN=1 (the heating-lock probe
+fails), FAKE_QUEUE (heating_commands count, default 0; FAKE_QUEUE_AFTER_UP overrides it once a
+stack was started by deploy.sh). Image metadata comes from
+$FAKE_STATE/images.json {ref: {id, user, labels, digests}}; refs may also be looked up by id.
 """
 import json, os, re, subprocess, sys
 
@@ -71,8 +73,8 @@ def render(files, env_file):
             cmd += ["-f", f]
         cmd += ["--env-file", env_file, "config", "--format", "json"]
         r = subprocess.run(cmd, capture_output=True, text=True, env={"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "/tmp")})
+        sys.stderr.write(r.stderr)  # warnings too: deploy.sh refuses unset variables
         if r.returncode:
-            sys.stderr.write(r.stderr)
             sys.exit(r.returncode)
         return json.loads(r.stdout)
     import yaml
@@ -88,6 +90,8 @@ def render(files, env_file):
         if op in (":?", "?") and unset_or_empty:
             sys.stderr.write(f"required variable {k} is missing a value: {arg}\n")
             sys.exit(1)
+        if v is None and not op:
+            sys.stderr.write(f'level=warning msg="The \\"{k}\\" variable is not set. Defaulting to a blank string."\n')
         return v or ""
 
     def walk(x):
@@ -119,13 +123,30 @@ def compose(a):
             print("cid-" + svc)
     elif sub == "exec":
         cmd = " ".join(rest)
-        if "SELECT max(version)" in cmd:
+        if "heating/sync" in cmd:
+            sys.exit(1 if os.environ.get("FAKE_LOCK_OPEN") == "1" else 0)
+        elif "to_regclass" in cmd:
+            print("t")
+        elif "heating_commands" in cmd:
+            q = os.environ.get("FAKE_QUEUE", "0")
+            if os.path.exists(os.path.join(state, "up-by-deploy")):
+                q = os.environ.get("FAKE_QUEUE_AFTER_UP", q)
+            print(q)
+        elif "SELECT max(version)" in cmd:
             print(os.environ.get("FAKE_SCHEMA", "3"))
         elif "pg_dump" in cmd:
             print("fake-dump")
         elif "pg_restore" in cmd:
             sys.stdin.read()
-            print("1; 2 0 TABLE DATA public users family")
+            # Long listing, users early: a `| grep -q` consumer would hit SIGPIPE.
+            try:
+                print("1; 2 0 TABLE DATA public users family", flush=True)
+                for i in range(200000):
+                    print(f"{i}; 0 0 COMMENT - EXTENSION filler{i}")
+                sys.stdout.flush()
+            except BrokenPipeError:
+                os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+                sys.exit(141)
         else:
             sys.exit("unexpected exec: " + cmd)
     elif sub == "up":
@@ -133,6 +154,8 @@ def compose(a):
             open(os.path.join(state, "up-failed-once"), "w").close()
             sys.exit("fake: up failed")
         cfg = render(files, env_file)
+        if os.environ.get("FAMILY_STACK_DIR") and "--wait" in rest:
+            open(os.path.join(state, "up-by-deploy"), "w").close()
         for svc in ("backend", "frontend"):
             s = cfg["services"][svc]
             env = s.get("environment") or {}
@@ -144,6 +167,9 @@ def compose(a):
 
 def image_meta(ref):
     images = load("images.json", {})
+    for m in images.values():
+        if m["id"] == ref:
+            return m
     if ref not in images:
         sys.exit(f"Error: No such image: {ref}")
     return images[ref]
@@ -167,6 +193,8 @@ def fmt_inspect_image(ref, fmt):
     m = image_meta(ref)
     if fmt == "{{.Id}}":
         return m["id"]
+    if fmt.startswith("{{range .RepoDigests}}"):
+        return "\n".join(m.get("digests", []))
     if fmt == "{{.Config.User}}":
         return m["user"]
     lab = re.fullmatch(r'\{\{index \.Config\.Labels "([^"]+)"\}\}', fmt)

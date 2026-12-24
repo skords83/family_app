@@ -196,6 +196,8 @@ jobs:
         run: scripts/ci/smoke-frontend.sh family-frontend:ci "$GITHUB_SHA" "${{ steps.meta.outputs.app_version }}"
       - name: Backend container smoke test (isolated PostgreSQL, heating lock, production P0 mode)
         run: scripts/ci/smoke-backend.sh family-backend:ci "$GITHUB_SHA" "$POSTGRES_IMAGE"
+      - name: Deployment end-to-end (real Docker, local registry, adopt, rollback paths, heating lock)
+        run: scripts/ci/test-deploy-e2e.sh family-frontend:ci family-backend:ci "$POSTGRES_IMAGE"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}

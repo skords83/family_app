@@ -1,0 +1,109 @@
+# Deployment to Sleipnir. One mechanism for every trigger:
+#   - workflow_call from release.yml after a merge to main (digests of the just-published images),
+#   - workflow_dispatch with a release tag (re-deploy or rollback to an earlier release).
+# Both end in the same SSH forced command on Sleipnir (deploy/sleipnir/family-deploy-ssh), which
+# can only run `deploy.sh check|version|deploy <digests>` as root via sudo. deploy.sh refuses an
+# unlocked heating configuration, schema mismatches and unset variables, and rolls back on
+# failed health or functional checks. Heating flags and tokens are never transmitted.
+#
+# Secrets (environment "production"): SSH_PRIVATE_KEY (ed25519, only for family-deploy),
+# SSH_HOST, SSH_KNOWN_HOSTS. Variables: DEPLOY_SSH_USER (default family-deploy), DEPLOY_SSH_PORT.
+name: Deploy
+
+on:
+  workflow_call:
+    inputs:
+      frontend:
+        type: string
+        required: true
+      backend:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release-Tag aus GHCR, z. B. main-8b1e27c (auch für ein Rollback auf ein früheres Release)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to Sleipnir
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Resolve target
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FRONTEND: ${{ inputs.frontend }}
+          BACKEND: ${{ inputs.backend }}
+          VERSION: ${{ inputs.version }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          owner=$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          if [[ $EVENT == workflow_dispatch ]]; then
+            [[ $VERSION =~ ^(main-[0-9a-f]{7}|[0-9a-f]{40}|[0-9]+\.[0-9]+\.[0-9]+[A-Za-z0-9.-]*)$ ]] || { echo "::error::Ungültige Version '$VERSION'"; exit 1; }
+            for n in frontend backend; do
+              d=$(docker buildx imagetools inspect "ghcr.io/$owner/family-$n:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)
+              [[ $d =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::family-$n:$VERSION nicht gefunden"; exit 1; }
+              declare "${n^^}=ghcr.io/$owner/family-$n@$d"
+            done
+          else
+            # A newer merge supersedes this run: its own release deploys, never an older commit.
+            head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+            if [[ $head != "$GITHUB_SHA" ]]; then
+              echo "::notice::main steht bereits auf ${head:0:7}; ${GITHUB_SHA:0:7} wird nicht mehr bereitgestellt."
+              echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+          fi
+          for r in "$FRONTEND" "$BACKEND"; do
+            [[ $r =~ ^ghcr\.io/$owner/family-(frontend|backend)@sha256:[0-9a-f]{64}$ ]] || { echo "::error::Keine Digest-Referenz: $r"; exit 1; }
+          done
+          { echo "skip=false"; echo "frontend=$FRONTEND"; echo "backend=$BACKEND"; } >> "$GITHUB_OUTPUT"
+      - name: Deploy over SSH (forced command)
+        if: steps.target.outputs.skip != 'true'
+        env:
+          SSH_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          SSH_USER: ${{ vars.DEPLOY_SSH_USER || 'family-deploy' }}
+          SSH_PORT: ${{ vars.DEPLOY_SSH_PORT || '22' }}
+          FRONTEND: ${{ steps.target.outputs.frontend }}
+          BACKEND: ${{ steps.target.outputs.backend }}
+        run: |
+          set -euo pipefail
+          [[ -n $SSH_KNOWN_HOSTS ]] || { echo '::error::SSH_KNOWN_HOSTS fehlt (kein Trust-on-first-use).'; exit 1; }
+          [[ $SSH_USER != root ]] || { echo '::error::Deployment als root ist nicht vorgesehen (family-deploy).'; exit 1; }
+          [[ $SSH_PORT =~ ^[0-9]+$ ]]
+          install -d -m 700 ~/.ssh
+          trap 'rm -f ~/.ssh/deploy' EXIT
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          remote(){ ssh -i ~/.ssh/deploy -p "$SSH_PORT" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o IdentitiesOnly=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 "$SSH_USER@$SSH_HOST" "$@"; }
+          # The installed deploy.sh must be exactly the reviewed one from this commit.
+          want=$(sha256sum deploy/sleipnir/deploy.sh | cut -d' ' -f1)
+          have=$(remote version)
+          if [[ $have != "$want" ]]; then
+            echo "::error::Installiertes deploy.sh ($have) weicht vom Repository ($want) ab. Auf Sleipnir als root: deploy/sleipnir/install-deploy-user.sh --update"
+            exit 1
+          fi
+          remote deploy "$FRONTEND" "$BACKEND"
+          {
+            echo "### Deployment Sleipnir"
+            echo "| Image | Digest |"; echo "|---|---|"
+            echo "| frontend | \`$FRONTEND\` |"; echo "| backend | \`$BACKEND\` |"
+          } >> "$GITHUB_STEP_SUMMARY"

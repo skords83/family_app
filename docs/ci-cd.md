@@ -1,115 +1,104 @@
-# Build, Veröffentlichung und Deployment (GitHub Actions → GHCR → Sleipnir)
+# Build, Veröffentlichung und automatisches Deployment (GitHub Actions → GHCR → Sleipnir)
 
-Stand 2026-12-23, Branch `feature/ux-task-prioritization`. Noch nicht auf `main` und noch nicht produktiv.
+Stand 2026-12-24, Branch `feature/auto-deploy`. Das automatische Deployment ist vorbereitet, aber
+**nicht aktiv**. `FAMILY_AUTO_DEPLOY` ist nicht gesetzt, und Sleipnir ist noch nicht umgestellt (Abschnitt 6).
 
-## 1. Bestandsaufnahme: wie bisher deployt wurde
-
-| Ort | Trigger | Tags | Deployment |
-|---|---|---|---|
-| `main` (`926a67b1`), `.github/workflows/docker-publish.yml` | **automatisch bei jedem Push nach `main`** | nur `latest` | **ja**: `appleboy/ssh-action` als `root` auf Sleipnir, `docker compose pull && up -d --wait` im Dockhand-Stackordner `/var/lib/docker/volumes/docker_dockhand_data/_data/stacks/Sleipnir/family` |
-| Feature-Branches seit RC3 (`84520857`) | **nur manuell** (`workflow_dispatch`) und nur mit `ref == main` | `<sha40>` | nein (SSH-Schritt entfernt) |
-
-Beide früheren Aussagen stimmten also, nur für verschiedene Branches. Die Actions-Historie zeigt ausschließlich `push`-Läufe auf `main` (193 erfolgreich, 7 fehlgeschlagen, zuletzt 2026-12-18 für `926a67b1`, inklusive „Redeploy on server“). Die dispatch-only-Variante lief nie, denn sie existiert nicht auf `main`.
-
-Seit RC4 nutzt die produktive Compose auf Sleipnir lokale Images mit `pull_policy: never` (`localhost/family-backend-rc4:3dfeb4cc…`, `localhost/family-frontend-static:rc4a-1`). Der Redeploy-Schritt auf `main` zog deshalb seither nichts Neues. Er läuft aber weiterhin mit Root-SSH bei jedem Push nach `main`. **Bis zum Merge dieses Branches gilt: kein Push nach `main`.** Sonst läuft der alte Workflow.
-
-Probleme des alten Ablaufs, die hier behoben werden:
-- `frontend/Dockerfile` baute noch den Next.js-Standalone-Server (`node:20-alpine`, `npm install` ohne Lockfile), obwohl die App seit RC4a als statischer Export läuft.
-- Das statische Frontend-Image entstand nur auf Sleipnir aus dem lokalen Laborimage `localhost/heating-rc4a-lab:3dfeb4c-…` (`deploy/frontend-static/Dockerfile.in`). Diese Voraussetzung war nirgends reproduzierbar.
-- Es gab keine Tests in CI, keine Smoke-Tests, keinen Scan, `latest` wurde ungeprüft überschrieben, und es gab kein Rollback.
-- 19 DB-Tests liefen nie, weil sie `@electric-sql/pglite` brauchen und das nicht im Lockfile steht.
-
-## 2. Neue Workflow-Architektur
+## 1. Ablauf
 
 ```
-Feature-Branch ─push─▶ validate.yml ──▶ (optional, manuell) test-Images in GHCR
-                         frontend │ backend+PostgreSQL ─▶ images: build ▶ smoke ▶ browser ▶ trivy ▶ Artefakt
-main ─push/merge─▶ release.yml ──▶ validate.yml (dieselben Jobs)
-                                  ──▶ publish: exakt die getesteten Images ▶ GHCR (<sha40>, main-<sha7>, latest)
-                                  ──▶ deploy: nur wenn vars.FAMILY_AUTO_DEPLOY=='true' UND Environment „production“ freigibt
-Tag v<version> ─▶ release.yml ──▶ validate ▶ publish <version> (kein latest, kein Deploy)
+Feature-Branch ─push/PR─▶ validate.yml   Frontend │ Backend+PG16 │ Images: build ▶ smoke ▶ Deploy-E2E ▶ browser ▶ trivy
+        │                                (Pflicht-Checks des Branch-Schutzes)
+        ▼  Merge durch den Nutzer = Freigabe
+main ─push─▶ release.yml ─▶ validate.yml (dieselben Jobs, dieselben Images)
+                         ─▶ publish: die getesteten Images ▶ GHCR  <sha40>, main-<sha7>, latest
+                         ─▶ deploy.yml (nur wenn vars.FAMILY_AUTO_DEPLOY == 'true')
+                               SSH (Forced Command, Benutzer family-deploy) ▶ sudo family-deploy deploy <fe@sha256> <be@sha256>
+                               ▶ Prüfungen ▶ Backup inkl. pg_dump ▶ .env-Image-Zeilen ▶ up --wait ▶ Gesundheit/Funktion/Sperre
+                               ▶ bei Fehler automatisches Rollback
+Actions ▶ „Deploy“ ▶ Run workflow (version = main-<sha7>)  ─▶ dasselbe deploy.yml (erneutes Deployment / Rollback auf ein Release)
 ```
 
-**`.github/workflows/validate.yml`** (Push auf alle Branches außer `main`, PRs nach `main`, manuell, `workflow_call`):
-- `frontend`: Installation isoliert aus `frontend/package-lock.json`, denn `frontend/` ist auch ein Workspace des Root-Pakets, dessen Lockfile noch React 18 pinnt. Danach TypeScript und Vitest im Checkout.
-- `backend`: Root-Lockfile, `tsc` für shared und backend, Regressionstests (Europe/Berlin), **alle DB-Tests gegen einen PostgreSQL-16-Service-Container** (`TEST_PGLITE=1 TEST_PG_URL=…`, `backend/test/database.cjs`: eine eigene Datenbank pro Testinstanz, null Skips sind Pflicht), dazu der Heizungs-Warteschlangentest über `TEST_HEATING_PG_URL` und ein zweiter, blockierender Durchlauf aller Tests unter `TZ=UTC` (Zeitzonenunabhängigkeit).
-- `images`: Build beider Images (linux/amd64), Container-Smoke (`scripts/ci/smoke-frontend.sh`, `scripts/ci/smoke-backend.sh`), Browser-Smoke gegen den laufenden Container (Playwright, synthetische API), Trivy (`scripts/ci/scan-images.sh`). Danach Export der getesteten Images als Artefakt.
-- Test-Images: eigener Workflow `test-images.yml` (nur manuell, nicht auf `main`), Tags `test-<sha12>-<run_id>`. `validate.yml` selbst hat nur Leserechte.
-- Kein SSH, keine Secrets außer `GITHUB_TOKEN` (`packages: write` nur in den Publish-Jobs von `release.yml` und `test-images.yml`), alle Actions per Commit-SHA gepinnt, Checkout ohne gespeicherte Credentials.
+- **Versionierung**: Deployt werden ausschließlich die Digests (`ghcr.io/skords83/family-…@sha256:…`) der im selben Lauf veröffentlichten Images. `latest` wird nie deployt. `deploy.sh` prüft zusätzlich, dass das Label `org.opencontainers.image.revision` beider Images gleich ist.
+- **Freigabe**: Der Merge in das geschützte `main` ist die Freigabe. Dafür gelten PR-Pflicht, drei Pflicht-Checks, `strict` und `enforce_admins`. Eine zweite Freigabe pro Deployment ist nicht vorgesehen. Das Environment `production` dient nur noch als Secret-Container und lässt nur geschützte Branches zu.
+- **Reihenfolge**: `release.yml` läuft pro Ref seriell, `deploy.yml` hat die Concurrency-Gruppe `deploy-production`. Ein Deploy-Lauf, dessen Commit nicht mehr `main` ist, endet ohne Wirkung. Der neuere Merge deployt sich selbst, ein älterer Commit überholt nie einen neueren. Auf Sleipnir verhindert zusätzlich `flock` parallele Läufe, auch manuelle.
 
-**`.github/workflows/release.yml`** ersetzt `docker-publish.yml`:
-- `publish` lädt das Artefakt aus dem Validierungslauf, prüft die Image-IDs und pusht. **Veröffentlicht werden die bytegleichen, getesteten Images**, kein zweiter Build.
-- Tags sind unveränderlich: Existiert `<sha40>`, `main-<sha7>` oder `<version>` schon, bricht der Job ab. `latest` gibt es nur für `refs/heads/main`.
-- `deploy` überträgt nur Digests (`ghcr.io/skords83/family-…@sha256:…`) an `deploy/sleipnir/deploy.sh`, mit `StrictHostKeyChecking=yes` gegen das neue Secret `SSH_KNOWN_HOSTS`.
+## 2. Architekturentscheidung: Deployment-Skript statt Dockhand-API
 
-**Images**
-- Frontend (`frontend/Dockerfile`): Build auf `node:24.24.0-alpine3.25@sha256:315dfd26…` (öffentlich, per Digest gepinnt, identisch zum Backend), `npm ci --ignore-scripts`, statischer Export. Die Laufzeit ist `FROM scratch` und enthält nur `node`, musl, libstdc++, libgcc, libatomic, `server.cjs` und `out/`: keine Shell, kein npm, kein Next-Server. Benutzer `1001:1001`, Dateien gehören root (nicht beschreibbar), HEALTHCHECK identisch zur Compose. Die Build-Metadaten `APP_VERSION`, `GIT_COMMIT` und `BUILD_DATE` (= Commit-Zeit, `SOURCE_DATE_EPOCH`) werden geprüft und erscheinen im Elternbereich.
-- Backend (`backend/Dockerfile`): unverändert gehärtet (scratch, `1000:1000`, npm-freie Installation per Integritätsprüfung). Neu sind nur OCI-Labels und `de.skords.family.schema=3`. CI prüft, dass das Label zu `src/db/migration.ts` passt.
-- Das alte Paketverfahren (`scripts/build-frontend-static.sh`, `deploy/frontend-static/`) bleibt als Notweg erhalten. Es setzt weiterhin das lokale Laborimage auf Sleipnir voraus und ist für GitHub-Builds nicht mehr nötig.
+Geprüft wurde Dockhand laut Handbuch (dockhand.pro/manual, Version ≥ 1.0.63):
+- Webhooks gibt es **nur für Git-Stacks** (`/api/git/stacks/{id}/webhook`). Ein Git-Stack bräuchte die Image-Digests als Commit im Repository. Das kollidiert mit dem Branch-Schutz und erzeugt zweite Commits pro Release.
+- Interne Stacks lassen sich per REST-API neu deployen (`PUT /api/stacks/{name}/env/raw`, `POST /api/stacks/{name}/deploy`, Bearer `dh_…`). API-Tokens haben in der freien Edition **keine Scopes**. Ein Token in GitHub wäre Vollzugriff auf alle Stacks und Container auf Sleipnir, einschließlich Node-RED, Heizung und Dockhand selbst. Außerdem müsste Dockhand aus dem Internet erreichbar sein. Health-, Sperr- und Schema-Prüfungen sowie das Rollback müsste man dennoch selbst bauen.
+- Die Auto-Updates von Dockhand arbeiten mit Tags beziehungsweise Digests einzelner Container. Sie können kein paarweises Frontend/Backend-Update aus einem Commit, keine Schema-Prüfung und kein Rollback.
 
-## 3. Heizungsintegration: Schutz im Ablauf
+**Entscheidung**: Ausführendes Organ bleibt `deploy/sleipnir/deploy.sh` auf Sleipnir, erreichbar nur über einen SSH-Forced-Command mit minimalen Rechten. Die **einzige Quelle der Wahrheit** für die laufende Version sind die beiden Zeilen `FAMILY_FRONTEND_IMAGE` und `FAMILY_BACKEND_IMAGE` in der `.env` des Dockhand-Stacks. Dockhand liest dieselbe Datei:
+- Laut Handbuch ist die Env-Datei auf der Platte „single source of truth for non-secret variables“. Seit 1.0.63 schreibt Dockhand sie nur, wenn man sie im Editor ändert. Bei einer Änderung auf der Platte fragt es nach (Overwrite/Reload).
+- Ein Redeploy in Dockhand, auch „Pull images“ (`--pull always`), startet deshalb immer die zuletzt deployte Version. Der E2E-Test weist nach, dass dabei kein Container neu erstellt wird.
+- Dockhand bleibt für Logs, Status, Neustart und Überwachung zuständig. Es gibt keinen zweiten Deploy-Mechanismus: Der Weg für Releases ist der Merge, und ein Wechsel auf ein früheres Release läuft über den Workflow „Deploy“.
 
-Die Sperre ist serverseitig (`backend/src/lib/heatingPolicy.ts`, `validateHeatingMode` vor `listen`), nicht nur in der Oberfläche. CI weist mit dem echten Image nach:
-- Das Image enthält **keine** `HEATING_*`-Defaults. Alles kommt aus der Compose.
-- Der Start wird verweigert bei `WRITE=true` ohne Freigabe, `P0=false`+`WRITE=true` ohne `RELEASE=approved`, `ENABLED=true` ohne unabhängigen v2-Token, veralteter Freigabe bei gesperrter Steuerung und bei fehlenden Flags.
-- Gesperrt (Produktionswerte): `POST /api/smarthome/v2/heating/sync` liefert vom Traefik-Peer 503, auch mit Bearer-Token. Direktzugriffe liefern 403, `heating_commands` bleibt leer. Nach einem Container-Neustart ist alles unverändert.
-- Die DB-Tests decken persistente Warteschlange, Rückbestätigungen, Ferienmodus, Elternfreigaben und das Node-RED-HTTP-Protokoll gegen echte PostgreSQL ab, mit simulierter Schreibberechtigung nur im Test.
-- Smoke-Netz `--internal` ohne Egress: Node-RED, Loki und Heizkörper sind nicht erreichbar.
-- `deploy.sh` verweigert jedes Deployment, dessen gerenderte Compose die Aktorausgabe nicht sperrt: verlangt sind `P0=true, WRITE=false, RELEASE=disabled, HEATING_SOURCE=loki` und ein gültiges v1-Token. Zulässig sind `ENABLED=false` (Gateway aus) und der produktive Modus `ENABLED=true` mit gültigem, vom v1-Token verschiedenem v2-Token (Node-RED-Sync authentifiziert, keine Befehle). Das entspricht `validateHeatingMode` im Backend. Nach dem Wechsel prüft das Skript den laufenden Container. Heizungsflags und Token ändert es nie.
-- Regressionstests: `scripts/ci/test-deploy-guard.sh` führt `deploy.sh` gegen Wegwerf-Stacks mit einem Fake-`docker` aus (Produktionsmodus, ungültige Tokens, Schreibfreigaben, Schema/Commit-Prüfung, Auto-Rollback, Rollback auf die RC4a-Compose). Die Interpolation übernimmt in der CI die echte Docker Compose. `scripts/ci/smoke-backend.sh` startet das Backend-Image zusätzlich im Produktionsmodus gegen ein isoliertes PostgreSQL, mit synthetischen Tokens. Geprüft werden: authentifizierter Node-RED-Sync mit 200 und `command: null`, leere Warteschlange, 409 `p0_history` bei absichtlich nicht leerer Warteschlange, auch nach einem Neustart.
+## 3. Sicherheitsmodell
 
-## 4. Produktive Compose: Vorschlag (noch nicht angewendet)
+**SSH**: Benutzer `family-deploy` mit gesperrtem Passwort und ohne `docker`-Gruppe. `authorized_keys` (root-eigen, für den Benutzer nicht änderbar) lautet `restrict,command="/usr/local/sbin/family-deploy-ssh"`, also kein Shell-, PTY- oder Forwarding-Zugang. Der Forced Command erlaubt nur `version`, `check` und `deploy <frontend@sha256> <backend@sha256>` (strikte Zeichen- und Formatprüfung). Er ruft per `sudo -n` (sudoers: genau `/usr/local/sbin/family-deploy`, `env_reset`) das root-eigene, installierte `deploy.sh` auf. `rollback` und `adopt` sind nur lokal als root möglich. Aus GitHub wird **kein Skript mehr per stdin ausgeführt**: Der Workflow vergleicht nur den sha256 des installierten Skripts mit dem geprüften Stand im Repository und bricht bei Abweichung ab. Host-Key-Prüfung erfolgt strikt gegen `SSH_KNOWN_HOSTS`. Ein Deployment als `root` verweigert der Workflow.
 
-Basis ist die RC4a-Compose aus `Familie-RC4a-Wechsel.zip` (`family-switch/family.yaml`, sha256 `3d2f8390…167c`) plus Frontend `rc4a-1`. Bitte vor der Anwendung gegen die tatsächliche Datei in Dockhand abgleichen. Differenz (`deploy/sleipnir/compose.proposal.diff`), nur vier Zeilen:
+**Heizung**: Ein Software-Deployment kann die Heizkörpersteuerung nie freigeben:
+- `deploy.sh` ändert nur die zwei Image-Zeilen der `.env`. Es vergleicht vor dem Neustart einen Fingerabdruck der gesamten gerenderten Konfiguration ohne Images (Environment, Labels/Traefik, Netze, Volumes, Healthchecks). Weicht er ab, wird nichts neu gestartet.
+- Vor jedem Schritt, auch vor `rollback` und `adopt`, muss die gerenderte Konfiguration den Sperrmodus haben: `P0=true`, `WRITE=false`, `RELEASE=disabled`, `HEATING_SOURCE=loki`, gültiges v1-Token, `ENABLED=true` nur mit unabhängigem v2-Token. Das entspricht `validateHeatingMode` im Backend, das sonst nicht startet.
+- Nach dem Start prüft das Skript die Werte im laufenden Container, einen Direktzugriff vom Frontend-Container (`GET …/heating/sync` muss 403 liefern) und die Heizungs-Warteschlange, die unverändert bleiben muss. Fehlt etwas davon, folgt das Rollback.
+- Das Image enthält keine `HEATING_*`-Defaults (CI-Smoke). Images, deren Schema-Label von der DB abweicht, werden verweigert. Migrationen laufen nie automatisch.
 
-```diff
-   backend:
--    image: localhost/family-backend-rc4:3dfeb4cc2a39ea9388c1cb4ae6c3fb553bf09f80
--    pull_policy: never
-+    image: ${FAMILY_BACKEND_IMAGE:?FAMILY_BACKEND_IMAGE fehlt in .env}
-+    pull_policy: missing
-   frontend:
--    pull_policy: never
--    image: localhost/family-frontend-static:rc4a-1
-+    pull_policy: missing
-+    image: ${FAMILY_FRONTEND_IMAGE:?FAMILY_FRONTEND_IMAGE fehlt in .env}
-```
+**Zugangsdaten**: `deploy.sh` gibt die gerenderte Konfiguration nie aus, sondern nur Schlüsselnamen. Nicht gesetzte Compose-Variablen führen zum Abbruch. Das betrifft Dockhand-Secrets, die nur Dockhand injiziert und die außerhalb von Dockhand leer gerendert würden. Der Workflow nutzt kein `set -x`, legt den Schlüssel nur temporär an und löscht ihn per `trap`. GitHub maskiert die Secrets.
 
-`.env` erhält zwei Zeilen (`deploy/sleipnir/env.proposal`). In **Schritt A** zeigen sie auf die heutigen lokalen RC4a-Images: Die Compose-Umstellung ändert dann nichts am laufenden Stand. In **Schritt B** setzt `deploy.sh` GHCR-Digests.
+## 4. Tests
 
-Geprüft und unverändert: Volume `postgres_data` (extern nicht berührt, `postgres` wird nicht neu erstellt), Netzwerke `family_net` und `family_edge` (extern, Alias `family-rc4-auth` für ForwardAuth), alle Traefik-Labels inklusive v1/v2-Router mit Priorität 150, `TRUSTED_PROXY_IP` 10.253.240.2, Healthchecks (Backend `/api/health`, Frontend `/heating`), Startreihenfolge `postgres healthy → backend healthy → frontend`, Härtung (read-only, `cap_drop: ALL`, `no-new-privileges`, tmpfs).
-`pull_policy: missing` ist sicher, weil Digest-Referenzen unveränderlich sind. Für lokale RC4a-Tags greift das vorhandene Image.
+| Ebene | Datei | Inhalt |
+|---|---|---|
+| Guard (Fake-Docker, echte Compose-Interpolation in CI) | `scripts/ci/test-deploy-guard.sh` | 65 Fälle: Produktions-/Gateway-aus-Modus, ungültige Tokens, Schreibfreigaben, nicht gesetzte Variablen, Tag statt Digest, Commit-/Schema-Gleichheit, Pull-Fehler, Erfolg, Idempotenz, Rollback bei up-Fehler/unhealthy/fehlgeschlagener Funktionsprüfung/veränderter Warteschlange, Sperre gegen Parallelläufe, Backup-Aufbewahrung, `rollback` nur aus `.deploy-backups`, `adopt` (Probelauf, Anwendung, fremdes Image, entsperrte Heizung), Forced Command (erlaubte und 11 verweigerte Befehle) |
+| E2E (echtes Docker, lokale Registry) | `scripts/ci/test-deploy-e2e.sh` | Produktionsnaher Stack aus der RC4a-Compose (Tag-Compose wie heute in Dockhand, P0-Modus mit v2-Token, migrierte PG16-DB mit Markerzeile). Geprüft: `adopt` ohne Neustart, Deployment, gleiche Version erneut, Dockhand-Redeploy mit Pull, Pull-Fehler, abstürzendes und dauerhaft ungesundes Release mit automatischem Rollback, zwei gleichzeitige Releases, manuelles Rollback. Nach jedem Schritt: Images, Health, Heizungsflags und Tokens im Container, Postgres-Container nicht neu erstellt, Markerzeile vorhanden, Warteschlange leer, `.env` außerhalb der Image-Zeilen bytegleich, Direktzugriff 403 |
+| Backend-Smoke | `scripts/ci/smoke-backend.sh` | Heizungssperre und Node-RED-Sync im Produktionsmodus (unverändert) |
+
+Beide Deploy-Tests laufen in jedem PR (Pflicht-Checks „Backend“ und „Images“).
 
 ## 5. Rollback
 
-Grundsätze: Digests statt Tags, Frontend und Backend nur paarweise aus demselben Commit (das Skript prüft das Label `revision`), Schema-Gleichheit Backend-Label ↔ `family_schema` vor jedem Wechsel, keine automatische DB-Wiederherstellung.
+- **Automatisch**: Wird der neue Stand nicht innerhalb von 180 s gesund, läuft er nicht mit den Ziel-Images, fehlt die Sperre oder schlägt die Funktionsprüfung fehl, stellt `deploy.sh` Compose und `.env` aus dem gerade angelegten Backup wieder her und startet den vorherigen Stand. Der Workflow endet rot, der Nutzer bekommt die übliche GitHub-Benachrichtigung.
+- **Auf ein früheres Release**: GitHub → Actions → „Deploy“ → „Run workflow“ (Branch `main`) mit `version = main-<sha7>`. Die Tags stehen in den Release-Läufen und in GHCR.
+- **Exakter früherer Zustand (lokal, root auf Sleipnir)**: `family-deploy rollback <stack>/.deploy-backups/<ordner>`. Jeder Ordner enthält Compose, `.env`, die vorherigen Images, `pg_dump -Fc` und das Ziel. Die neuesten 10 bleiben, `*-adopt` bleibt immer.
+- **Vor die Umstellung zurück**: `family-deploy rollback <stack>/.deploy-backups/<ts>-adopt` stellt die Tag-Compose von Dockhand wieder her.
+- **Automatik abschalten**: Variable `FAMILY_AUTO_DEPLOY` löschen. Releases werden dann weiter veröffentlicht, aber nicht deployt.
+- **Datenbank**: Wird nie automatisch zurückgespielt. Nur nach Rücksprache: Stack stoppen, `pg_restore` aus dem Dump des Backups.
 
-`deploy.sh deploy` legt vor jedem Wechsel `<stack>/.deploy-backups/<UTC>-<sha7>/` an (Modus 700). Darin liegen Compose, `.env`, die vorherigen Image-IDs, `pg_dump -Fc` (mit `pg_restore -l` geprüft) und das Ziel. Werden die Container nicht innerhalb von 180 s `healthy`, zeigen sie nicht die erwarteten Images oder ist die Heizungssperre im laufenden Container nicht nachweisbar, stellt das Skript Compose und `.env` automatisch wieder her und startet den vorherigen Stand.
+## 6. Produktive Aktivierung (einmalig, nach Freigabe durch den Nutzer)
 
-Manuell:
-1. Vorheriges Release: `deploy.sh deploy <frontend@sha256:alt> <backend@sha256:alt>`. Die Digests stehen im GitHub-Step-Summary des jeweiligen Release-Laufs und in `previous-images.txt`.
-2. Exakter früherer Zustand: `deploy.sh rollback <stack>/.deploy-backups/<ordner>`.
-3. **Zurück zu RC4a**: In `.env` `FAMILY_BACKEND_IMAGE=localhost/family-backend-rc4:3dfeb4cc…` und `FAMILY_FRONTEND_IMAGE=localhost/family-frontend-static:rc4a-1` setzen (Backup aus Schritt A) und `docker compose --project-name family up -d --wait backend frontend`. Die lokalen Images vorher nicht löschen. Notfalls die gesicherte `family.yaml` aus dem RC4a-Wechselpaket in Dockhand zurückspielen.
-4. Datenbank: Nur wenn eine (manuelle) Migration lief und zurückgenommen werden muss: Stack stoppen und `pg_restore` aus dem Backup-Dump, nach Rücksprache. RC5-UX ändert das Schema nicht (Version 3, Backend seit RC4 `3dfeb4cc` unverändert), deshalb ist der Rollback nach RC4a schemagleich.
-5. Heizung: Weder Rollback noch Deployment fassen Heizungsflags an. `deploy.sh check` prüft die Sperre nur lesend.
+Voraussetzungen auf Sleipnir prüfen (nur lesend):
+1. Dockhand-Version ≥ 1.0.63 (Einstellungen → Info).
+2. Der Stack `family` verwendet die Env-Datei `.env` im Stackordner und **keine Dockhand-Secrets**. Secrets würden bei `deploy.sh` leer gerendert. Das Skript bricht dann zwar sicher ab, aber kein Deployment wäre möglich. Gegebenenfalls die Werte als normale Variablen in die `.env` übernehmen (Datei bleibt root-eigen, Modus 600).
+3. Der Compose-Projektname ist `family` (Container `family-backend-1` …).
+4. SSH vom Internet zu Sleipnir: `SSH_HOST` und Port wie beim früheren Workflow. `PasswordAuthentication no` gilt für alle Benutzer.
 
-Migrationen laufen nie automatisch. Steigt `de.skords.family.schema`, verweigert `deploy.sh` den Wechsel. Dann zuerst DB-Backup, danach Migration mit der Migrationsrolle (`backend/rc4/migrate.compose.yaml`, Image-Referenz per Digest), danach das Deployment. Das alles nur mit ausdrücklicher Freigabe.
+Schritte:
+1. **Merge** dieses Branches (PR). `FAMILY_AUTO_DEPLOY` bleibt ungesetzt, es passiert noch nichts auf Sleipnir.
+2. **Schlüssel**: lokal `ssh-keygen -t ed25519 -N '' -C github-actions-family-deploy -f family-gh-deploy`.
+3. **Sleipnir (root)**, im aktuellen Checkout von `main`: `deploy/sleipnir/install-deploy-user.sh "$(cat family-gh-deploy.pub)"`. Die ausgegebenen Host-Key-Fingerprints notieren.
+4. **Compose umstellen (root)**: `family-deploy check`, dann `family-deploy adopt` (Probelauf mit Diff), dann `family-deploy adopt --apply`. Das pinnt die gerade laufenden Images als Digests in die `.env` und ändert in der Compose nur `image:` und `pull_policy:` von Frontend und Backend. Es wird kein Container neu gestartet. Danach `family-deploy check`. In Dockhand den Stack öffnen und prüfen, dass Compose und `.env` die neuen Zeilen zeigen.
+5. **GitHub** (Environment `production`):
+   - `gh secret set SSH_PRIVATE_KEY --env production < family-gh-deploy`
+   - `gh secret set SSH_HOST --env production`
+   - `ssh-keyscan -t ed25519 <host> | gh secret set SSH_KNOWN_HOSTS --env production` (Fingerprint mit Schritt 3 vergleichen)
+   - Danach den lokalen privaten Schlüssel löschen. Repository-Secrets `SSH_PRIVATE_KEY`, `SSH_HOST` (alter Root-Zugang) und `CR_PAT` (unbenutzt) löschen. Den alten Root-Key aus `/root/.ssh/authorized_keys` auf Sleipnir entfernen.
+   - Den Required Reviewer am Environment `production` entfernen. Die Branch-Policy „protected branches“ bleibt.
+6. **Probelauf**: Actions → „Deploy“ → Run workflow mit dem aktuell laufenden Release (`main-<sha7>`). Erwartet: „läuft bereits gesund und gesperrt. Nichts geändert.“ Damit sind SSH, sudo, Skriptversion und Prüfungen nachgewiesen, ohne Neustart.
+7. **Aktivieren**: `gh variable set FAMILY_AUTO_DEPLOY --body true`. Ab dem nächsten Merge ist der Ablauf vollautomatisch.
 
-## 6. Erstmalige Bereitstellung (erst nach Freigabe)
+Ändert sich `deploy/sleipnir/deploy.sh` oder `family-deploy-ssh` in einem PR, bricht das Deployment nach dem Merge mit einem klaren Hinweis ab. Auf Sleipnir dann `deploy/sleipnir/install-deploy-user.sh --update` ausführen und den Release-Lauf erneut starten. Das ist bewusst so: Neuer Deploy-Code wird nie unbemerkt aus GitHub ausgeführt.
 
-1. GitHub-Einstellungen: Environment `production` mit Required Reviewer anlegen. Secret `SSH_KNOWN_HOSTS` (Host-Key von Sleipnir) setzen. `FAMILY_AUTO_DEPLOY` **nicht** setzen. Optional `DEPLOY_SSH_USER` (statt root einen Benutzer mit Docker-Recht). Branch-Schutz für `main` mit den Checks `Frontend`, `Backend` und `Images`.
-2. PR `feature/ux-task-prioritization → main`, Review, Merge. Damit verschwindet `docker-publish.yml` (Root-SSH bei jedem Push). `release.yml` validiert und veröffentlicht `<sha40>`, `main-<sha7>` und `latest`, **ohne** Deployment.
-3. Auf Sleipnir: Compose in Dockhand nach Abschnitt 4 umstellen (Schritt A, lokale RC4a-Images), Stack neu laden, `deploy.sh check`.
-4. Manuelles erstes Deployment mit den Digests aus Schritt 2: `deploy.sh deploy ghcr.io/skords83/family-frontend@sha256:… ghcr.io/skords83/family-backend@sha256:…`. Danach prüfen: Elternbereich zeigt `main-<sha7>`, Kinderseiten, Heizung gesperrt (`deploy.sh check`).
-5. Erst nach einer Beobachtungszeit `FAMILY_AUTO_DEPLOY=true` setzen. Ab dann gilt: Merge nach `main` → Tests → Veröffentlichung → Freigabe im Environment → Deployment.
+## 7. Images und Pipeline-Details
 
-## 7. Offene Punkte und Risiken
+- **`validate.yml`** (Push auf Nicht-`main`, PRs, `workflow_call`): Frontend aus `frontend/package-lock.json` (TypeScript, Vitest). Backend mit Root-Lockfile, `tsc`, Regressionstests, alle DB-Tests gegen PostgreSQL 16 ohne Skips, Durchlauf unter `TZ=UTC`, Deploy-Guard-Tests. Images: Build linux/amd64, Container-Smoke, Deploy-E2E, Browser-Smoke, Trivy, Export als Artefakt. Nur Leserechte, Actions per SHA gepinnt.
+- **`release.yml`**: veröffentlicht die bytegleichen getesteten Images (Image-IDs geprüft). Tags sind unveränderlich, `latest` nur von `main`. Tag `v<version>` veröffentlicht `<version>` ohne Deployment.
+- **Frontend**: statischer Export, Laufzeit `FROM scratch` mit Node, Benutzer `1001:1001`. **Backend**: scratch, `1000:1000`, Label `de.skords.family.schema`, das zu `src/db/migration.ts` passt.
 
-- **Kalender unter UTC** (behoben auf `fix/calendar-synchronization`): node-ical 0.17 löste Wiederholungen, Floating-Zeiten und `VALUE=DATE` gegen die Prozess-Zeitzone auf. Unter UTC lagen Wiederholungen 1 h daneben, EXDATE/RECURRENCE-ID griffen nicht, abgesagte Stunden blieben sichtbar. Die Expansion steckt jetzt in `backend/src/lib/icalendar.ts` und hängt nicht mehr von `TZ` ab (Tests unter Berlin, UTC, New York, Tokio; Smoke im Image mit und ohne `TZ`). `TZ: Europe/Berlin` bleibt für Crons und `widgets/weather.ts` sinnvoll (siehe Nebenwirkungen unten).
-  Nebenwirkungen von `TZ: Europe/Berlin`, beabsichtigt: Der Cron `generateDailyTasks` (`'5 0 * * *'`, ohne timezone-Option) läuft wie kommentiert um 00:05 Berliner Zeit statt um 01:05/02:05. Kontakte und Müll laufen um 03:10 Berliner Zeit statt UTC. Das „heute“ in `widgets/weather.ts` (`getDate()`) stimmt dann auch zwischen 23 und 01 Uhr. Heizung, Punkte, Donetick und Schulkalender nutzen ein explizites `APP_TZ` und ändern sich nicht.
-- **Google Fonts beim Build**: `next/font/google` (Inter) wird beim Build geladen. Bei Ausfall bricht der Build ab, Bytes können variieren. Gegenmaßnahme: Schrift vendoren (`next/font/local`).
-- **Busybox-APKs im Backend-Build** kommen per `ADD --checksum` vom Alpine-CDN. Wenn Alpine r13 ersetzt, schlägt der Build fehl (sicher, aber blockierend). Dann Basisimage-Digest und APK-Versionen gemeinsam aktualisieren.
-- **Root-Lockfile** enthält für den Frontend-Workspace veraltete Einträge (React 18.3.1). Es wird nur für das Backend benutzt. Bereinigen, sobald es passt.
-- **Node-Binary** wird von Trivy nicht erkannt (scratch ohne Paketdatenbank). Node 24.24.0 muss gegen die Node-Security-Releases geprüft werden, Updates erfolgen über den gemeinsamen Basis-Digest.
-- **Dockhand**: Ob Dockhand `.env` oder Compose bei eigenen Redeploys überschreibt, ist auf Sleipnir zu prüfen, bevor `deploy.sh` produktiv läuft.
-- **GHCR-Zugriff von Sleipnir**: Paketsichtbarkeit bzw. `docker login ghcr.io` auf Sleipnir prüfen (früher wurde `family-frontend` per Digest gezogen).
+## 8. Verbleibende Risiken
+
+- **SSH aus dem Internet**: Die Runner von GitHub brauchen einen erreichbaren SSH-Port. Der Schlüssel kann nur deployen und nur Digests aus `ghcr.io/skords83/family-*`, die alle Prüfungen bestehen, aber eben auch ältere Releases oder `test-*`-Images aus `test-images.yml` (gleiche Pakete). Gegenmaßnahmen: Der Schlüssel liegt nur im Environment `production` und ist damit nur für Läufe auf `main` verfügbar. Optional lässt sich der Zugang auf ein Tailscale-Ephemeral-Netz beschränken (Tailscale-Action, ACL nur `sleipnir:22`).
+- **Dockhand-Editor**: Wer in Dockhand eine veraltete `.env` offen hat und „Overwrite“ wählt, setzt die Image-Zeilen zurück. Das nächste Deployment korrigiert es, der laufende Stand bleibt bis zum Redeploy gleich.
+- **Dockhand-Updates**: Ein künftiges Dockhand, das `.env` anders behandelt, würde zuerst im Abbruch von `deploy.sh` sichtbar (Fingerabdruck oder nicht gesetzte Variablen). Vor Dockhand-Updates das Changelog prüfen.
+- **Schema-Änderungen** blockieren das automatische Deployment absichtlich. Die Migration bleibt ein manueller, freigabepflichtiger Schritt (Backup, Migrationsrolle, dann Deployment).
+- **Google Fonts beim Build**, **Busybox-APKs vom Alpine-CDN**, **Node-Binary ohne Trivy-Erkennung** und das **Root-Lockfile mit React 18** bleiben wie bisher bekannt (Build bricht im Zweifel ab, siehe auch `project_react_18_19_split`).
