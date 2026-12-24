@@ -24,19 +24,19 @@ Actions ▶ „Deploy“ ▶ Run workflow (version = main-<sha7>)  ─▶ dassel
 
 ## 2. Architekturentscheidung: Deployment-Skript statt Dockhand-API
 
-Geprüft wurde Dockhand laut Handbuch (dockhand.pro/manual, Version ≥ 1.0.63):
+Geprüft wurde Dockhand laut Handbuch (dockhand.pro/manual) und im Quellcode von v1.0.62, der auf Sleipnir laufenden und derzeit neuesten Version:
 - Webhooks gibt es **nur für Git-Stacks** (`/api/git/stacks/{id}/webhook`). Ein Git-Stack bräuchte die Image-Digests als Commit im Repository. Das kollidiert mit dem Branch-Schutz und erzeugt zweite Commits pro Release.
 - Interne Stacks lassen sich per REST-API neu deployen (`PUT /api/stacks/{name}/env/raw`, `POST /api/stacks/{name}/deploy`, Bearer `dh_…`). API-Tokens haben in der freien Edition **keine Scopes**. Ein Token in GitHub wäre Vollzugriff auf alle Stacks und Container auf Sleipnir, einschließlich Node-RED, Heizung und Dockhand selbst. Außerdem müsste Dockhand aus dem Internet erreichbar sein. Health-, Sperr- und Schema-Prüfungen sowie das Rollback müsste man dennoch selbst bauen.
 - Die Auto-Updates von Dockhand arbeiten mit Tags beziehungsweise Digests einzelner Container. Sie können kein paarweises Frontend/Backend-Update aus einem Commit, keine Schema-Prüfung und kein Rollback.
 
 **Entscheidung**: Ausführendes Organ bleibt `deploy/sleipnir/deploy.sh` auf Sleipnir, erreichbar nur über einen SSH-Forced-Command mit minimalen Rechten. Die **einzige Quelle der Wahrheit** für die laufende Version sind die beiden Zeilen `FAMILY_FRONTEND_IMAGE` und `FAMILY_BACKEND_IMAGE` in der `.env` des Dockhand-Stacks. Dockhand liest dieselbe Datei:
-- Laut Handbuch ist die Env-Datei auf der Platte „single source of truth for non-secret variables“. Seit 1.0.63 schreibt Dockhand sie nur, wenn man sie im Editor ändert. Bei einer Änderung auf der Platte fragt es nach (Overwrite/Reload).
+- Laut Handbuch ist die Env-Datei auf der Platte „single source of truth for non-secret variables“. In v1.0.62 übergibt Dockhand sie beim Deployment interner Stacks per `--env-file` und schreibt sie nur beim Speichern im Editor (`PUT /api/stacks/{name}/env/raw`, Rohinhalt). Dockhand-Secrets liegen verschlüsselt in der Datenbank und kommen nur als Shell-Umgebung hinzu. Bei gleichem Wert ist das Ergebnis identisch.
 - Ein Redeploy in Dockhand, auch „Pull images“ (`--pull always`), startet deshalb immer die zuletzt deployte Version. Der E2E-Test weist nach, dass dabei kein Container neu erstellt wird.
 - Dockhand bleibt für Logs, Status, Neustart und Überwachung zuständig. Es gibt keinen zweiten Deploy-Mechanismus: Der Weg für Releases ist der Merge, und ein Wechsel auf ein früheres Release läuft über den Workflow „Deploy“.
 
 ## 3. Sicherheitsmodell
 
-**SSH**: Benutzer `family-deploy` mit gesperrtem Passwort und ohne `docker`-Gruppe. `authorized_keys` (root-eigen, für den Benutzer nicht änderbar) lautet `restrict,command="/usr/local/sbin/family-deploy-ssh"`, also kein Shell-, PTY- oder Forwarding-Zugang. Der Forced Command erlaubt nur `version`, `check` und `deploy <frontend@sha256> <backend@sha256>` (strikte Zeichen- und Formatprüfung). Er ruft per `sudo -n` (sudoers: genau `/usr/local/sbin/family-deploy`, `env_reset`) das root-eigene, installierte `deploy.sh` auf. `rollback` und `adopt` sind nur lokal als root möglich. Aus GitHub wird **kein Skript mehr per stdin ausgeführt**: Der Workflow vergleicht nur den sha256 des installierten Skripts mit dem geprüften Stand im Repository und bricht bei Abweichung ab. Host-Key-Prüfung erfolgt strikt gegen `SSH_KNOWN_HOSTS`. Ein Deployment als `root` verweigert der Workflow.
+**SSH**: Benutzer `family-deploy` mit gesperrtem Passwort und ohne `docker`-Gruppe. `authorized_keys` (root-eigen, für den Benutzer nicht änderbar) lautet `restrict,command="/usr/local/sbin/family-deploy-ssh"`, also kein Shell-, PTY- oder Forwarding-Zugang. Der Forced Command erlaubt nur `version`, `check` und `deploy <frontend@sha256> <backend@sha256>` (strikte Zeichen- und Formatprüfung). Er ruft per `sudo -n` (sudoers: genau `/usr/local/sbin/family-deploy`, `env_reset`; ohne `!requiretty`, das `sudo-rs` unter Ubuntu nicht kennt) das root-eigene, installierte `deploy.sh` auf. `rollback` und `adopt` sind nur lokal als root möglich. Aus GitHub wird **kein Skript mehr per stdin ausgeführt**: Der Workflow vergleicht nur den sha256 des installierten Skripts mit dem geprüften Stand im Repository und bricht bei Abweichung ab. Host-Key-Prüfung erfolgt strikt gegen `SSH_KNOWN_HOSTS`. Ein Deployment als `root` verweigert der Workflow.
 
 **Heizung**: Ein Software-Deployment kann die Heizkörpersteuerung nie freigeben:
 - `deploy.sh` ändert nur die zwei Image-Zeilen der `.env`. Es vergleicht vor dem Neustart einen Fingerabdruck der gesamten gerenderten Konfiguration ohne Images (Environment, Labels/Traefik, Netze, Volumes, Healthchecks). Weicht er ab, wird nichts neu gestartet.
@@ -68,8 +68,8 @@ Beide Deploy-Tests laufen in jedem PR (Pflicht-Checks „Backend“ und „Image
 ## 6. Produktive Aktivierung (einmalig, nach Freigabe durch den Nutzer)
 
 Voraussetzungen auf Sleipnir prüfen (nur lesend):
-1. Dockhand-Version ≥ 1.0.63 (Einstellungen → Info).
-2. Der Stack `family` verwendet die Env-Datei `.env` im Stackordner und **keine Dockhand-Secrets**. Secrets würden bei `deploy.sh` leer gerendert. Das Skript bricht dann zwar sicher ab, aber kein Deployment wäre möglich. Gegebenenfalls die Werte als normale Variablen in die `.env` übernehmen (Datei bleibt root-eigen, Modus 600).
+1. Dockhand-Version: geprüft mit v1.0.62 (Quellcode). Vor Dockhand-Updates das Changelog auf Änderungen an der `.env`-Behandlung prüfen.
+2. Der Stack `family` verwendet die Env-Datei `.env` im Stackordner und **keine Dockhand-Secrets**. Secrets würden bei `deploy.sh` leer gerendert. Das Skript bricht dann zwar sicher ab, aber kein Deployment wäre möglich. Gegebenenfalls die Werte als normale Variablen in die `.env` übernehmen (Datei bleibt root-eigen, Modus 600). Auf Sleipnir betraf das am 2026-12-24 `FAMILY_APP_PASSWORD_URI`, `FAMILY_HEATING_CONTROL_TOKEN` und `FAMILY_TELEMETRY_TOKEN`, dazu `APPLIANCE_WEBHOOK_SECRET` (bisher ungesetzt, also leer). Die Werte stammen aus der laufenden Containerumgebung.
 3. Der Compose-Projektname ist `family` (Container `family-backend-1` …).
 4. SSH vom Internet zu Sleipnir: `SSH_HOST` und Port wie beim früheren Workflow. `PasswordAuthentication no` gilt für alle Benutzer.
 
