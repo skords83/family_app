@@ -27,7 +27,7 @@ if id -nG "$user" | tr ' ' '\n' | grep -qx docker; then gpasswd -d "$user" docke
 sudoers=$(mktemp)
 cat > "$sudoers" <<EOF
 # family-deploy may run exactly one root-owned program (deploy/sleipnir/install-deploy-user.sh).
-Defaults:$user env_reset, !requiretty
+Defaults:$user env_reset
 $user ALL=(root) NOPASSWD: /usr/local/sbin/family-deploy
 EOF
 visudo -cf "$sudoers" >/dev/null
