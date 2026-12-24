@@ -134,6 +134,7 @@ jobs:
       - name: Loki heating gateway (core, Node-RED flow, isolated end-to-end chain)
         env:
           TEST_PGLITE: '1'
+          TEST_PG_URL: ${{ env.PG_URL }}
         run: |
           set -o pipefail
           mkdir -p test-results
@@ -144,6 +145,7 @@ jobs:
       - name: Loki heating gateway in a real Node-RED 5.0.12 runtime (as on Loki, fake FRITZ! actuator)
         env:
           TEST_PGLITE: '1'
+          TEST_PG_URL: ${{ env.PG_URL }}
         run: |
           nr=$(mktemp -d)
           npm install --prefix "$nr" --ignore-scripts --no-audit --no-fund --no-save node-red@5.0.12 >/dev/null
