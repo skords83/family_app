@@ -33,7 +33,7 @@ services:
     logging:
       driver: journald
       options:
-        tag: family-{{.Name}}
+        tag: "{{.Name}}"
     pull_policy: never
     user: "1000:1000"
     cap_drop: [ALL]

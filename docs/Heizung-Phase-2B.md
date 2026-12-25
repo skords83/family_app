@@ -61,13 +61,15 @@ Der Browsercheck mit simulierten Antworten und die anonymisierte R2-Simulation s
 
 Jeder Auftragsversuch erzeugt eine Zeile `[heating] command {…}` mit Zeitpunkt, Ergebnis (`accepted`/`rejected`), HTTP-Status, Grund (zum Beispiel `parent`, `approval_expired`, `busy`, `rate_limit`), Nutzerkennung und Auftragsinhalt. Nie enthalten: PIN, CSRF-Nachweis, Idempotenzschlüssel, Cookies oder andere Header. Angenommene Aufträge stehen zusätzlich mit Verlauf dauerhaft in `heating_commands`.
 
-Mit dem Docker-Standardtreiber `json-file` gehen Containerprotokolle beim Neuerstellen verloren (so am 25.12. beim Sperren). Dauerhaft ohne neuen Dienst: Treiber `journald` im Dockhand-Stack (`stacks/Sleipnir/family/compose.yaml`) für `backend` und `frontend`. Das Journal auf Sleipnir ist persistent (`/var/log/journal`), `docker logs` funktioniert weiter.
+Mit dem Docker-Standardtreiber `json-file` gehen Containerprotokolle beim Neuerstellen verloren (so am 25.12. beim Sperren). Dauerhaft ohne neuen Dienst: Treiber `journald` für `backend`, eingetragen im Dockhand-Stack (`stacks/Sleipnir/family/compose.yaml`, Sicherung `.deploy-backups/20261225T205017Z-logging`) und im Referenz-Compose. Der Block greift erst, wenn der Backend-Container neu erstellt wird: beim nächsten Deployment oder bei `family-heating locked|released`. Dockhand rollt Dateiänderungen nicht selbst aus (internal stack, kein Auto-Update), `deploy.sh check` und `family-heating` werten die Datei unverändert aus.
 
 ```yaml
     logging:
       driver: journald
       options:
-        tag: family-{{.Name}}
+        tag: "{{.Name}}"
 ```
 
-Greift erst beim nächsten Neuerstellen der Container, also mit einem freigegebenen Deployment. Abfrage: `journalctl CONTAINER_NAME=family-backend-1 --since today | grep '\[heating\]'`.
+Speicher: Journal auf Sleipnir persistent (`/var/log/journal`), Standardgrenzen von journald (höchstens 10 % des Dateisystems, gedeckelt auf 4 GiB, keine Altersgrenze). Stand 25.12. etwa 3,9 GiB, Verlauf ab 28.08.2026. Das Backend schreibt nur wenige KiB pro Stunde, Einträge bleiben also mehrere Monate erhalten.
+
+Einsehen: in Dockhand wie bisher (Docker liest journald-Protokolle über dieselbe Schnittstelle), auf der Kommandozeile mit `docker logs family-backend-1` (nur laufender Container) oder dauerhaft mit `journalctl CONTAINER_NAME=family-backend-1 --since today | grep '\[heating\]'` beziehungsweise `journalctl -t family-backend-1`.
