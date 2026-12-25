@@ -89,3 +89,39 @@ Freigabe nur für `thermostat_buero`. Geplant waren 21,5 °C für 1 Stunde (Prog
 **Ergebnis: nicht bestanden.** Die Befehlskette (Annahme, Übergabe, Bestätigung, Rücklesung) und die Rückkehr zum Programm am Schaltpunkt funktionierten. Gesendet wurde aber nicht der bestätigte Wert. Im alten Formular nachgestellt (Browser, simulierte Antworten): Das Temperaturfeld war beim Öffnen fokussiert (Tastatureingabe „23“ setzt 23 °C), die Dauerauswahl zeigte nach jedem Minutenwechsel „bis zum Schaltpunkt“, während intern noch die alte Endzeit galt, und nach Ablauf der 120-s-Freigabe öffnete das Formular mit Vorgaben (21 °C, keine Endzeit). Welche dieser Wege genau zu 23 °C ohne Endzeit führte, ist mangels Protokollen nicht belegt. Behoben mit PR #15 (Oberfläche oben unter „Bedienoberfläche“, Auditzeilen und journald unter „Diagnoseprotokolle“).
 
 **Noch nicht durchgeführt** (ausstehende Abnahme): A erneut (21,5 °C für 1 Stunde, Rückkehr zum Programm zur Endzeit), B „Zurück zum Programm“ vor Ablauf, C Notabschaltung in der App (Sleipnir sperren, offener Auftrag wird nicht mehr ausgeliefert), D Notabschaltung auf Loki (`FAMILY_2B_WRITE=false`), E Verhalten im Sperrmodus (Oberfläche zeigt keine Änderung an, Anfragen werden abgelehnt). Vorher eine erneute technische Vorprüfung nach dem Deployment von PR #15.
+
+## Stand nach Deployment von PR #15 (26.12.2026, 00:20)
+
+Release `27b8f2e` (Merge PR #15) automatisch ausgerollt um 00:10 Uhr. Der erste Release-Lauf scheiterte nur im Deploy-E2E-Test an einem 502 von Docker Hub beim Laden des Hilfsimages `registry:3`; ein erneuter Lauf derselben Jobs war vollständig grün. Laufend: `family-backend@sha256:cf7187c5…`, `family-frontend@sha256:5d01b0ea…`, Rückweg `deploy.sh rollback …/.deploy-backups/20261225T231001Z-27b8f2e` (mit Datenbanksicherung).
+
+Technische Vorprüfung, nur lesend, ohne Heizkörperbefehl:
+
+| Prüfpunkt | Ergebnis |
+|---|---|
+| Container | backend, frontend neu und healthy, postgres unverändert, `/api/health` 200 |
+| Datenbestand | 29 Tabellen, Zeilenzahlen unverändert bis auf den nächtlichen Donetick-Lauf (00:01 Uhr, +27 `donetick_skips`, wie an den Vortagen) |
+| Integrationen | CalDAV 7 Kalender ohne Fehler, Kontakte 37 Geburtstage, Abfallkalender 38 Termine, Heizungsdaten v1 laufend; keine Fehlerzeilen im Backend seit Start; Dashboard zeigt Termine, Essen, Aufgaben, Wetter |
+| Steuer-Sync | Lücke nach Neustart wie erwartet (letzter 00:10:06, wieder ab 00:15:31), danach alle 20 s, keine Konflikte |
+| journald | Backend mit Treiber `journald`, Tag `family-backend-1`; `docker logs` (Grundlage der Dockhand-Ansicht) und `journalctl CONTAINER_NAME=family-backend-1` liefern dieselben Zeilen; frontend und postgres bleiben `json-file` |
+| Sperre Sleipnir | `HEATING_CONTROL_ENABLED=true`, `WRITE=false`, `RELEASE=disabled`, Betriebsart `locked` |
+| Sperre Loki | Node-RED `FAMILY_2B_WRITE=false`, `FAMILY_2B_DEVICES=thermostat_buero`; Loki meldet `writeEnabled=false`, `active=false` |
+| Gerätefreigabe | nur `thermostat_buero` ohne Sperrgrund, alle anderen acht `unverified` |
+| Warteschlange | 1 Auftrag (Test A, bestätigt), 0 offen |
+| Büro | erreichbar, Akku 40 %, kein Fehler, kein Fenster-/Boost-/Urlaubsmodus, Soll 17,5 °C, nächster Wechsel 08:00 Uhr auf 21 °C |
+| Oberfläche produktiv | neue Fassung ausgeliefert (keine Begriffe Loki/Gateway/Rücklesung im Bundle); zeigt „Die Heizungssteuerung ist ausgeschaltet“, keine Schaltfläche „Temperatur ändern“, nur GET-Anfragen alle 15 s, keine Konsolenfehler |
+
+Nicht im Betrieb nachweisbar, solange gesperrt: Die Auditzeile `[heating] command` entsteht erst nach der Anmeldung (ein anonymer Versuch endet vorher mit 401). Sie wird beim ersten Abnahmeschritt in `journalctl` geprüft.
+
+### Zeitfenster für den Aktortest am 26.12.2026
+
+Wochenendprogramm Büro laut InfluxDB (19. und 20.12. identisch, Feiertage seit 21.12. ebenfalls 23:00 Uhr): ab etwa 07:30 Uhr adaptives Aufheizen für 08:00 Uhr auf 21 °C, durchgehend bis 23:00 Uhr, dann 17,5 °C. Empfohlen: **Start zwischen 10:00 und 12:00 Uhr**, spätestens 20:30 Uhr (1 Stunde Auftrag plus mindestens 90 Minuten Abstand zum Wechsel um 23:00 Uhr). Vor dem Start bestätigen: Steuerkontakt zeigt nach 08:00 Uhr „Nächster Wechsel 23:00 · 17,5 °C“, kein Deployment in den 10 Minuten davor (Sync-Lücke etwa 5 Minuten).
+
+### Ausstehende Abnahme
+
+1. Freigabe auf beiden Systemen nur für `thermostat_buero` (Loki `FAMILY_2B_WRITE=true`, Sleipnir `family-heating released`), danach Vorprüfung wiederholen.
+2. A: 21,5 °C für 1 Stunde. Zusammenfassung vor der PIN, gesendeter Auftrag in `heating_commands` (Wert und `untilAt`) und Auditzeile vergleichen, Fortschritt bis „Vom Thermostat bestätigt“, Anzeige „Soll 21,5 °C“, Rückkehr auf 21 °C zur Endzeit.
+3. B: erneuter Auftrag, dann „Zurück zum Programm“ vor Ablauf.
+4. C: Notabschaltung Sleipnir (`family-heating locked`) mit offenem Auftrag, der danach nicht mehr ausgeliefert wird.
+5. D: Notabschaltung Loki (`FAMILY_2B_WRITE=false`).
+6. E: Sperrmodus, also Oberfläche ohne Änderungsmöglichkeit und Anfragen abgelehnt (Auditzeile mit Grund).
+7. Danach beide Systeme wieder sperren und den Zustand nach dem nächsten Programmwechsel lesend prüfen.
