@@ -4,6 +4,7 @@
 //
 //   node loki/heating-gateway/install.cjs [--url http://loki.local:1880] [--actuator] [--apply]
 //   node loki/heating-gateway/install.cjs --remove [--apply]
+//   ... --actuator --fritz-credentials-stdin --apply   (FRITZ! login as JSON {username,password} on stdin)
 //   node loki/heating-gateway/install.cjs --build <file>      (write the nodes as JSON, offline)
 //
 // Without --apply nothing is deployed: the script backs up the live flows, shows what would
@@ -29,6 +30,11 @@ const die = (m) => {
   process.exit(1);
 };
 
+// Errors in the plan throw (main() reports them and exits), so the plan is testable.
+const fail = (m) => {
+  throw new Error(m);
+};
+
 // Our nodes: the tab and everything on it, plus the link node in the Phase 2A tab.
 const ours = (n) => n.id === TAB || n.z === TAB || n.id === LINK_OUT;
 
@@ -36,26 +42,51 @@ function plan(flows, { remove, actuator }) {
   const byId = new Map(flows.map((n) => [n.id, n]));
   const src = byId.get(PHASE_2A_GETDEVICE);
   if (!byId.has(PHASE_2A_TAB) || !src || src.z !== PHASE_2A_TAB || src.type !== 'function')
-    die('Phase-2A-Tab oder Knoten "FRITZ! getDevice × 9" nicht wie erwartet vorhanden.');
-  if (!byId.has(FRITZ_API) || byId.get(FRITZ_API).type !== 'fritz-api') die('FRITZ!-Verbindung ' + FRITZ_API + ' fehlt.');
-  if (!Array.isArray(src.wires) || src.wires.length !== 1) die('Unerwartete Ausgänge an ' + PHASE_2A_GETDEVICE);
+    fail('Phase-2A-Tab oder Knoten "FRITZ! getDevice × 9" nicht wie erwartet vorhanden.');
+  if (!byId.has(FRITZ_API) || byId.get(FRITZ_API).type !== 'fritz-api') fail('FRITZ!-Verbindung ' + FRITZ_API + ' fehlt.');
+  // The write node logs in to the same FRITZ!Box as the existing connection (its own session).
+  const fritzUrl = byId.get(FRITZ_API).host;
+  if (actuator && !remove && !(typeof fritzUrl === 'string' && /^https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?$/.test(fritzUrl)))
+    fail('Adresse der FRITZ!-Verbindung ' + FRITZ_API + ' unbrauchbar (erwartet http(s)://host[:port]).');
+  if (!Array.isArray(src.wires) || src.wires.length !== 1) fail('Unerwartete Ausgänge an ' + PHASE_2A_GETDEVICE);
   const foreign = flows.filter((n) => !ours(n) && n.id !== PHASE_2A_GETDEVICE);
   const wire = src.wires[0].filter((w) => w !== LINK_OUT);
   const next = foreign.map((n) => n);
   const tap = { ...src, wires: [remove ? wire : [...wire, LINK_OUT]] };
   next.push(tap);
   if (!remove) {
-    const { tab, link } = nodes({ actuator });
+    const { tab, link } = nodes({ actuator, fritzUrl: actuator ? fritzUrl : '' });
     next.push(link, ...tab);
   }
   // Invariant: nothing else changes.
   const before = new Map(flows.filter((n) => !ours(n) && n.id !== PHASE_2A_GETDEVICE).map((n) => [n.id, n]));
-  for (const n of next) if (before.has(n.id) && !isDeepStrictEqual(before.get(n.id), n)) die('Fremder Knoten verändert: ' + n.id);
-  if (next.filter((n) => before.has(n.id)).length !== before.size) die('Fremde Knoten fehlen.');
+  for (const n of next) if (before.has(n.id) && !isDeepStrictEqual(before.get(n.id), n)) fail('Fremder Knoten verändert: ' + n.id);
+  if (next.filter((n) => before.has(n.id)).length !== before.size) fail('Fremde Knoten fehlen.');
   const { wires, ...rest } = src;
   const { wires: w2, ...rest2 } = tap;
-  if (!isDeepStrictEqual(rest, rest2)) die('Phase-2A-Knoten würde mehr als einen Ausgang ändern.');
+  if (!isDeepStrictEqual(rest, rest2)) fail('Phase-2A-Knoten würde mehr als einen Ausgang ändern.');
   return next;
+}
+
+// FRITZ! login for the write node, as JSON {username, password} on stdin (the credentials of the
+// existing connection, read on Loki). Errors never contain the input.
+function readFritzCredentials(text) {
+  let c;
+  try {
+    c = JSON.parse(text);
+  } catch {
+    throw new Error('FRITZ!-Zugang auf stdin ist kein gültiges JSON.');
+  }
+  const ok = (v) => typeof v === 'string' && v.length > 0 && v.length <= 256;
+  if (!c || typeof c !== 'object' || Array.isArray(c) || Object.keys(c).sort().join() !== 'password,username' || !ok(c.username) || !ok(c.password))
+    throw new Error('FRITZ!-Zugang auf stdin unvollständig (erwartet username und password).');
+  return { FAMILY_2B_FRITZ_USER: c.username, FAMILY_2B_FRITZ_PASSWORD: c.password };
+}
+
+// Deploy body: the credentials ride only on the tab node and only in the request, so the plan,
+// the backup and every comparison stay free of secrets.
+function deployBody(rev, next, creds) {
+  return { rev, flows: creds ? next.map((n) => (n.id === TAB ? { ...n, credentials: { ...creds } } : n)) : next };
 }
 
 async function main() {
@@ -75,6 +106,9 @@ async function main() {
   fs.writeFileSync(backup, JSON.stringify(live, null, 2), { mode: 0o600 });
   console.log(`Sicherung: ${backup} (rev ${live.rev}, ${live.flows.length} Knoten)`);
 
+  const credsIn = opt('--fritz-credentials-stdin');
+  if (credsIn && (!opt('--actuator') || opt('--remove'))) die('--fritz-credentials-stdin nur zusammen mit --actuator.');
+  const creds = credsIn ? readFritzCredentials(fs.readFileSync(0, 'utf8')) : null;
   const next = plan(live.flows, { remove: opt('--remove'), actuator: opt('--actuator') });
   const oldOurs = live.flows.filter(ours);
   const newOurs = next.filter(ours);
@@ -87,13 +121,14 @@ async function main() {
   console.log(`Variante: ${opt('--remove') ? 'ENTFERNEN' : opt('--actuator') ? 'MIT FRITZ!-Aktor' : 'ohne Aktor'}`);
   console.log(`Neu/geändert: ${changed.length} · entfernt: ${removed.length} · Phase-2A-Abzweig geändert: ${tapChanged}`);
   console.log(`Alle ${live.flows.length - oldOurs.length - 1} übrigen Knoten unverändert (geprüft).`);
-  if (!changed.length && !removed.length && !tapChanged) return console.log('Nichts zu tun.');
+  if (creds) console.log('FRITZ!-Zugang: wird verschlüsselt im Node-RED-Zugangsdatenspeicher dieses Tabs hinterlegt.');
+  if (!changed.length && !removed.length && !tapChanged && !creds) return console.log('Nichts zu tun.');
   if (!opt('--apply')) return console.log('Probelauf: nichts geändert. Anwenden mit --apply.');
 
   const d = await fetch(base + '/flows', {
     method: 'POST',
     headers: { ...headers, 'Content-Type': 'application/json', 'Node-RED-Deployment-Type': 'nodes' },
-    body: JSON.stringify({ rev: live.rev, flows: next }),
+    body: JSON.stringify(deployBody(live.rev, next, creds)),
     signal: AbortSignal.timeout(30000),
   });
   if (d.status === 409) die('Flows wurden zwischenzeitlich geändert (409). Nichts überschrieben, bitte erneut ausführen.');
@@ -101,7 +136,14 @@ async function main() {
   const after = await (await fetch(base + '/flows', { headers, signal: AbortSignal.timeout(15000) })).json();
   const norm = (list) => [...list].sort((a, b) => a.id.localeCompare(b.id));
   if (!isDeepStrictEqual(norm(after.flows), norm(next))) die('Nachkontrolle: Flows auf Loki weichen vom Soll ab. Sicherung: ' + backup);
+  if (opt('--actuator') && !opt('--remove')) {
+    const c = await fetch(base + '/credentials/tab/' + TAB, { headers, signal: AbortSignal.timeout(15000) });
+    const has = c.ok ? await c.json() : {};
+    const set = !!(has.has_FAMILY_2B_FRITZ_USER && has.has_FAMILY_2B_FRITZ_PASSWORD);
+    console.log('FRITZ!-Zugang im Tab hinterlegt: ' + (set ? 'ja' : 'NEIN (Schreibknoten verwirft jeden Befehl)'));
+    if (creds && !set) die('Zugangsdaten nach dem Deployment nicht vorhanden. Sicherung: ' + backup);
+  }
   console.log(`Angewendet und geprüft (rev ${after.rev}). Rückweg: install.cjs --remove --apply oder Sicherung ${backup} einspielen.`);
 }
 if (require.main === module) main().catch((e) => die(e.message));
-module.exports = { plan, ours };
+module.exports = { plan, ours, readFritzCredentials, deployBody };

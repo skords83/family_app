@@ -240,3 +240,48 @@ test('write node: outcomes as status and log, failures contained, one request pe
   await new Promise((r) => setTimeout(r, 100));
   assert.deepEqual(escaped, []);
 });
+
+test('actuator tab: FRITZ! login from the Node-RED credential store, address from the existing connection', () => {
+  const env = (o) => flow.nodes(o).tab.find((n) => n.type === 'tab').env;
+  assert.deepEqual(env({ actuator: false }), []);
+  assert.deepEqual(env({ actuator: true, fritzUrl: 'http://10.99.1.1' }), [
+    { name: 'FAMILY_2B_FRITZ_URL', type: 'str', value: 'http://10.99.1.1' },
+    { name: 'FAMILY_2B_FRITZ_USER', type: 'cred' },
+    { name: 'FAMILY_2B_FRITZ_PASSWORD', type: 'cred' },
+  ]);
+  // The address is taken from the existing "Fritzbox" connection by the installer.
+  const planned = plan(liveFlows(), { remove: false, actuator: true });
+  assert.equal(planned.find((n) => n.id === flow.TAB).env[0].value, 'http://fritz.box');
+  for (const host of ['fritz.box', 'http://u:p@fritz.box', 'http://fritz.box/x', '', undefined]) {
+    const live = liveFlows().map((n) => (n.id === flow.FRITZ_API ? { ...n, host } : n));
+    assert.throws(() => plan(live, { remove: false, actuator: true }), /Adresse/);
+  }
+  // Without the actuator the address is not needed and not checked.
+  const noHost = liveFlows().map((n) => (n.id === flow.FRITZ_API ? { ...n, host: '' } : n));
+  assert.deepEqual(plan(noHost, { remove: false, actuator: false }).find((n) => n.id === flow.TAB).env, []);
+});
+
+test('installer: FRITZ! login read from stdin, sent only in the deploy body, never echoed', () => {
+  const { readFritzCredentials, deployBody } = require('../install.cjs');
+  const pw = 'Geheim-' + 'x'.repeat(20);
+  const creds = readFritzCredentials(JSON.stringify({ username: 'nodered', password: pw }));
+  assert.deepEqual(creds, { FAMILY_2B_FRITZ_USER: 'nodered', FAMILY_2B_FRITZ_PASSWORD: pw });
+  for (const bad of ['', 'nicht json ' + pw, JSON.stringify({ username: 'nodered' }), JSON.stringify({ username: '', password: pw }), JSON.stringify({ username: 'a', password: pw, x: 1 }), JSON.stringify([pw])]) {
+    let err;
+    try {
+      readFritzCredentials(bad);
+    } catch (e) {
+      err = e;
+    }
+    assert.ok(err, 'rejected: ' + bad.length);
+    assert.ok(!String(err.message).includes(pw) && !String(err.stack).includes(pw), 'no secret in the error');
+  }
+  const next = plan(liveFlows(), { remove: false, actuator: true });
+  const before = JSON.stringify(next);
+  const body = deployBody('rev1', next, creds);
+  assert.equal(JSON.stringify(next), before, 'plan stays free of secrets');
+  assert.equal(body.rev, 'rev1');
+  assert.deepEqual(body.flows.find((n) => n.id === flow.TAB).credentials, creds);
+  assert.equal(body.flows.filter((n) => n.credentials).length, 1);
+  assert.equal(deployBody('rev1', next, null).flows.filter((n) => n.credentials).length, 0);
+});

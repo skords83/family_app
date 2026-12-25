@@ -162,7 +162,7 @@ writer
 return null;
 `;
 
-function nodes({ actuator = false, stateDir = STATE_DIR } = {}) {
+function nodes({ actuator = false, stateDir = STATE_DIR, fritzUrl = '' } = {}) {
   const libs = [{ var: 'fs', module: 'fs' }];
   const at = (x, y) => ({ x, y });
   const list = [
@@ -175,10 +175,21 @@ function nodes({ actuator = false, stateDir = STATE_DIR } = {}) {
         'Heizungssteuerung der Familien-App (Phase 2B), generiert aus loki/heating-gateway im family_app-Repository.\n\n' +
         'Konfiguration über Umgebungsvariablen des Node-RED-Containers: FAMILY_2B_ENABLED, FAMILY_2B_MODE (p0|full), ' +
         'FAMILY_2B_WRITE, FAMILY_2B_ACTUATOR (simulated|fritz), FAMILY_2B_DEVICES, FAMILY_HEATING_CONTROL_TOKEN; ' +
-        'mit Aktor zusätzlich FAMILY_2B_FRITZ_URL, FAMILY_2B_FRITZ_USER, FAMILY_2B_FRITZ_PASSWORD.\n\n' +
+        'Mit Aktor: FRITZ!-Zugang als Umgebungsvariablen dieses Tabs (FAMILY_2B_FRITZ_USER und ' +
+        'FAMILY_2B_FRITZ_PASSWORD verschlüsselt im Node-RED-Zugangsdatenspeicher, Adresse aus der Verbindung ' +
+        '"Fritzbox"), eigene Anmeldung je Schreibbefehl.\n\n' +
         'NOTAUS: Knopf "NOTAUS" drücken. Wirkt sofort und bleibt über Neustarts bestehen.\n' +
         (actuator ? 'Variante MIT FRITZ!-Aktor.' : 'Variante OHNE FRITZ!-Aktor: kann keine Heizkörper verstellen.'),
-      env: [],
+      // FRITZ! login of the write node: the same FRITZ!Box user as the existing "Fritzbox" connection,
+      // kept in Node-RED's encrypted credential store (flows_cred.json) as credential-type tab
+      // variables; the values never appear in the flow. The address is copied from that connection.
+      env: actuator
+        ? [
+            { name: 'FAMILY_2B_FRITZ_URL', type: 'str', value: fritzUrl },
+            { name: 'FAMILY_2B_FRITZ_USER', type: 'cred' },
+            { name: 'FAMILY_2B_FRITZ_PASSWORD', type: 'cred' },
+          ]
+        : [],
     },
     {
       id: id(1),
