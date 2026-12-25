@@ -29,6 +29,11 @@ services:
 
   backend:
     image: localhost/family-backend-rc4:${RC4_TAG:?Verified local RC4 tag required}
+    # Keeps diagnostics across container recreation (see docs/Heizung-Phase-2B.md).
+    logging:
+      driver: journald
+      options:
+        tag: family-{{.Name}}
     pull_policy: never
     user: "1000:1000"
     cap_drop: [ALL]

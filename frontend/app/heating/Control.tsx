@@ -1,105 +1,36 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import TargetDialog from './TargetDialog';
+import {
+  type Action,
+  type Approval,
+  type Device,
+  type Latest,
+  type Outcome,
+  type Plan,
+  clock,
+  msg,
+  names,
+  open,
+  room,
+  sameOrder,
+  stamp,
+  temp,
+  why,
+} from './format';
 
 const base = (process.env.NEXT_PUBLIC_API_URL ?? '') + '/api/heating/';
-const stamp = (v: string) =>
-  new Date(v).toLocaleString('de-DE', { timeZone: 'Europe/Berlin', dateStyle: 'short', timeStyle: 'short' });
 const berlin = (n: number) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(new Date(n));
 const label = (v: string) => v.split('-').reverse().join('.');
-const temp = (n: number | null) => (n == null ? '–' : n.toLocaleString('de-DE') + ' °C');
-const names: Record<string, string> = {
-  kueche: 'Küche',
-  essecke: 'Essecke',
-  buecherecke: 'Bücherecke',
-  buero: 'Büro',
-  schlafzimmer: 'Schlafzimmer',
-  samu: 'Samu',
-  smilla: 'Smilla',
-  sophine: 'Sophine',
-  silja: 'Silja',
-};
-const room = (id: string) => names[id.slice(11)];
-const messages: Record<string, string> = {
-  disabled: 'Schreiben ausgeschaltet',
-  busy: 'Bestätigung ausstehend',
-  stale: 'Messwert veraltet',
-  offline: 'Nicht erreichbar',
-  fault_or_unknown: 'Gerätestatus prüfen',
-  protected_or_unknown: 'Schutzfunktion oder unklarer Zustand',
-  unknown_value: 'Sollwert fehlt',
-  unverified: 'Gerät nicht freigegeben',
-  next_unknown_or_close: 'Schaltpunkt zu nah oder unbekannt',
-  manual_priority: 'Manuelle Wahl hat Vorrang',
-  restore_unverified: 'Rücknahme nicht sicher',
-  window_missed: 'Zeitfenster verpasst',
-  no_transition_proof: 'Wechsel nicht nachgewiesen',
-  schedule_unverified: 'Zeitprogramm prüfen',
-  sync_stale: 'Kein aktueller Steuerkontakt',
-  unknown_command: 'Unbekannter Auftrag im Journal',
-  revision_conflict: 'Planversion prüfen',
-  state_conflict: 'Sollwert oder Folgetermin geändert',
-  journal_conflict: 'Widerspruch im Journal',
-  expired_or_clock: 'Frist oder Uhrzeit prüfen',
-  invalid: 'Ungültige Eingabe',
-  already_set: 'Wert war bereits eingestellt',
-  no_plan: 'Kein laufender oder geplanter Zeitraum',
-  queued: 'In der App gespeichert',
-  offered: 'An Loki angeboten · Empfang offen',
-  pending: 'Rücklesen ausstehend',
-  confirmed: 'Sollwert bestätigt',
-  stored: 'Plan auf Loki gespeichert',
-  rejected: 'Abgelehnt',
-  uncertain: 'Ergebnis ungewiss',
-  overridden: 'Anderer Sollwert erkannt',
-  changed: 'Vorwerte geändert · neue Freigabe nötig',
-  expired: 'Vor Übergabe abgelaufen',
-  unresolved: 'Ausgang ungeklärt · Journal prüfen',
-  manual: 'Manuell',
-  vacation: 'Ferien',
-  restore: 'Rücknahme',
-  parent: 'Persönliche Eltern-PIN prüfen',
-  wait: 'Eine Minute zwischen Aufträgen abwarten',
-  persistence: 'Loki konnte den Auftrag nicht speichern · nicht ausgeführt',
-};
-const msg = (s: string) =>
-  Object.prototype.hasOwnProperty.call(messages, s) ? messages[s] : 'Unbekannter Status · gesperrt';
-type Plan = { startDate: string; endDate: string };
-type Target = {
-  type: 'setTarget';
-  deviceId: string;
-  targetC: number;
-  expectedTargetC: number;
-  expectedNextC: number;
-  expectedNextAt: string;
-  untilAt?: string;
-};
-type Restore = {
-  type: 'restoreProgram';
-  deviceId: string;
-  expectedTargetC: number;
-  expectedNextC: number;
-  expectedNextAt: string;
-};
-type Action = ({ type: 'cancelVacation' } | ({ type: 'setVacation' } & Plan) | Target | Restore) & {
-  expectedRevision: number;
-};
-const clock = (v: string) =>
-  new Date(v).toLocaleTimeString('de-DE', { timeZone: 'Europe/Berlin', timeStyle: 'short' });
-type Device = {
-  deviceId: string;
-  observedAt: string | null;
-  nextAt: string | null;
-  nextC: number | null;
-  targetC: number | null;
-  blocked: string | null;
-  vacationBlocked: string | null;
-  last: string | null;
-  lastAt: string | null;
-  lastKind: string | null;
-  ownedUntil: string | null;
-};
-type Approval = { key: string; proof: string; until: number };
+const period = (p: Plan) => label(p.startDate) + ' bis einschließlich ' + label(p.endDate);
+function describe(a: Action) {
+  if (a.type === 'setTarget')
+    return room(a.deviceId) + ' · ' + temp(a.targetC) + (a.untilAt ? ' bis ' + clock(a.untilAt) + ' Uhr' : '');
+  if (a.type === 'restoreProgram') return room(a.deviceId) + ' · zurück zum Programm';
+  if (a.type === 'cancelVacation') return 'Ferien beenden';
+  return 'Ferien · ' + period(a);
+}
 type Data = {
   serverAt: string;
   receivedAt: string | null;
@@ -113,35 +44,64 @@ type Data = {
     active: boolean;
     devices: Device[];
   } | null;
-  latest: { action: Action; status: string; reason: string | null } | null;
+  latest: Latest | null;
 };
 const button = 'min-h-11 rounded-xl bg-teal-900 px-4 py-2 font-semibold text-white disabled:opacity-50';
 const input = 'min-h-11 min-w-0 max-w-full rounded-xl border border-stone-300 bg-white p-2';
-function why(d: Device, now: number) {
-  if (d.blocked) return msg(d.blocked);
-  if (d.last === 'pending') return msg('busy');
-  if (!d.observedAt || now - Date.parse(d.observedAt) > 90000 || now < Date.parse(d.observedAt))
-    return msg('stale');
-  if (d.targetC === null) return msg('unknown_value');
-  const gap = d.nextAt ? Date.parse(d.nextAt) - now : 0;
-  if (d.nextC === null || gap <= 120000 || gap > 86400000) return msg('next_unknown_or_close');
-  return '';
+export const POLL_MS = 15000;
+export const TRACK_MS = 3000;
+
+// Posts one order. Never logs or returns the PIN; reasons are shown to the user.
+async function post(pin: string, action: Action, approval: Approval): Promise<Outcome> {
+  try {
+    const r = await fetch(base + 'commands', {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(12000),
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': approval.key,
+        'X-Approval-Until': String(approval.until),
+        'X-Heating-CSRF': approval.proof,
+      },
+      body: JSON.stringify({ action, pin }),
+    });
+    if (r.status === 202) {
+      const latest = await r.json().catch(() => null);
+      return { kind: 'accepted', latest: latest?.status ? latest : { action, status: 'queued', reason: null } };
+    }
+    if (r.status >= 500) return { kind: 'unknown' };
+    const info = await r.json().catch(() => ({}));
+    const error: string | undefined = typeof info?.error === 'string' ? info.error : undefined;
+    console.warn('[heating] Auftrag abgelehnt', { status: r.status, reason: error ?? null, type: action.type });
+    if (r.status === 429 && error !== 'wait')
+      return { kind: 'refused', status: 429, retry: false, text: 'Zu viele Versuche. Bitte später erneut versuchen.' };
+    if (error === 'parent') return { kind: 'refused', status: r.status, retry: true, text: msg('parent') };
+    return {
+      kind: 'refused',
+      status: r.status,
+      retry: false,
+      text: error ? msg(error) : 'Freigabe abgelaufen oder ungültig (' + r.status + '). Bitte erneut prüfen.',
+    };
+  } catch {
+    return { kind: 'unknown' };
+  }
 }
-const period = (p: Plan) => label(p.startDate) + ' bis einschließlich ' + label(p.endDate);
-function describe(a: Action) {
-  if (a.type === 'setTarget')
-    return room(a.deviceId) + ' · ' + temp(a.targetC) + (a.untilAt ? ' bis ' + clock(a.untilAt) + ' Uhr' : '');
-  if (a.type === 'restoreProgram') return room(a.deviceId) + ' · zurück zum Programm';
-  if (a.type === 'cancelVacation') return 'Ferien beenden';
-  return 'Ferien · ' + period(a);
-}
-export function useControl(now: number) {
+
+export function useControl(now: number, onConfirmed?: () => void) {
   const [data, set] = useState<Data>();
   const [failed, fail] = useState(false);
   const [notice, say] = useState('');
-  const [sending, send] = useState(false);
-  const [proposal, propose] = useState<{ action: Action; approval: Approval; plan: Plan | null }>();
+  const [sending, setSending] = useState(false);
+  const [editing, edit] = useState<string>();
+  const [proposal, propose] = useState<{ action: Action; plan: Plan | null }>();
+  const [watch, setWatch] = useState<Action>();
   const request = useRef<AbortController | undefined>(undefined);
+  // Synchronous guard: a second click before React re-renders must not post again.
+  const inflight = useRef(false);
+  const settled = useRef<string>('');
+  const confirmed = useRef(onConfirmed);
+  confirmed.current = onConfirmed;
   const refresh = useCallback(async () => {
     if (document.hidden) return;
     request.current?.abort();
@@ -155,8 +115,10 @@ export function useControl(now: number) {
       });
       if (request.current !== current) return;
       if ([401, 403, 204].includes(r.status)) {
+        // Session or feature gone: nothing may stay open.
         set(undefined);
         propose(undefined);
+        edit(undefined);
         fail(false);
         return;
       }
@@ -165,7 +127,6 @@ export function useControl(now: number) {
       if (request.current === current) {
         set(next);
         fail(false);
-        if (!next.approval) propose(undefined);
       }
     } catch {
       if (request.current === current) fail(true);
@@ -175,10 +136,9 @@ export function useControl(now: number) {
   }, []);
   useEffect(() => {
     void refresh();
-    const t = setInterval(refresh, 15000);
+    const t = setInterval(refresh, POLL_MS);
     const wake = () => {
-      if (document.hidden) propose(undefined);
-      else void refresh();
+      if (!document.hidden) void refresh();
     };
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('online', wake);
@@ -190,6 +150,22 @@ export function useControl(now: number) {
       window.removeEventListener('online', wake);
     };
   }, [refresh]);
+  const latest = data?.latest ?? null;
+  const tracking = !!watch && (!latest || !sameOrder(latest.action, watch) || open.includes(latest.status));
+  // While our own order is under way, follow it closely; the regular cadence resumes afterwards.
+  useEffect(() => {
+    if (!tracking) return;
+    const t = setTimeout(refresh, TRACK_MS);
+    return () => clearTimeout(t);
+  }, [tracking, data, refresh]);
+  useEffect(() => {
+    if (!watch || !latest || !sameOrder(latest.action, watch) || latest.status !== 'confirmed') return;
+    const id = JSON.stringify(latest.action);
+    if (settled.current === id) return;
+    settled.current = id;
+    confirmed.current?.();
+  }, [watch, latest]);
+
   const snap = data?.snapshot;
   const offline =
     failed ||
@@ -204,19 +180,35 @@ export function useControl(now: number) {
       : data?.availableAt && Date.parse(data.availableAt) > now
         ? msg('wait')
         : '';
+  const send = useCallback(
+    async (pin: string, action: Action, approval: Approval): Promise<Outcome> => {
+      if (inflight.current) return { kind: 'refused', status: 0, retry: true, text: 'Auftrag wird bereits gesendet.' };
+      inflight.current = true;
+      setSending(true);
+      try {
+        const result = await post(pin, action, approval);
+        if (result.kind !== 'refused') setWatch(action);
+        return result;
+      } finally {
+        inflight.current = false;
+        setSending(false);
+        void refresh();
+      }
+    },
+    [refresh],
+  );
   const preview = (action: Action) => {
     if (data?.approval && snap && !block) {
       say('');
-      propose({ action, approval: data.approval, plan: snap.plan });
+      propose({ action, plan: snap.plan });
     }
   };
   const review = proposal?.action;
   const changed =
     proposal &&
     (!snap ||
-      proposal.approval.until <= now ||
       review?.expectedRevision !== snap.revision ||
-      ((review?.type === 'setTarget' || review?.type === 'restoreProgram') &&
+      (review?.type === 'restoreProgram' &&
         !snap.devices.some(
           (d) =>
             d.deviceId === review.deviceId &&
@@ -226,51 +218,35 @@ export function useControl(now: number) {
             d.nextC === review.expectedNextC,
         )));
   async function submit(pin: string, action: Action) {
-    if (!proposal || sending || block || changed) return;
-    const { approval } = proposal;
-    send(true);
-    say('');
-    try {
-      const r = await fetch(base + 'commands', {
-        method: 'POST',
-        redirect: 'error',
-        signal: AbortSignal.timeout(12000),
-        headers: {
-          'Content-Type': 'application/json',
-          'Idempotency-Key': approval.key,
-          'X-Approval-Until': String(approval.until),
-          'X-Heating-CSRF': approval.proof,
-        },
-        body: JSON.stringify({ action, pin }),
-      });
-      if (r.status === 202)
-        say('Auftrag gespeichert. Die Bestätigung von Loki erscheint unter „Letzter Auftrag“.');
-      else if (r.status === 429) say('Zu viele Versuche. Bitte später erneut versuchen.');
-      else if (r.status >= 500) throw Error();
-      else {
-        const info = await r.json().catch(() => ({}));
-        say(info.error ? msg(info.error) : 'Freigabe abgelaufen. Bitte erneut prüfen.');
-      }
-    } catch {
-      say('Antwort fehlt. Bitte den Auftragsstatus prüfen, bevor ihr erneut bestätigt.');
-    } finally {
-      send(false);
-      propose(undefined);
-      void refresh();
-    }
+    const approval = data?.approval;
+    if (!proposal || !approval || block || changed) return;
+    const result = await send(pin, action, approval);
+    if (result.kind === 'refused' && result.status === 0) return;
+    say(
+      result.kind === 'accepted'
+        ? 'Angenommen. Die Bestätigung erscheint unter „Letzte Änderung“.'
+        : result.kind === 'refused'
+          ? result.text
+          : 'Antwort fehlt. Bitte den Auftragsstatus prüfen, bevor ihr erneut bestätigt.',
+    );
+    propose(undefined);
   }
   function device(id: string) {
     const d = snap?.devices.find((x) => x.deviceId === id);
     if (!d || !snap) return null;
     const stop = why(d, now);
+    const mine = latest && latest.action.type === 'setTarget' && latest.action.deviceId === id ? latest : null;
+    const running = !!mine && open.includes(mine.status);
     return (
       <div className="text-sm space-y-1 mt-2 border-t border-stone-100 pt-2">
         <p>
           Nächster Wechsel · {d.nextAt ? stamp(d.nextAt) : '–'} · {temp(d.nextC)}
         </p>
-        <p className="text-xs text-stone-600">
-          Steuerstand {d.observedAt ? stamp(d.observedAt) : '–'} · Soll {temp(d.targetC)}
-        </p>
+        {running && (
+          <p className="font-semibold text-teal-900" role="status">
+            Änderung auf {temp((mine.action as { targetC: number }).targetC)} · {msg(mine.status)}
+          </p>
+        )}
         {d.last && (
           <p>
             {d.lastKind ? msg(d.lastKind) : 'Letzte Aktion'} · {msg(d.last)} {d.lastAt && stamp(d.lastAt)}
@@ -284,52 +260,71 @@ export function useControl(now: number) {
         )}
         {stop && <p className="text-amber-900">{stop}</p>}
         {d.vacationBlocked && <p>Ferien · {msg(d.vacationBlocked)}</p>}
-        {data?.approval && !block && !stop && (
-          <button
-            className="min-h-11 text-teal-900 font-bold"
-            onClick={() =>
-              preview({
-                type: 'setTarget',
-                deviceId: id,
-                expectedRevision: snap.revision,
-                expectedTargetC: d.targetC!,
-                expectedNextC: d.nextC!,
-                expectedNextAt: d.nextAt!,
-                targetC: Math.min(23, Math.max(18, d.targetC!)),
-              })
-            }
-          >
-            Sollwert ändern
-          </button>
-        )}
-        {data?.approval && !block && !stop && d.lastKind === 'manual' && d.last === 'confirmed' && (
-          <button
-            className="min-h-11 ml-4 text-teal-900 font-bold"
-            onClick={() =>
-              preview({
-                type: 'restoreProgram',
-                deviceId: id,
-                expectedRevision: snap.revision,
-                expectedTargetC: d.targetC!,
-                expectedNextC: d.nextC!,
-                expectedNextAt: d.nextAt!,
-              })
-            }
-          >
-            Zurück zum Programm
-          </button>
-        )}
+        <details className="text-xs text-stone-600">
+          <summary className="cursor-pointer py-1">Technische Details</summary>
+          <p>
+            Steuerstand {d.observedAt ? stamp(d.observedAt) : '–'} · Soll {temp(d.targetC)} · Revision {snap.revision}
+          </p>
+          <p>
+            Letzter Status {d.last ?? '–'}
+            {d.lastKind && ' (' + d.lastKind + ')'} · Sperre {d.blocked ?? '–'}
+          </p>
+        </details>
+        <div className="flex flex-wrap gap-x-4">
+          {data?.approval && !block && !stop && !running && (
+            <button
+              className="min-h-11 rounded-xl bg-teal-900 px-4 font-semibold text-white"
+              onClick={() => {
+                say('');
+                edit(id);
+              }}
+            >
+              Temperatur ändern
+            </button>
+          )}
+          {data?.approval && !block && !stop && d.lastKind === 'manual' && d.last === 'confirmed' && (
+            <button
+              className="min-h-11 text-teal-900 font-bold"
+              onClick={() =>
+                preview({
+                  type: 'restoreProgram',
+                  deviceId: id,
+                  expectedRevision: snap.revision,
+                  expectedTargetC: d.targetC!,
+                  expectedNextC: d.nextC!,
+                  expectedNextAt: d.nextAt!,
+                })
+              }
+            >
+              Zurück zum Programm
+            </button>
+          )}
+        </div>
       </div>
     );
   }
-  const latest = data?.latest;
   const plan = snap?.plan;
   const today = berlin(now);
+  const dialog = editing ? (
+    <TargetDialog
+      key={editing}
+      deviceId={editing}
+      device={snap?.devices.find((x) => x.deviceId === editing)}
+      revision={snap?.revision}
+      approval={data?.approval ?? null}
+      block={block}
+      now={now}
+      latest={latest}
+      sending={sending}
+      send={send}
+      close={() => edit(undefined)}
+    />
+  ) : null;
   const banner = data ? (
     <section className="rounded-2xl bg-white border border-stone-200 p-4 space-y-2 mb-4 text-sm">
       <div className="flex flex-wrap justify-between items-center gap-2">
         <h2 className="font-bold text-lg">Ferien zu Hause</h2>
-        <span>{snap ? 'Steuerkontakt · ' + stamp(snap.sentAt) : 'Warte auf Loki'}</span>
+        <span>{snap ? 'Heizungssteuerung · Stand ' + stamp(snap.sentAt) : 'Warte auf die Heizungssteuerung'}</span>
       </div>
       {block && <p className="font-semibold text-amber-900">{block}</p>}
       {snap && (
@@ -344,23 +339,23 @@ export function useControl(now: number) {
                     : 'Im Ferienzeitraum') +
               ' · ' +
               period(plan)
-            : 'Kein Ferienplan auf Loki'}
+            : 'Kein Ferienplan'}
         </p>
       )}
       <p>Nur Mo–Fr · Start zwischen 08:00 und vor 08:15 Uhr. Keine Nachholung. Abendverlängerung gesperrt.</p>
       {latest && (
         <p className="rounded-xl bg-stone-100 p-2">
-          Letzter Auftrag · {describe(latest.action)} ·{' '}
+          Letzte Änderung · {describe(latest.action)} ·{' '}
           <b>
             {latest.action.type === 'cancelVacation' && latest.status === 'stored'
-              ? 'Plan auf Loki beendet'
+              ? 'Ferienplan beendet'
               : msg(latest.status)}
           </b>
           {latest.reason && ' · ' + msg(latest.reason)}
         </p>
       )}
       {latest?.action.type === 'cancelVacation' && latest.status !== 'stored' && plan && (
-        <p>Bis zur Bestätigung kann der bisherige Plan auf Loki weiterlaufen.</p>
+        <p>Bis zur Bestätigung kann der bisherige Plan weiterlaufen.</p>
       )}
       {notice && <p role="status">{notice}</p>}
       {snap && data.approval && !block && (
@@ -388,7 +383,14 @@ export function useControl(now: number) {
           initial={proposal.action}
           old={proposal.plan}
           now={now}
-          stop={block || (changed ? 'Vorschau abgelaufen oder Zustand geändert. Bitte neu öffnen.' : '')}
+          stop={
+            block ||
+            (changed
+              ? 'Zustand geändert. Bitte neu öffnen.'
+              : !data.approval
+                ? 'Freigabe wird geladen …'
+                : '')
+          }
           busy={sending}
           cancel={() => propose(undefined)}
           submit={submit}
@@ -398,16 +400,7 @@ export function useControl(now: number) {
   ) : failed ? (
     <p role="alert">Steuerung nicht erreichbar. Messwerte bleiben separat verfügbar.</p>
   ) : null;
-  return { device, banner };
-}
-// Whole hours from now that end at least two minutes before the switch point (backend rule).
-function durations(now: number, nextAt: string) {
-  const out: string[] = [];
-  for (const h of [1, 2, 3, 4, 6]) {
-    const v = Math.floor((now + h * 3600000) / 60000) * 60000;
-    if (v <= Date.parse(nextAt) - 300000) out.push(new Date(v).toISOString());
-  }
-  return out;
+  return { device, banner, dialog };
 }
 function Review({
   initial,
@@ -429,10 +422,12 @@ function Review({
   const [a, edit] = useState(initial);
   const [ready, confirm] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     const e = dialog.current!;
-    e.showModal();
-    return () => e.close();
+    if (!e.open) e.showModal?.();
+    heading.current?.focus();
+    return () => e.close?.();
   }, []);
   const today = berlin(now);
   const valid =
@@ -455,7 +450,7 @@ function Review({
         e.preventDefault();
         if (!busy) cancel();
       }}
-      className="m-auto max-h-[90dvh] overflow-y-auto w-full max-w-lg rounded-2xl p-5 backdrop:bg-stone-900/50"
+      className="m-auto max-h-[calc(100dvh-1rem)] overflow-y-auto w-[min(100vw-1rem,32rem)] rounded-2xl p-5 backdrop:bg-stone-900/50"
     >
       <form
         className="space-y-4"
@@ -472,60 +467,15 @@ function Review({
           submit(pin, a);
         }}
       >
-        <h2 className="text-xl font-bold">
-          {ready
-            ? 'Elternfreigabe'
-            : a.type === 'setTarget' || a.type === 'restoreProgram'
-              ? room(a.deviceId)
-              : 'Ferien zu Hause'}
+        <h2 ref={heading} tabIndex={-1} className="text-xl font-bold outline-none">
+          {ready ? 'Elternfreigabe' : a.type === 'restoreProgram' ? room(a.deviceId) : 'Ferien zu Hause'}
         </h2>
-        {a.type === 'setTarget' ? (
-          <>
-            <label className="flex flex-wrap items-center gap-3">
-              Sollwert von {temp(a.expectedTargetC)} auf
-              <select
-                className={input}
-                disabled={ready}
-                value={a.targetC}
-                onChange={(e) => edit({ ...a, targetC: Number(e.target.value) })}
-              >
-                {Array.from({ length: 11 }, (_, i) => 18 + i / 2).map((v) => (
-                  <option key={v} value={v}>
-                    {temp(v)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex flex-wrap items-center gap-3">
-              Dauer
-              <select
-                className={input}
-                disabled={ready}
-                value={a.untilAt ?? ''}
-                onChange={(e) => edit({ ...a, untilAt: e.target.value || undefined })}
-              >
-                <option value="">bis zum Schaltpunkt {clock(a.expectedNextAt)} Uhr</option>
-                {durations(now, a.expectedNextAt).map((v) => (
-                  <option key={v} value={v}>
-                    bis {clock(v)} Uhr
-                  </option>
-                ))}
-              </select>
-            </label>
-            <p>
-              {a.untilAt
-                ? `Um ${clock(a.untilAt)} Uhr stellt Loki den Programmwert wieder her.`
-                : `Bis zum nächsten Schaltpunkt um ${stamp(a.expectedNextAt)} Uhr.`}{' '}
-              Danach laut Programm {temp(a.expectedNextC)}.
-            </p>
-            <p>Die manuelle Wahl hat Vorrang vor den Ferienzeiten.</p>
-          </>
-        ) : a.type === 'restoreProgram' ? (
+        {a.type === 'restoreProgram' ? (
           <p>
-            Loki stellt den Sollwert von {temp(a.expectedTargetC)} zurück auf den Wert des Heizprogramms. Ab{' '}
-            {stamp(a.expectedNextAt)} Uhr gilt ohnehin wieder das Programm.
+            Der Raum kehrt von {temp(a.expectedTargetC)} zum Heizprogramm zurück. Ab {stamp(a.expectedNextAt)} Uhr
+            gilt ohnehin wieder das Programm.
           </p>
-        ) : (
+        ) : a.type === 'setTarget' ? null : (
           <>
             {old && old.endDate >= today && (
               <p className="bg-amber-50 p-3 rounded-xl">
@@ -538,7 +488,7 @@ function Review({
                     )}
                   </>
                 ) : (
-                  'Der Plan endet nach Bestätigung durch Loki. Eine sichere Rücknahme einzelner Sollwerte ist nicht immer möglich.'
+                  'Der Plan endet, sobald die Heizung das bestätigt. Einzelne Räume lassen sich nicht immer sicher zurückstellen.'
                 )}
               </p>
             )}
@@ -596,6 +546,7 @@ function Review({
               Persönliche Eltern-PIN
               <input
                 autoComplete="off"
+                autoFocus
                 className={input}
                 name="pin"
                 type="password"
@@ -609,7 +560,7 @@ function Review({
         {stop && <p role="alert">{stop}</p>}
         <div className="flex flex-wrap gap-3">
           <button className={button} disabled={!!stop || busy || !valid}>
-            {busy ? 'Speichern …' : ready ? 'Verbindlich bestätigen' : 'Vorschau prüfen'}
+            {busy ? 'Wird gesendet …' : ready ? 'Verbindlich bestätigen' : 'Vorschau prüfen'}
           </button>
           <button type="button" className={input} disabled={busy} onClick={cancel}>
             Abbrechen

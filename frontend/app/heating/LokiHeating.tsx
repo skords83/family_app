@@ -58,12 +58,14 @@ export default function LokiHeating({
   data,
   now,
   unavailable,
+  reload,
 }: {
   data: Snapshot;
   now: number;
   unavailable: boolean;
+  reload?: () => void;
 }) {
-  const control = useControl(now);
+  const control = useControl(now, reload);
   const find = (id: string) => data.states.find((d) => d.deviceId === id);
   const station = find('buderus_km100');
   const stale = (at: string, seconds: number) => now - Date.parse(at) >= seconds * 1000;
@@ -139,18 +141,18 @@ export default function LokiHeating({
         <div>
           <p className="font-bold">
             {!data.sentAt
-              ? 'Noch kein Signal von Loki'
+              ? 'Noch keine Heizungsdaten'
               : down
-                ? 'Loki meldet sich nicht mehr · Werte veraltet'
+                ? 'Keine neuen Heizungsdaten · Werte veraltet'
                 : unavailable
                   ? 'Letzter Stand · möglicherweise veraltet'
-                  : 'Loki verbunden'}
+                  : 'Heizungsdaten aktuell'}
           </p>
-          <p className="text-sm">Letztes Signal · {date(data.sentAt)} · Berlin</p>
+          <p className="text-sm">Stand · {date(data.sentAt)}</p>
         </div>
         <div>
           <p className="font-bold">
-            Außen {num(station?.outdoorC)} · Buderus{' '}
+            Außen {num(station?.outdoorC)} · Heizkessel{' '}
             {station?.healthCode == null ? '–' : ['OK', 'Wartung', 'Fehler'][station.healthCode]}
           </p>
           <p className="text-sm">
@@ -159,6 +161,7 @@ export default function LokiHeating({
         </div>
       </div>
       {control.banner}
+      {control.dialog}
       <section>
         <h2 className="font-bold mb-2">Raumfühler</h2>
         <div className="grid gap-3 md:grid-cols-3">

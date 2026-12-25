@@ -32,8 +32,51 @@ function csrf(session: string, key: string, until: number) {
     .digest('base64url');
 }
 const errors: ErrorRequestHandler = (e, _req, res, _next) => {
-  if (e instanceof ControlError) return res.status(e.status).json({ error: e.message });
+  if (e instanceof ControlError) {
+    res.locals.reason = e.message;
+    return res.status(e.status).json({ error: e.message });
+  }
+  res.locals.reason ??= [400, 413, 415].includes(e.status) ? 'body' : 'error';
   res.sendStatus([400, 413, 415].includes(e.status) ? e.status : 503);
+};
+// One line per order attempt. Records outcome, reason and the requested change; never
+// the PIN, CSRF proof, idempotency key, cookies or any other request header.
+export function auditCommand(entry: {
+  status: number;
+  reason: string | null;
+  user: string | null;
+  action: unknown;
+}) {
+  const a = entry.action as Record<string, unknown> | undefined;
+  const action =
+    a && typeof a === 'object'
+      ? Object.fromEntries(
+          ['type', 'deviceId', 'targetC', 'untilAt', 'expectedTargetC', 'expectedRevision', 'startDate', 'endDate']
+            .filter((k) => a[k] !== undefined)
+            .map((k) => [k, a[k]]),
+        )
+      : null;
+  const line = JSON.stringify({
+    at: new Date().toISOString(),
+    outcome: entry.status === 202 ? 'accepted' : 'rejected',
+    status: entry.status,
+    reason: entry.reason ?? (entry.status === 429 ? 'rate_limit' : entry.status === 202 ? null : 'unknown'),
+    user: entry.user,
+    action,
+  });
+  if (entry.status === 202) console.info('[heating] command', line);
+  else console.warn('[heating] command', line);
+}
+const audit: RequestHandler = (_req, res, next) => {
+  res.on('finish', () =>
+    auditCommand({
+      status: res.statusCode,
+      reason: res.locals.reason ?? null,
+      user: res.locals.userId ?? null,
+      action: res.locals.action,
+    }),
+  );
+  next();
 };
 const noStore: RequestHandler = (_req, res, next) => {
   res.set('Cache-Control', 'private, no-store');
@@ -87,11 +130,18 @@ export function controlRouter() {
     if (!enabled()) return res.sendStatus(req.method === 'GET' ? 204 : 404);
     const cookie = parse(req.headers.cookie ?? '').family_session ?? '';
     const session = verifySiteSessionToken(cookie);
-    if (!session) return res.sendStatus(401);
+    if (!session) {
+      res.locals.reason = 'session';
+      return res.sendStatus(401);
+    }
     try {
       const user = await pool.query('SELECT role FROM users WHERE id=$1', [session.userId]);
-      if (!user.rows.length) return res.sendStatus(401);
+      if (!user.rows.length) {
+        res.locals.reason = 'session';
+        return res.sendStatus(401);
+      }
       res.locals.session = cookie;
+      res.locals.userId = session.userId;
       res.locals.interactive = user.rows[0].role === 'parent' || paired(req);
       next();
     } catch (e) {
@@ -115,12 +165,18 @@ export function controlRouter() {
   });
   router.post(
     '/heating/commands',
+    audit,
     family,
     (req, res, next) => {
-      if (!res.locals.interactive || !writing() || !configured()) return res.sendStatus(403);
+      const refuse = (status: number, reason: string) => {
+        res.locals.reason = reason;
+        return res.sendStatus(status);
+      };
+      if (!res.locals.interactive) return refuse(403, 'not_interactive');
+      if (!writing() || !configured()) return refuse(403, 'disabled');
       if (req.get('Origin') !== origin || req.get('Sec-Fetch-Site') === 'cross-site')
-        return res.sendStatus(403);
-      if (!req.is('application/json')) return res.sendStatus(415);
+        return refuse(403, 'origin');
+      if (!req.is('application/json')) return refuse(415, 'content_type');
       const key = req.get('Idempotency-Key') ?? '',
         until = Number(req.get('X-Approval-Until'));
       if (
@@ -130,7 +186,7 @@ export function controlRouter() {
         until > Date.now() + 120000 ||
         !equal(req.get('X-Heating-CSRF') ?? '', csrf(res.locals.session, key, until))
       )
-        return res.sendStatus(403);
+        return refuse(403, until <= Date.now() ? 'approval_expired' : 'approval');
       res.locals.key = key;
       res.locals.until = until;
       next();
@@ -140,18 +196,25 @@ export function controlRouter() {
     async (req, res, next) => {
       try {
         const action = heatingAction.safeParse(req.body?.action);
+        if (action.success) res.locals.action = action.data;
         const pin = req.body?.pin;
         if (
           !action.success ||
           Object.keys(req.body).length !== 2 ||
           typeof pin !== 'string' ||
           !/^\d{4,12}$/.test(pin)
-        )
+        ) {
+          res.locals.reason = !action.success ? 'invalid_action' : 'invalid_body';
           return res.sendStatus(400);
+        }
         const auth = await verifyParentAuth(pin);
-        if (!auth.valid || !auth.userId || res.locals.until <= Date.now())
+        if (!auth.valid || !auth.userId || res.locals.until <= Date.now()) {
+          res.locals.reason = auth.valid && auth.userId ? 'approval_expired' : 'parent';
           return res.status(403).json({ error: 'parent' });
-        res.status(202).json(await enqueue(auth.userId, res.locals.key, action.data, res.locals.until));
+        }
+        const accepted = await enqueue(auth.userId, res.locals.key, action.data, res.locals.until);
+        res.locals.reason = accepted?.status ?? null;
+        res.status(202).json(accepted);
       } catch (e) {
         next(e);
       }

@@ -16,6 +16,10 @@ Stand 19.12.2026 · Vertrag mit Loki, Revision 2. Die Implementierung ist für d
 
 **Endzeit und Programm.** Optional `untilAt` (mindestens 10 Minuten, spätestens zwei Minuten vor dem Schaltpunkt): Loki stellt dann den vor der Änderung beobachteten Programmwert selbst wieder her und meldet die Übernahme über `ownedUntil`. `restoreProgram` setzt diesen Programmwert sofort, solange der Schaltpunkt derselbe ist (sonst `restore_unverified`). Beide werden wie `setTarget` über das Rücklesen bestätigt. Loki-Seite und Betrieb: `docs/Heizung-Loki-Gateway.md`.
 
+**Bedienoberfläche (Dez 2026).** Plus und Minus in 0,5-°C-Schritten, Dauer als Auswahlfeld (1–4 Stunden oder „Bis Programmwechsel“, Standard 1 Stunde, nur Zeiträume mit Ende mindestens fünf Minuten vor dem Schaltpunkt). Vor der PIN wird der Auftrag eingefroren, die Zusammenfassung entsteht aus genau diesem Objekt. Hintergrundabfragen ändern weder Auswahl noch eingefrorenen Auftrag. Eine abgelaufene 120-s-Freigabe wird beim Bestätigen durch die aktuelle ersetzt, der Inhalt bleibt gleich. Weniger als zehn Minuten vor einem Programmwechsel bietet die App keine Änderung mehr an und hält einen bereits eingefrorenen Auftrag zurück (der Server erlaubt bis zwei Minuten). Rückmeldungen in Alltagssprache, interne Codes nur unter „Technische Details“.
+
+**Doppelte Aufträge.** Gleicher Freigabeschlüssel liefert dieselbe Antwort ohne neue Zeile. Solange ein Auftrag queued, offered, pending oder ungeklärt ist, lehnt der Server jeden weiteren mit `busy` ab (zusätzlich eindeutiger Index `heating_one_open`). Nach confirmed passt der alte Ausgangswert nicht mehr (`state_conflict`), zwischen Aufträgen liegen mindestens 60 Sekunden (`wait`). Damit erzeugen eine verlorene Antwort, ein erneut geöffnetes Formular oder ein Neuladen keinen zweiten Auftrag.
+
 **Ferien.** Anfang und letzter Tag einschließlich werden manuell gewählt, maximal 90 Berliner Kalendertage. Die Vorschau zeigt wegfallende Tage. Keine Kopplung an Schulferien. Loki entscheidet werktags ab 08:00 und strikt vor 08:15 anhand des beobachteten Übergangs über 21 °C bis 13:00 im Wohnbereich, 13:30 in den Kinderzimmern und 15:00 im Büro. Keine Nachholung, kein Schlafzimmer, keine Abendverlängerung, keine Änderungen der FRITZ!-Grundprogramme.
 
 **Rückmeldung.** stored bestätigt nur die passende Planrevision mit passendem Zeitraum oder leerem Plan bei Storno. Ein Stornowunsch allein beendet den Plan nicht. pending stoppt die Zustellung. confirmed bezieht sich auf den Sollwert. already_set bezeichnet einen bereits passenden Wert. Eine erreichte Raumtemperatur lässt sich daraus nicht ableiten. Nur ein zukünftiges ownedUntil belegt die weiter gemeldete Ferienübernahme. Rücknahmen und Teilergebnisse sind je Gerät sichtbar.
@@ -52,3 +56,18 @@ node --test --test-concurrency=2 backend/test/*.cjs
 ```
 
 Der Browsercheck mit simulierten Antworten und die anonymisierte R2-Simulation sind separate Prüfungen außerhalb der Backend-Suite. Die Simulation enthält keine Freigabe für einen Echtbetrieb.
+
+## Diagnoseprotokolle
+
+Jeder Auftragsversuch erzeugt eine Zeile `[heating] command {…}` mit Zeitpunkt, Ergebnis (`accepted`/`rejected`), HTTP-Status, Grund (zum Beispiel `parent`, `approval_expired`, `busy`, `rate_limit`), Nutzerkennung und Auftragsinhalt. Nie enthalten: PIN, CSRF-Nachweis, Idempotenzschlüssel, Cookies oder andere Header. Angenommene Aufträge stehen zusätzlich mit Verlauf dauerhaft in `heating_commands`.
+
+Mit dem Docker-Standardtreiber `json-file` gehen Containerprotokolle beim Neuerstellen verloren (so am 25.12. beim Sperren). Dauerhaft ohne neuen Dienst: Treiber `journald` im Dockhand-Stack (`stacks/Sleipnir/family/compose.yaml`) für `backend` und `frontend`. Das Journal auf Sleipnir ist persistent (`/var/log/journal`), `docker logs` funktioniert weiter.
+
+```yaml
+    logging:
+      driver: journald
+      options:
+        tag: family-{{.Name}}
+```
+
+Greift erst beim nächsten Neuerstellen der Container, also mit einem freigegebenen Deployment. Abfrage: `journalctl CONTAINER_NAME=family-backend-1 --since today | grep '\[heating\]'`.
