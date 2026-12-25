@@ -16,6 +16,8 @@ const http = require('node:http');
 const { spawn } = require('node:child_process');
 const { randomUUID, randomBytes } = require('node:crypto');
 const flow = require('../flow.cjs');
+const { readFritzCredentials, deployBody } = require('../install.cjs');
+const { challengeResponse } = require('../fritz-write.js');
 const { THERMOSTATS, IDS } = require('../core.js');
 const backend = (p) => require(path.join(__dirname, '../../../backend', p));
 const secret = () => randomBytes(32).toString('base64url');
@@ -60,8 +62,14 @@ async function main() {
   const api = 'http://127.0.0.1:' + server.address().port + '/api/';
   const cookie = 'family_session=' + backend('dist/middleware/auth').generateSiteSessionToken(parent);
 
-  // Fake FRITZ!Box in this process: MD5 login, sethkrtsoll (mode ok|hang), state for getDevice.
-  const box = { mode: 'ok', writes: 0, reads: 0, state: {} };
+  // The FRITZ! login is not in the environment: it is deployed into Node-RED's credential store
+  // of the tab (as install.cjs --fritz-credentials-stdin does) and must survive the restart.
+  const fritzLogin = { username: 'heizung', password: secret() };
+  const md5 = (t) => require('node:crypto').createHash('md5').update(t).digest('hex');
+  const expected = challengeResponse(md5, 'e2e0e2e0', fritzLogin.password);
+  // Fake FRITZ!Box in this process: MD5 login (checks user and response), sethkrtsoll (mode
+  // ok|hang), state for getDevice.
+  const box = { mode: 'ok', writes: 0, reads: 0, state: {}, logins: 0 };
   const fritz = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
     if (u.pathname === '/__state') {
@@ -69,8 +77,9 @@ async function main() {
       return res.end(JSON.stringify(box.state));
     }
     if (u.pathname === '/login_sid.lua')
-      return res.end(`<SessionInfo><SID>${u.searchParams.get('response') ? 'e2e0e2e0e2e0e2e0' : '0000000000000000'}</SID><Challenge>e2e0e2e0</Challenge><BlockTime>0</BlockTime></SessionInfo>`);
+      return res.end(`<SessionInfo><SID>${u.searchParams.get('response') === expected && u.searchParams.get('username') === fritzLogin.username && ++box.logins ? 'e2e0e2e0e2e0e2e0' : '0000000000000000'}</SID><Challenge>e2e0e2e0</Challenge><BlockTime>0</BlockTime></SessionInfo>`);
     if (u.pathname === '/webservices/homeautoswitch.lua' && u.searchParams.get('switchcmd') === 'sethkrtsoll') {
+      if (u.searchParams.get('sid') !== 'e2e0e2e0e2e0e2e0') return res.writeHead(403).end();
       box.writes++;
       if (box.mode === 'hang') return;
       box.state[u.searchParams.get('ain')] = (Number(u.searchParams.get('param')) - 16) / 2 + 8;
@@ -85,7 +94,7 @@ async function main() {
   // Node-RED user dir: Phase 2A tap fed from the fake box, the generated tab with the real write node.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nr2b-'));
   const stateDir = path.join(dir, 'family-heating-2b');
-  const { tab, link } = flow.nodes({ actuator: true, stateDir });
+  const { tab, link } = flow.nodes({ actuator: true, stateDir, fritzUrl });
   const next = Math.floor((Date.now() + 4 * 3600000) / 1000);
   const fake = {
     id: 'fa18dec26aff0001',
@@ -129,9 +138,6 @@ return null;`,
     FAMILY_2B_DEVICES: IDS.join(','),
     FAMILY_2B_URL: api + 'smarthome/v2/heating/sync',
     FAMILY_HEATING_CONTROL_TOKEN: token,
-    FAMILY_2B_FRITZ_URL: fritzUrl,
-    FAMILY_2B_FRITZ_USER: 'heizung',
-    FAMILY_2B_FRITZ_PASSWORD: secret(),
   };
   for (const k of Object.keys(env)) if (k.startsWith('HEATING_') || k === 'JWT_SECRET' || k === 'FAMILY_TELEMETRY_TOKEN') delete env[k];
   let proc;
@@ -172,6 +178,19 @@ return null;`,
   try {
     await start();
     say('Node-RED läuft');
+    const nr = `http://127.0.0.1:${port}`;
+    const H = { 'Node-RED-API-Version': 'v2', 'content-type': 'application/json' };
+    const live = await (await fetch(nr + '/flows', { headers: H })).json();
+    const d = await fetch(nr + '/flows', {
+      method: 'POST',
+      headers: { ...H, 'Node-RED-Deployment-Type': 'nodes' },
+      body: JSON.stringify(deployBody(live.rev, live.flows, readFritzCredentials(JSON.stringify(fritzLogin)))),
+    });
+    assert.equal(d.status, 200, await d.text());
+    const has = await (await fetch(nr + '/credentials/tab/' + flow.TAB, { headers: H })).json();
+    assert.deepEqual(has, { has_FAMILY_2B_FRITZ_USER: true, has_FAMILY_2B_FRITZ_PASSWORD: true });
+    assert.ok(!JSON.stringify(await (await fetch(nr + '/flows', { headers: H })).json()).includes(fritzLogin.password), 'secret not in /flows');
+    say('FRITZ!-Zugang im Zugangsdatenspeicher des Tabs');
     let v = await until('Statussync mit Schreibfreigabe', (v) => v.snapshot?.writeEnabled && v.approval && !v.blocked);
     say('Status: 9 Thermostate, Schreiben freigegeben');
     const k = dev(v, 'thermostat_kueche');
