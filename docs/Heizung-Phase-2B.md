@@ -73,3 +73,19 @@ Mit dem Docker-Standardtreiber `json-file` gehen Containerprotokolle beim Neuers
 Speicher: Journal auf Sleipnir persistent (`/var/log/journal`), Standardgrenzen von journald (höchstens 10 % des Dateisystems, gedeckelt auf 4 GiB, keine Altersgrenze). Stand 25.12. etwa 3,9 GiB, Verlauf ab 28.08.2026. Das Backend schreibt nur wenige KiB pro Stunde, Einträge bleiben also mehrere Monate erhalten.
 
 Einsehen: in Dockhand wie bisher (Docker liest journald-Protokolle über dieselbe Schnittstelle), auf der Kommandozeile mit `docker logs family-backend-1` (nur laufender Container) oder dauerhaft mit `journalctl CONTAINER_NAME=family-backend-1 --since today | grep '\[heating\]'` beziehungsweise `journalctl -t family-backend-1`.
+
+## Inbetriebnahme · Aktortest A (25.12.2026)
+
+Freigabe nur für `thermostat_buero`. Geplant waren 21,5 °C für 1 Stunde (Programm zu dem Zeitpunkt 21 °C, Wechsel um 23:00 Uhr auf 17,5 °C).
+
+| Zeit (MEZ) | Ereignis |
+|---|---|
+| 19:52:02 | Ein Auftrag `95f64aa5…` angenommen: `setTarget` **23 °C, ohne Endzeit** (`untilAt` fehlt), Ausgangslage 21 °C / Revision 0 |
+| 19:52:15 | An Loki übergeben |
+| 19:52:52 | Vom Thermostat bestätigt (23 °C) |
+| danach | Sperre auf beiden Systemen wieder gesetzt: Sleipnir `HEATING_CONTROL_WRITE=false`, `HEATING_CONTROL_RELEASE=disabled`; Loki `FAMILY_2B_WRITE=false`. Dabei Backend neu erstellt, die Containerprotokolle des Auftrags gingen verloren (json-file). |
+| 23:00 | Regulärer Programmwechsel: Thermostat zurück auf 17,5 °C, gelesen 23:01:42, 23:05:42, 23:09:42 Uhr, erreichbar, kein weiterer Auftrag (`heating_commands` = 1) |
+
+**Ergebnis: nicht bestanden.** Die Befehlskette (Annahme, Übergabe, Bestätigung, Rücklesung) und die Rückkehr zum Programm am Schaltpunkt funktionierten. Gesendet wurde aber nicht der bestätigte Wert. Im alten Formular nachgestellt (Browser, simulierte Antworten): Das Temperaturfeld war beim Öffnen fokussiert (Tastatureingabe „23“ setzt 23 °C), die Dauerauswahl zeigte nach jedem Minutenwechsel „bis zum Schaltpunkt“, während intern noch die alte Endzeit galt, und nach Ablauf der 120-s-Freigabe öffnete das Formular mit Vorgaben (21 °C, keine Endzeit). Welche dieser Wege genau zu 23 °C ohne Endzeit führte, ist mangels Protokollen nicht belegt. Behoben mit PR #15 (Oberfläche oben unter „Bedienoberfläche“, Auditzeilen und journald unter „Diagnoseprotokolle“).
+
+**Noch nicht durchgeführt** (ausstehende Abnahme): A erneut (21,5 °C für 1 Stunde, Rückkehr zum Programm zur Endzeit), B „Zurück zum Programm“ vor Ablauf, C Notabschaltung in der App (Sleipnir sperren, offener Auftrag wird nicht mehr ausgeliefert), D Notabschaltung auf Loki (`FAMILY_2B_WRITE=false`), E Verhalten im Sperrmodus (Oberfläche zeigt keine Änderung an, Anfragen werden abgelehnt). Vorher eine erneute technische Vorprüfung nach dem Deployment von PR #15.
