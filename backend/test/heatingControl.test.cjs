@@ -245,6 +245,47 @@ test(
         assert.equal((await viewControl()).latest.status, 'changed');
       },
     );
+    await t.test('Lost answer, reopened form and reloaded page never produce a second order', async () => {
+      await reset();
+      const rows = async () => (await query('SELECT count(*)::int AS n FROM heating_commands')).rows[0].n;
+      const first = randomUUID();
+      assert.equal((await add(action, first)).status, 'queued');
+      // Lost answer: the browser repeats the very same request (same approval key).
+      assert.equal((await add(action, first)).status, 'queued');
+      assert.equal(await rows(), 1);
+      // Reopened form or reloaded page: a new approval key, same content, while the order is open.
+      const again = async (expected) => {
+        await assert.rejects(add(action, randomUUID()), { status: 409, message: 'busy' });
+        const view = await viewControl();
+        assert.equal(view.blocked, 'busy');
+        assert.equal(view.latest.status, expected);
+      };
+      await again('queued');
+      const c0 = await step(15000);
+      assert.ok(c0, 'order offered');
+      await again('offered');
+      await step(1000, { results: [result(c0, 'pending')] });
+      await again('pending');
+      assert.equal(await rows(), 1);
+      // Outcome never arrives: still blocked as unresolved, not silently retried.
+      now += 86400000;
+      assert.equal((await viewControl()).latest.status, 'unresolved');
+      await synchronize(snap());
+      await assert.rejects(add(action, randomUUID()), { status: 409 });
+      assert.equal(await rows(), 1);
+      // Confirmed: the same order with a new key no longer matches the device and is refused.
+      await reset();
+      await add(action, randomUUID());
+      const c = await step(15000);
+      const s = snap();
+      s.devices.find((x) => x.deviceId === action.deviceId).targetC = action.targetC;
+      await step(15000, { devices: s.devices, results: [result(c, 'confirmed')] });
+      assert.equal((await viewControl()).latest.status, 'confirmed');
+      now += 61000;
+      await synchronize(snap({ devices: s.devices }));
+      await assert.rejects(add(action, randomUUID()), { status: 409, message: 'state_conflict' });
+      assert.equal(await rows(), 1);
+    });
     await t.test('Plan, partial ownership, cancellation and pending restoration', async () => {
       await reset();
       await add(vacation);
@@ -401,6 +442,13 @@ test(
               ...h,
             },
           );
+        const audit = [];
+        const keep = { warn: console.warn, info: console.info };
+        console.warn = console.info = (...args) => {
+          if (args[0] === '[heating] command') audit.push(args[1]);
+          else keep.warn(...args);
+        };
+        t.after(() => Object.assign(console, keep));
         assert.equal((await submit('4387', { origin: 'https://invalid.example' })).status, 403);
         assert.equal((await submit('4387', { 'x-heating-csrf': 'bad' })).status, 403);
         assert.equal((await submit('4387', { cookie: kid })).status, 403);
@@ -441,6 +489,19 @@ test(
         assert.equal((await submit('4387')).status, 429);
         now += 120001;
         assert.equal((await submit('4387')).status, 403);
+        Object.assign(console, keep);
+        // Every attempt leaves one traceable line, and none carries a secret.
+        const lines = audit.map((l) => JSON.parse(l));
+        const reasons = lines.map((l) => l.status + ':' + l.reason);
+        for (const r of ['403:origin', '403:approval', '403:not_interactive', '400:invalid_body', '403:parent', '202:queued', '409:idempotency_conflict', '429:rate_limit'])
+          assert.ok(reasons.includes(r), r + ' missing in ' + reasons.join(','));
+        assert.equal(reasons.at(-1), '403:approval_expired');
+        assert.equal(lines.filter((l) => l.outcome === 'accepted').length, 1);
+        assert.ok(lines.every((l) => typeof l.at === 'string'));
+        assert.deepEqual(Object.keys(lines.find((l) => l.status === 202).action).sort(), Object.keys(action).filter((k) => !['expectedNextC', 'expectedNextAt'].includes(k)).sort());
+        const text = audit.join('\n');
+        for (const secret of ['4387', '5830', approval.proof, approval.key, cookie.split('=')[1], 'bad'])
+          assert.ok(!text.includes(secret), 'audit log leaks ' + secret.slice(0, 4));
       },
     );
   },

@@ -10,6 +10,7 @@ export default function HeatingPage() {
   const [legacy, setLegacy] = useState(false);
   const [message, setMessage] = useState('');
   const [now, setNow] = useState(0);
+  const [reload, setReload] = useState<() => void>();
   useEffect(() => {
     let request: AbortController | undefined;
     let offset = 0;
@@ -58,6 +59,8 @@ export default function HeatingPage() {
       }
     }
     void load();
+    // Fetch fresh telemetry right after a confirmed order instead of waiting for the next tick.
+    setReload(() => () => void load());
     const interval = setInterval(load, 30000);
     const clock = setInterval(tick, 1000);
     const wake = () => {
@@ -88,7 +91,7 @@ export default function HeatingPage() {
           </p>
         )}
         {snapshot ? (
-          <LokiHeating data={snapshot} now={now} unavailable={!!message} />
+          <LokiHeating data={snapshot} now={now} unavailable={!!message} reload={reload} />
         ) : (
           !message && <p>Heizungsdaten werden geladen …</p>
         )}
