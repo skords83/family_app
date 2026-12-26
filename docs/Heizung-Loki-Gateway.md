@@ -172,6 +172,6 @@ Jeder Schritt mit Freigabe. Zwischen den Schritten bleibt der vorherige Zustand 
 4. **Prüfung.** Sollwert um 0,5 °C ändern, in der FRITZ!-Oberfläche und in der App „Sollwert bestätigt“ prüfen. Endzeit 1 Stunde testen.
 5. **Reguläres Programm.** „Zurück zum Programm“ auslösen, FRITZ! zeigt wieder den Programmwert.
 6. **Notabschaltung.** NOTAUS auf Loki: App sperrt. Aufheben. `family-heating lock`: App sperrt binnen Sekunden, `status` konsistent `locked`. Danach `family-heating release`.
-7. **Übrige Heizkörper.** Gesonderte Freigabe, dann `FAMILY_2B_DEVICES` erweitern.
+7. **Übrige Heizkörper.** Gesonderte Freigabe, dann `FAMILY_2B_DEVICES` erweitern. **Erledigt am 26.12.2026:** acht Thermostate freigegeben, die Küche folgt nach dem Batteriewechsel (siehe `Heizung-Phase-2B.md`, Abschluss).
 
 Rückweg jederzeit: `family-heating lock`, auf Loki NOTAUS oder `install.cjs --remove --apply`. Die Tabellen bleiben erhalten.

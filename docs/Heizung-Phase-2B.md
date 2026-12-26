@@ -1,6 +1,6 @@
 # Heizungssteuerung und Ferien zu Hause · Phase 2B
 
-Stand 26.12.2026 · Vertrag mit Loki, Revision 2. Abnahme am Büro-Thermostat durchgeführt (Ergebnisse unten), danach Finalisierung (Berechtigungen, gemeinsame Regeln, Rücklesung, Systemereignisse, Oberfläche). Beide Schreibschalter sind standardmäßig aus. Phase 2A behält ihren eigenen Datenweg.
+Stand 26.12.2026, 21:00 · Vertrag mit Loki, Revision 2. **Abgeschlossen und produktiv:** acht Thermostate freigegeben (alle außer Küche), siehe [Abschluss](#abschluss-26122026). Abnahme am Büro-Thermostat und Funktionstest an der Essecke durchgeführt (Ergebnisse unten). Beide Schreibschalter sind standardmäßig aus. Phase 2A behält ihren eigenen Datenweg.
 
 ## Ablauf
 
@@ -182,7 +182,56 @@ AIN-Zuordnung in `core.js` stimmt bei allen neun Geräten mit den Phase-2A-Daten
 ## Betrieb und Notabschaltung
 
 - **Sofort alles stoppen (Sleipnir):** `ssh root@sleipnir family-heating lock` (wirkt in höchstens 2 s, keine Rückfrage). Die App lehnt danach jeden Auftrag ab und liefert keinen offenen mehr aus. Laufende Übernahmen beendet Loki trotzdem zur Endzeit.
-- **Sofort alles stoppen (Loki):** Im Node-RED-Tab „Familien-App · Steuerung“ den Knopf NOTAUS drücken (sofort, übersteht Neustarts, aufheben mit „Notaus aufheben“), oder in Dockhand im Stack `Loki/nodered` `FAMILY_2B_WRITE=false` setzen und neu ausrollen (etwa 10 s, Übernahmen bleiben erhalten und werden nach der Wiederfreigabe zur Endzeit zurückgestellt).
+- **Sofort alles stoppen (Loki):** Im Node-RED-Tab „Familien-App · Steuerung“ den Knopf NOTAUS drücken (sofort, übersteht Neustarts, aufheben mit „Notaus aufheben“), oder in Dockhand im Stack `Loki/nodered` `FAMILY_2B_WRITE=false` setzen und neu ausrollen (etwa 10 s). Solange Loki gesperrt ist, schreibt es nichts, auch keine Rückstellung; die Übernahme bleibt gespeichert, die FRITZ!Box kehrt spätestens am nächsten Schaltpunkt selbst zum Programm zurück. Nach dem Aufheben holt Loki eine inzwischen fällige Rückstellung **sofort** nach, wenn das Gerät noch den Übernahmewert zeigt und derselbe Schaltpunkt gilt (am 26.12. belegt); sonst schreibt es nichts und meldet `restore_unverified`, liegt der Schaltpunkt näher als 2 Minuten, `program_took_over`. Das Aufheben kann also selbst einen Schreibbefehl auslösen.
 - **Ein Gerät herausnehmen:** in `FAMILY_2B_DEVICES` streichen und neu ausrollen; die Kachel zeigt dann „Für diesen Raum noch nicht freigegeben“.
+- **Küche nachträglich freigeben (nach dem Batteriewechsel):**
+  1. Batterie prüfen, nur lesend: in `heating_devices` muss `thermostat_kueche` `reachable=true`, `batteryLow=false` und einen frischen `observedAt` zeigen (Bücherecke sprang nach dem Wechsel am 26.12. von 1 % auf 30 %).
+  2. Keine offene Übernahme und kein offener Auftrag (Loki `state.json`: kein `hold`/`pending`; `heating_commands` ohne offenen Status).
+  3. Auf Loki die Compose-Datei sichern: `docker exec dockhand cp -p /app/data/stacks/Loki/nodered/compose.yaml /app/data/stacks/Loki/nodered/compose.yaml.vor-kueche-<Datum>` (enthält Zugangsdaten, Rechte 600).
+  4. `~/family-loki-env-acht.sh` erlaubt nur die bisherige Achter-Liste. Kopie mit der Neuner-Liste anlegen (in der `case "$DEV"`-Zeile ergänzen) und ausführen: `sh ~/family-loki-env-neun.sh full true fritz thermostat_buero,thermostat_essecke,thermostat_buecherecke,thermostat_schlafzimmer,thermostat_samu,thermostat_smilla,thermostat_sophine,thermostat_silja,thermostat_kueche`. Das Skript ändert nur `FAMILY_2B_DEVICES`, erstellt Node-RED über Dockhand neu und meldet, ob Tokens und übrige Umgebung unverändert sind.
+  5. Danach nur lesend prüfen: im Snapshot `heating_control` hat `thermostat_kueche` kein `blocked` mehr, Telemetrie und Steuer-Sync laufen (Alter unter 90 s), auf Loki `docker logs node-red | grep -c 'Sollwert schreiben'` seit dem Neustart 0. Ein eigener Praxistest ist nicht nötig; die erste echte Änderung in der Küche zeigt die Rücklesung in der App.
+  Sleipnir bleibt dabei unverändert `released`.
 - **Wieder freigeben:** nur bewusst, in dieser Reihenfolge: Loki `FAMILY_2B_WRITE=true`, dann Sleipnir `family-heating release` (Eingabe FREIGEBEN). Offene oder abgelaufene Aufträge werden nicht nachgeholt.
 - **Nachsehen:** `journalctl CONTAINER_NAME=family-backend-1 --since today | grep '\[heating\]'` zeigt Aufträge (`command`) und Systemereignisse (`event`). Auf Loki `docker logs node-red | grep 'FRITZ! thermostat'` zeigt jeden Schreibbefehl.
+
+## Abschluss 26.12.2026
+
+Die Heizungsintegration ist abgeschlossen und im regulären Familienbetrieb. Freigegeben sind acht Thermostate: Büro, Essecke, Bücherecke, Schlafzimmer, Samu, Smilla, Sophine und Silja. Die **Küche** bleibt bis zum Batteriewechsel ausgeschlossen (Batterie 20 %, `batteryLow`). Wie sie danach dazukommt, steht unter „Bedienung und Grenzen“.
+
+### Betriebszustand ab 21:00
+
+| Ebene | Stand |
+|---|---|
+| Sleipnir | `family-heating status`: `released`, konsistent. Backend `main-90ee143` |
+| Loki | `FAMILY_2B_MODE=full`, `WRITE=true`, `ACTUATOR=fritz`, `DEVICES` = die acht Thermostate, Node-RED neu erstellt 20:59:31 |
+| Snapshot | `writeEnabled=true`, acht Geräte ohne `blocked`, Küche `unverified` |
+| Geräte | alle neun erreichbar, Daten unter 90 s alt |
+| Aufträge | 11 bestätigt, 1 abgelaufen, keiner offen; kein NOTAUS, keine Übernahme |
+| Freigabe selbst | kein Schreibbefehl ausgelöst (`Sollwert schreiben` seit dem Neustart: 0) |
+
+Sicherungen: Loki-Compose `/app/data/stacks/Loki/nodered/compose.yaml.vor-acht-20261226T2000` (im Dockhand-Volume, Rechte 600). Node-RED-Flows vor dem Gateway-Update `~/Dokumente/Backups/loki-nodered/flows-20261226T152025Z-vor-2b.json`.
+
+### Datenlücke nach Backend-Neustart (PR #18)
+
+Nach der Freigabe um 15:09 zeigte die Seite fünf Minuten lang acht Thermostate als „Veraltet“ und „Die Heizungssteuerung ist gerade nicht erreichbar“. Ursache: Während das Backend neu erstellt wird, landen Lokis POSTs beim Frontend-Router, und dessen Forward-Auth antwortet mit 401. Loki hielt einen einzelnen 4xx für einen Tokenfehler und pausierte 300 s, in Steuerung und Telemetrie gleichermaßen. PR #17 war nicht beteiligt. Seit PR #18 (`90ee1432`) folgt die lange Pause erst ab dem vierten 4xx in Folge. Gemessen beim Deploy um 17:21:55: Die Steuerung war nach 20 s wieder da, die Telemetrie nach 60 s (vorher 5½ min). Details und die mögliche Traefik-Verbesserung stehen in `Heizung-Loki-Gateway.md`.
+
+### Funktionstest Essecke
+
+| Schritt | Ergebnis |
+|---|---|
+| Änderung 21,5 °C bis 19:50 (`fba2b752`, 18:50) | Rücklesung 18:50:10 bestätigt, am Gerät angekommen (Funk etwa 15 min) |
+| NOTAUS auf Loki (18:51) | `halted`, `writeEnabled=false`, App ohne Bedienung |
+| Endzeit unter NOTAUS (19:50) | keine Rückstellung, kein Schreibbefehl, Übernahme gespeichert |
+| NOTAUS aufgehoben (19:52) | Rückstellung auf 21 °C sofort nachgeholt (19:52:57), bestätigt, `restored` im Snapshot und genau einmal als `[heating] event` mit `commandId` im Backend-Protokoll |
+| Änderung 21,5 °C (`17169be8`, 20:49) und „Zurück zum Programm“ (`2ad51983`, 20:57) | beide ohne PIN, Rücklesung bestätigt, FRITZ! wieder 21 °C |
+
+### Einschränkungen
+
+- **Echte Kindersitzung nicht praktisch geprüft.** Als Auslöser trägt das Backend den angemeldeten Benutzer der Sitzung ein (`session.userId`). Alle Testaufträge liefen unter einer Eltern-Sitzung mit gewähltem Kinderprofil und damit als `parent`. Kinder melden sich mit ihrer NFC-Figur höchstens 30 s an, eine Heizungsänderung in dieser Zeit ist im Alltag unwahrscheinlich. Automatisiert geprüft ist in `backend/test/heatingControl.test.cjs` nur ein Teil: Ein Kind bekommt in der Ansicht eine Freigabe angeboten, `canPlan=false`, `maxC=23`, und ein Urlaubsplan wird mit 403 abgelehnt. Ein **erfolgreich** abgesendeter Auftrag aus einer Kindersitzung kommt in keinem Test vor. Laut Code ist er zulässig (Mitgliederprüfung `parent`/`child`, PIN nur für Urlaubspläne). Das ist kein Freigabeblocker. Tritt im Betrieb ein Problem auf, wird es gezielt behoben.
+- Nach einem Backend-Neustart kann „Veraltet“ noch bis zu etwa 15 s aufblitzen (Telemetrie-Spitzenalter 103 s gegenüber der Schwelle von 90 s).
+- Vom FRITZ!Box-Sollwert bis zum Thermostat können bis zu 15 min vergehen. Die Bestätigung in der App bezieht sich auf die FRITZ!Box.
+
+### Offen nach dem Abschluss (keine Blocker)
+
+- Küche nach dem Batteriewechsel freigeben (Ablauf oben).
+- Möglich, nicht geplant: Traefik soll bei nicht verfügbarem Backend auf den Sync-Pfaden 503 statt des irreführenden 401 liefern.
