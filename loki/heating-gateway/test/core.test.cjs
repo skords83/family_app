@@ -359,3 +359,154 @@ test('vacation: no catch-up, no proof, manual priority, weekends', () => {
   }
   assert.deepEqual(acts, [], 'weekends follow the programme');
 });
+
+const until = (ms) => new Date(Math.floor(ms / 60000) * 60000).toISOString();
+const nextIso = (ms) => new Date(ms).toISOString();
+function hold(gw, clock, { env = {}, targetC = 21.5, minutes = 60 } = {}) {
+  const next = Math.floor((clock.t + 3 * 3600000) / 1000) * 1000;
+  observeAll(gw, 21, next, 17);
+  const { c, out } = offer(gw, clock, {
+    type: 'setTarget',
+    deviceId: 'thermostat_buero',
+    targetC,
+    expectedTargetC: 21,
+    expectedNextAt: nextIso(next),
+    expectedNextC: 17,
+    expectedRevision: 0,
+    untilAt: until(clock.t + minutes * 60000),
+  });
+  return { c, out, next };
+}
+
+test('real actuator: only a read-back started after the write confirms it', () => {
+  const { gw, clock } = setup({ FAMILY_2B_ACTUATOR: 'fritz' });
+  assert.equal(device(sync(gw, clock), 'thermostat_buero').blocked, 'no_data', 'not read yet: no fault');
+  const { c, out, next } = hold(gw, clock);
+  assert.equal(out.actuations.length, 1);
+  assert.equal(out.actuations[0].simulated, false);
+  const writeAt = clock.t;
+  clock.t += 2000;
+  // A regular status poll arriving after the write, possibly started before it: never a proof.
+  gw.observe(AIN.thermostat_buero, fritz(21.5, next, 17));
+  assert.equal(result(gw, c.commandId).status, 'pending');
+  // A read-back whose query started before the write: no proof either.
+  gw.observe(AIN.thermostat_buero, fritz(21.5, next, 17), writeAt - 1);
+  assert.equal(result(gw, c.commandId).status, 'pending');
+  // The write node's own read-back, started after the write.
+  clock.t += 500;
+  gw.observe(AIN.thermostat_buero, fritz(21.5, next, 17), writeAt + 600);
+  assert.equal(result(gw, c.commandId).status, 'confirmed');
+  // A late answer of a poll started before the write still shows 21 °C: not yet a foreign change.
+  clock.t += 1000;
+  gw.observe(AIN.thermostat_buero, fritz(21, next, 17));
+  assert.ok(gw.state().devices.thermostat_buero.hold, 'one disagreeing reading is not enough');
+  clock.t += 60000;
+  gw.observe(AIN.thermostat_buero, fritz(21.5, next, 17));
+  assert.equal(gw.state().devices.thermostat_buero.hold.mismatchAt, undefined, 'agrees again');
+  assert.deepEqual(gw.state().events, []);
+});
+
+test('real actuator without a fitting read-back ends uncertain, never confirmed by status polls', () => {
+  const { gw, clock } = setup({ FAMILY_2B_ACTUATOR: 'fritz' });
+  const { c, next } = hold(gw, clock);
+  for (let i = 0; i < 4; i++) {
+    clock.t += 40000;
+    gw.observe(AIN.thermostat_buero, fritz(21.5, next, 17));
+  }
+  assert.equal(result(gw, c.commandId).status, 'uncertain');
+  assert.equal(gw.state().devices.thermostat_buero.hold, null, 'never confirmed: nothing to restore');
+});
+
+test('system events: automatic return, foreign change, programme switch, unverifiable return', () => {
+  // Automatic return at the end time, confirmed by read-back: one event for the original order.
+  let { gw, clock } = setup({ FAMILY_2B_ACTUATOR: 'fritz' });
+  let { c, next } = hold(gw, clock, { minutes: 20 });
+  clock.t += 1000;
+  gw.observe(AIN.thermostat_buero, fritz(21.5, next, 17), clock.t - 500);
+  assert.equal(result(gw, c.commandId).status, 'confirmed');
+  clock.t += 20 * 60000;
+  const restore = gw.observe(AIN.thermostat_buero, fritz(21.5, next, 17)).actuations;
+  assert.deepEqual(restore.map((a) => [a.kind, a.targetC]), [['restore', 21]]);
+  clock.t += 1000;
+  gw.observe(AIN.thermostat_buero, fritz(21, next, 17), clock.t - 500);
+  const p = sync(gw, clock);
+  assert.deepEqual(
+    p.events.map((e) => [e.type, e.commandId, e.deviceId, e.kind, e.targetC, e.programC]),
+    [['restored', c.commandId, 'thermostat_buero', 'manual', 21.5, 21]],
+  );
+  assert.equal(p.results.length, 1, 'no new order for the return');
+  assert.equal(result(gw, c.commandId).status, 'confirmed', 'the order itself stays confirmed');
+  // The return read back with a different value: restore_uncertain.
+  ({ gw, clock } = setup({ FAMILY_2B_ACTUATOR: 'fritz' }));
+  ({ c, next } = hold(gw, clock, { minutes: 20 }));
+  clock.t += 1000;
+  gw.observe(AIN.thermostat_buero, fritz(21.5, next, 17), clock.t - 500);
+  clock.t += 20 * 60000;
+  gw.observe(AIN.thermostat_buero, fritz(21.5, next, 17));
+  gw.tick();
+  clock.t += 160000;
+  gw.observe(AIN.thermostat_buero, fritz(21.5, next, 17));
+  gw.tick();
+  assert.deepEqual(sync(gw, clock).events.map((e) => [e.type, e.commandId]), [['restore_uncertain', c.commandId]]);
+  // Someone turns the thermostat: two readings disagree, the hold ends as overridden.
+  ({ gw, clock } = setup({ FAMILY_2B_ACTUATOR: 'fritz' }));
+  ({ c, next } = hold(gw, clock));
+  clock.t += 1000;
+  gw.observe(AIN.thermostat_buero, fritz(21.5, next, 17), clock.t - 500);
+  clock.t += 60000;
+  gw.observe(AIN.thermostat_buero, fritz(19, next, 17));
+  clock.t += 60000;
+  gw.observe(AIN.thermostat_buero, fritz(19, next, 17));
+  let s = sync(gw, clock);
+  assert.deepEqual(s.events.map((e) => [e.type, e.commandId, e.targetC]), [['overridden', c.commandId, 21.5]]);
+  assert.equal(device(s, 'thermostat_buero').last, 'overridden');
+  // The programme moves on before the end time: the hold is dropped as program_took_over.
+  ({ gw, clock } = setup({ FAMILY_2B_ACTUATOR: 'fritz' }));
+  ({ c, next } = hold(gw, clock));
+  clock.t += 1000;
+  gw.observe(AIN.thermostat_buero, fritz(21.5, next, 17), clock.t - 500);
+  clock.t += 60000;
+  gw.observe(AIN.thermostat_buero, fritz(17, next + 86400000, 21));
+  s = sync(gw, clock);
+  assert.deepEqual(s.events.map((e) => [e.type, e.commandId]), [['program_took_over', c.commandId]]);
+  // Due, but the reading no longer matches the hold: not restored, reported.
+  ({ gw, clock } = setup({ FAMILY_2B_ACTUATOR: 'fritz' }));
+  ({ c, next } = hold(gw, clock, { minutes: 20 }));
+  clock.t += 1000;
+  gw.observe(AIN.thermostat_buero, fritz(21.5, next, 17), clock.t - 500);
+  clock.t += 20 * 60000;
+  gw.observe(AIN.thermostat_buero, fritz(22, next, 17));
+  assert.deepEqual(gw.tick().actuations, []);
+  s = sync(gw, clock);
+  assert.deepEqual(s.events.map((e) => e.type), ['restore_unverified']);
+  // Events are part of the persisted state, kept 26 h, and never sent in P0.
+  const saved = JSON.parse(gw.serialize());
+  assert.equal(saved.events.length, 1);
+  clock.t += 27 * 3600000;
+  gw.tick();
+  assert.deepEqual(gw.state().events, []);
+  const old = setup({ FAMILY_2B_MODE: 'p0', FAMILY_2B_WRITE: 'false' });
+  assert.equal(sync(old.gw, old.clock).events, undefined);
+  const legacy = createGateway({ env: (k) => base[k], now: () => MONDAY });
+  const { events, ...before } = saved;
+  assert.ok(legacy.load(before), 'state files from before system events still load');
+  assert.deepEqual(legacy.state().events, []);
+});
+
+test('limits come from the shared rules file, also inside the generated Node-RED code', () => {
+  const rules = require('../../../shared/constants/heatingRules.json');
+  const { RULES } = require('../core.js');
+  assert.deepEqual(RULES, rules);
+  const { heatingRules } = require('@family/shared');
+  assert.deepEqual({ ...heatingRules, durationsH: [...heatingRules.durationsH] }, rules);
+  const flow = require('../flow.cjs');
+  const init = flow.nodes().tab.find((n) => n.name === 'Gateway 2B').initialize;
+  assert.ok(init.includes('const HEATING_RULES = Object.freeze(' + JSON.stringify(rules) + ');'));
+  // The embedded copy is what the gateway uses when it runs inside Node-RED.
+  const { gw, clock } = setup();
+  const next = Math.floor((clock.t + 3 * 3600000) / 1000) * 1000;
+  observeAll(gw, 21, next, 17);
+  const ask = (targetC) =>
+    offer(gw, clock, { type: 'setTarget', deviceId: 'thermostat_samu', targetC, expectedTargetC: 21, expectedNextAt: nextIso(next), expectedNextC: 17, expectedRevision: 0 }, {}, targetC >= rules.minC && targetC <= rules.maxC).c;
+  assert.equal(result(gw, ask(rules.maxC + 0.5).commandId).reason, 'invalid');
+});

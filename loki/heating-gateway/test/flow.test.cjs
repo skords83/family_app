@@ -182,6 +182,10 @@ test('write node: outcomes as status and log, failures contained, one request pe
     const u = new URL(req.url, 'http://x');
     if (u.pathname === '/login_sid.lua')
       return res.end(`<SessionInfo><SID>${u.searchParams.get('response') ? 'aaaabbbbccccdddd' : '0000000000000000'}</SID><Challenge>a1b2c3d4</Challenge><BlockTime>0</BlockTime></SessionInfo>`);
+    if (u.searchParams.get('switchcmd') === 'getdeviceinfos')
+      return res.end(
+        `<device identifier="09995 0291273"><present>1</present><hkr><tsoll>43</tsoll><errorcode>0</errorcode><windowopenactiv>0</windowopenactiv><boostactive>0</boostactive><nextchange><endperiod>1798326000</endperiod><tchange>35</tchange></nextchange><summeractive>0</summeractive><holidayactive>0</holidayactive></hkr></device>`,
+      );
     box.writes++;
     if (box.mode === 'hang') return;
     if (box.mode === 'http500') res.statusCode = 500;
@@ -203,7 +207,8 @@ test('write node: outcomes as status and log, failures contained, one request pe
   assert.deepEqual(wn.libs.map((l) => l.module).sort(), ['crypto', 'http', 'https']);
   const store = new Map();
   const log = [];
-  const node = { status: (s) => log.push(['status', s]), error: (e) => log.push(['error', e]), warn: (e) => log.push(['warn', e]), log: (e) => log.push(['log', e]) };
+  const sent = [];
+  const node = { status: (s) => log.push(['status', s]), error: (e) => log.push(['error', e]), warn: (e) => log.push(['warn', e]), log: (e) => log.push(['log', e]), send: (m) => sent.push(m) };
   const context = { get: (k) => store.get(k), set: (k, v) => store.set(k, v) };
   const envApi = { get: (k) => env[k] };
   new Function('node', 'context', 'env', 'http', 'https', 'crypto', wn.initialize)(node, context, envApi, http, https, crypto);
@@ -218,6 +223,10 @@ test('write node: outcomes as status and log, failures contained, one request pe
   await settle(1);
   assert.match(log.find(([k]) => k === 'log')[1], /thermostat_buero 21\.5 °C: sent/);
   assert.equal(log.filter(([k]) => k === 'status').at(-1)[1].fill, 'green');
+  // Its own read-back goes back to the gateway, with the start time of the query.
+  assert.equal(sent.length, 1);
+  assert.deepEqual([sent[0].topic, sent[0].ain, sent[0].payload.hkr.tsoll, typeof sent[0].askedAt], ['readback', AIN.thermostat_buero, '43', 'number']);
+  assert.deepEqual(wn.wires, [[tab.find((n) => n.name === 'Gateway 2B').id]]);
 
   for (const mode of ['hang', 'http500']) {
     box.mode = mode;

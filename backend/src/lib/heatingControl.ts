@@ -1,4 +1,4 @@
-import { heatingSync } from '@family/shared';
+import { heatingRules as rules, heatingSync } from '@family/shared';
 import { p0, validMode, writing } from './heatingPolicy';
 import { randomUUID, createHash } from 'node:crypto';
 import { isDeepStrictEqual as equal } from 'node:util';
@@ -25,6 +25,9 @@ type Row = {
   offered_at: Date | null;
 };
 const open = ['queued', 'offered', 'pending', 'unresolved'];
+// Temporary device changes are open to every signed-in family member; vacation plans need a
+// parent confirmed by PIN. Device releases, write locks and configuration live outside the app.
+export const needsParent = (a: Action) => a.type === 'setVacation' || a.type === 'cancelVacation';
 export class ControlError extends Error {
   constructor(
     public status: number,
@@ -51,11 +54,11 @@ function matches(c: Command, s: Snapshot) {
 export function manualBlock(d: Snapshot['devices'][number], now: number) {
   if (d.blocked !== null) return d.blocked;
   if (d.last === 'pending') return 'busy';
-  if (!d.observedAt || now < Date.parse(d.observedAt) || now - Date.parse(d.observedAt) > 90000)
+  if (!d.observedAt || now < Date.parse(d.observedAt) || now - Date.parse(d.observedAt) > rules.freshMs)
     return 'stale';
   if (d.targetC === null) return 'unknown_value';
   const gap = d.nextAt ? Date.parse(d.nextAt) - now : 0;
-  if (d.nextC === null || gap <= 120000 || gap > 86400000) return 'next_unknown_or_close';
+  if (d.nextC === null || gap <= rules.switchMarginMs || gap > rules.maxSwitchAheadMs) return 'next_unknown_or_close';
   return null;
 }
 function lock(g: Gateway, now: number) {
@@ -81,7 +84,8 @@ function reason(s: Snapshot, a: Action, now: number) {
   if (a.untilAt !== undefined) {
     // At least ten minutes, and ending before the switch point would end it anyway.
     const until = Date.parse(a.untilAt);
-    if (until - now < 600000 || until > Date.parse(a.expectedNextAt) - 120000) return 'invalid';
+    if (until - now < rules.minDurationMs || until > Date.parse(a.expectedNextAt) - rules.switchMarginMs)
+      return 'invalid';
   }
   return null;
 }
@@ -142,7 +146,7 @@ export function viewControl() {
       receivedAt: g.received_at,
       latest: summary(row),
       blocked: lock(g, now) ?? (row && open.includes(row.status) ? 'busy' : null),
-      availableAt: g.last_action ? iso(g.last_action.getTime() + 60000) : null,
+      availableAt: g.last_action ? iso(g.last_action.getTime() + rules.actionGapMs) : null,
     };
   });
 }
@@ -150,8 +154,9 @@ export function enqueue(actor: string, key: string, a: Action, until: number) {
   return transaction(async (db, g, now) => {
     if (!writing()) throw new ControlError(403, 'disabled');
     if (now >= until) throw new ControlError(403, 'expired');
-    const parent = await db.query("SELECT id FROM users WHERE id=$1 AND role='parent' FOR SHARE", [actor]);
-    if (!parent.rows.length) throw new ControlError(403, 'parent');
+    const who = (await db.query<{ role: string }>('SELECT role FROM users WHERE id=$1 FOR SHARE', [actor])).rows[0];
+    if (needsParent(a) ? who?.role !== 'parent' : !['parent', 'child'].includes(who?.role ?? ''))
+      throw new ControlError(403, needsParent(a) ? 'parent' : 'member');
     const same = (
       await db.query<Row>('SELECT * FROM heating_commands WHERE scope=$1 AND request_key=$2', [scope, key])
     ).rows[0];
@@ -164,8 +169,8 @@ export function enqueue(actor: string, key: string, a: Action, until: number) {
     if (last && open.includes(last.status)) throw new ControlError(409, 'busy');
     const block = lock(g, now) ?? reason(g.snapshot!, a, now);
     if (block) throw new ControlError(409, block);
-    if (g.last_action && now - g.last_action.getTime() < 60000) throw new ControlError(429, 'wait');
-    const payload = { ...a, commandId: randomUUID(), issuedAt: iso(now), expiresAt: iso(now + 120000) };
+    if (g.last_action && now - g.last_action.getTime() < rules.actionGapMs) throw new ControlError(429, 'wait');
+    const payload = { ...a, commandId: randomUUID(), issuedAt: iso(now), expiresAt: iso(now + rules.commandTtlMs) };
     const row = await db.query<Row>(
       `INSERT INTO heating_commands(command_id,scope,actor,request_key,payload,created_at,expires_at,status)
     VALUES($1,$2,$3,$4,$5,$6,$7,'queued') RETURNING *`,
@@ -222,6 +227,7 @@ function observation(s: Sync) {
     !s.writeEnabled &&
     !s.eveningExtension &&
     s.results.length === 0 &&
+    (s.events ?? []).length === 0 &&
     s.devices.every(
       (d) => d.ownedUntil === null && d.last === null && d.lastKind === null && d.lastAt === null,
     )
@@ -255,8 +261,14 @@ async function assertObservationScope(db: PoolClient, g: Gateway) {
     throw new ControlError(409, 'p0_history');
 }
 
-export function synchronize(s: Sync) {
-  return transaction(async (db, g, now) => {
+// System events new since the stored snapshot, as lines for the central heating log.
+function newEvents(old: Snapshot | null, s: Sync) {
+  const seen = new Set((old?.events ?? []).map((e) => e.id));
+  return (s.events ?? []).filter((e) => !seen.has(e.id));
+}
+export async function synchronize(s: Sync) {
+  const lines: string[] = [];
+  const command = await transaction(async (db, g, now) => {
     const sent = Date.parse(s.sentAt);
     const old = g.snapshot;
     const { results, ...next } = s;
@@ -269,6 +281,7 @@ export function synchronize(s: Sync) {
     if (
       sent > now + 5000 ||
       s.results.some((r) => Date.parse(r.at) > sent + 5000) ||
+      (s.events ?? []).some((e) => Date.parse(e.at) > sent + 5000) ||
       s.devices.some((d) => [d.observedAt, d.lastAt].some((t) => t && Date.parse(t) > sent + 5000)) ||
       (s.plan && !validPlan(s.plan)) ||
       s.active !== !!(s.plan && s.plan.startDate <= day(sent) && s.plan.endDate >= day(sent))
@@ -283,6 +296,7 @@ export function synchronize(s: Sync) {
       return null;
     }
     await reconcile(db, g, s);
+    for (const e of newEvents(old, s)) lines.push(JSON.stringify({ ...e, source: 'loki' }));
     const priorFresh =
       !!g.received_at &&
       now - g.received_at.getTime() < 60000 &&
@@ -318,4 +332,7 @@ export function synchronize(s: Sync) {
       ]);
     return c;
   });
+  // Only after the commit, so a rolled-back report never leaves a log line behind.
+  for (const line of lines) console.info('[heating] event', line);
+  return command;
 }

@@ -69,6 +69,7 @@ async function main() {
   const expected = challengeResponse(md5, 'e2e0e2e0', fritzLogin.password);
   // Fake FRITZ!Box in this process: MD5 login (checks user and response), sethkrtsoll (mode
   // ok|hang), state for getDevice.
+  const next = Math.floor((Date.now() + 4 * 3600000) / 1000);
   const box = { mode: 'ok', writes: 0, reads: 0, state: {}, logins: 0 };
   const fritz = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
@@ -78,6 +79,16 @@ async function main() {
     }
     if (u.pathname === '/login_sid.lua')
       return res.end(`<SessionInfo><SID>${u.searchParams.get('response') === expected && u.searchParams.get('username') === fritzLogin.username && ++box.logins ? 'e2e0e2e0e2e0e2e0' : '0000000000000000'}</SID><Challenge>e2e0e2e0</Challenge><BlockTime>0</BlockTime></SessionInfo>`);
+    if (u.pathname === '/webservices/homeautoswitch.lua' && u.searchParams.get('switchcmd') === 'getdeviceinfos') {
+      // The write node's own read-back after a write (same session, read-only).
+      if (u.searchParams.get('sid') !== 'e2e0e2e0e2e0e2e0') return res.writeHead(403).end();
+      box.readbacks = (box.readbacks ?? 0) + 1;
+      const a = u.searchParams.get('ain');
+      const tsoll = String((box.state[a] ?? 19) * 2);
+      return res.end(
+        `<?xml version="1.0"?><device identifier="${a.slice(0, 5)} ${a.slice(5)}" id="16" functionbitmask="320"><present>1</present><hkr><tist>40</tist><tsoll>${tsoll}</tsoll><errorcode>0</errorcode><windowopenactiv>0</windowopenactiv><boostactive>0</boostactive><nextchange><endperiod>${next}</endperiod><tchange>34</tchange></nextchange><summeractive>0</summeractive><holidayactive>0</holidayactive></hkr></device>`,
+      );
+    }
     if (u.pathname === '/webservices/homeautoswitch.lua' && u.searchParams.get('switchcmd') === 'sethkrtsoll') {
       if (u.searchParams.get('sid') !== 'e2e0e2e0e2e0e2e0') return res.writeHead(403).end();
       box.writes++;
@@ -95,7 +106,6 @@ async function main() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nr2b-'));
   const stateDir = path.join(dir, 'family-heating-2b');
   const { tab, link } = flow.nodes({ actuator: true, stateDir, fritzUrl });
-  const next = Math.floor((Date.now() + 4 * 3600000) / 1000);
   const fake = {
     id: 'fa18dec26aff0001',
     type: 'function',

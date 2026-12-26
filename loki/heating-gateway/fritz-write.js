@@ -6,10 +6,13 @@
 // rejections.
 //
 // One write = its own fresh login + exactly one sethkrtsoll request. Never repeated, never
-// queued, never sent after the command's deadline. write() always resolves, never rejects, and
+// queued, never sent after the command's deadline. In the same session the node then reads the
+// device back (getdeviceinfos, at most three times, read-only) and hands each reading to the
+// gateway together with the time the query was started: only such readings, all started after
+// the write, can confirm it. write() always resolves, never rejects, and
 // no callback can throw (an uncaught exception would end the Node-RED process).
 //
-// Outcomes (informational; the gateway's read-back decides confirmed/uncertain as before):
+// Outcomes (informational; the gateway decides confirmed/uncertain from the read-backs):
 //   sent      the FRITZ!Box answered 200 to the write request
 //   not_sent  the write request was not sent, or the FRITZ!Box rejected the session (403)
 //   unknown   the write request may have reached the box (timeout, reset, HTTP error)
@@ -20,6 +23,40 @@ const LOGIN_TIMEOUT = 5000;
 const WRITE_TIMEOUT = 8000;
 const MAX_BODY = 65536;
 const NO_SID = '0000000000000000';
+const READBACK_WAITS = [500, 3000, 10000]; // before each read-back; stops once tsoll matches
+
+// getdeviceinfos answer of one thermostat, in the shape the regular status flow delivers
+// (node-red-contrib-fritzapi getDevice), so the gateway parses both the same way. Null unless
+// it is the requested device and every field the gateway relies on is present.
+function parseDeviceInfo(xml, ain) {
+  if (typeof xml !== 'string' || xml.length > MAX_BODY) return null;
+  const dev = /^\s*(?:<\?xml[^>]*\?>\s*)?<device\s([^>]*)>([\s\S]*)<\/device>\s*$/.exec(xml);
+  if (!dev) return null;
+  const ident = /\bidentifier="([0-9 ]{12,16})"/.exec(dev[1]);
+  if (!ident || ident[1].replace(/ /g, '') !== ain) return null;
+  const hkr = /<hkr>([\s\S]*)<\/hkr>/.exec(dev[2]);
+  const next = hkr && /<nextchange>([\s\S]*?)<\/nextchange>/.exec(hkr[1]);
+  if (!hkr || !next) return null;
+  const v = (src, name) => {
+    const m = new RegExp('<' + name + '>(-?\\d{1,12})</' + name + '>').exec(src);
+    return m ? m[1] : null;
+  };
+  const out = {
+    present: v(dev[2].replace(hkr[0], ''), 'present'),
+    hkr: {
+      tsoll: v(hkr[1], 'tsoll'),
+      errorcode: v(hkr[1], 'errorcode'),
+      windowopenactiv: v(hkr[1], 'windowopenactiv'),
+      boostactive: v(hkr[1], 'boostactive'),
+      holidayactive: v(hkr[1], 'holidayactive'),
+      summeractive: v(hkr[1], 'summeractive'),
+      nextchange: { endperiod: v(next[1], 'endperiod'), tchange: v(next[1], 'tchange') },
+    },
+  };
+  const h = out.hkr;
+  const all = [out.present, h.tsoll, h.errorcode, h.windowopenactiv, h.boostactive, h.holidayactive, h.summeractive, h.nextchange.endperiod, h.nextchange.tchange];
+  return all.every((x) => x !== null) ? out : null;
+}
 
 // AVM login: <challenge>-md5(UTF-16LE("<challenge>-<password>")), characters above U+00FF as ".".
 function challengeResponse(md5, challenge, password) {
@@ -54,8 +91,9 @@ function validCommand(c) {
   );
 }
 
-function createWriter({ env, http, https, md5, now, setTimeout, clearTimeout, loginTimeout = LOGIN_TIMEOUT, writeTimeout = WRITE_TIMEOUT }) {
+function createWriter({ env, http, https, md5, now, setTimeout, clearTimeout, loginTimeout = LOGIN_TIMEOUT, writeTimeout = WRITE_TIMEOUT, readbackWaits = READBACK_WAITS }) {
   let busy = false;
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
   // One GET request. Resolves { status, body } or { error }; never rejects, never throws.
   function get(cfg, path, timeoutMs) {
@@ -121,7 +159,24 @@ function createWriter({ env, http, https, md5, now, setTimeout, clearTimeout, lo
     return { sid };
   }
 
-  async function run(c, cfg, result, state) {
+  // Read-only queries after the write, in the same session. Each reading carries the time its
+  // query was started. Errors only mean fewer readings; nothing is ever written again.
+  async function readBack(c, cfg, sid, param) {
+    const readings = [];
+    for (const wait of readbackWaits) {
+      await pause(wait);
+      const askedAt = now();
+      const r = await get(cfg, '/webservices/homeautoswitch.lua?ain=' + c.ain + '&switchcmd=getdeviceinfos&sid=' + sid, writeTimeout);
+      if (r.error || r.status !== 200) break;
+      const payload = parseDeviceInfo(r.body, c.ain);
+      if (!payload) break;
+      readings.push({ askedAt, payload });
+      if (Number(payload.hkr.tsoll) === param) break;
+    }
+    return readings;
+  }
+
+  async function run(c, cfg, result, state, release) {
     const session = await login(cfg);
     if (!session.sid) return { ...result, outcome: 'not_sent', reason: session.reason };
     try {
@@ -129,10 +184,10 @@ function createWriter({ env, http, https, md5, now, setTimeout, clearTimeout, lo
       const param = Math.round((c.targetC - 8) * 2) + 16;
       state.sent = true;
       const w = await get(cfg, '/webservices/homeautoswitch.lua?ain=' + c.ain + '&switchcmd=sethkrtsoll&param=' + param + '&sid=' + session.sid, writeTimeout);
-      if (w.error) return { ...result, outcome: 'unknown', reason: w.error };
-      if (w.status === 403 || /action=".?login\.lua"/.test(w.body)) return { ...result, outcome: 'not_sent', reason: 'session_rejected' };
-      if (w.status !== 200) return { ...result, outcome: 'unknown', reason: 'http_' + w.status };
-      return { ...result, outcome: 'sent', reason: null };
+      if (!w.error && (w.status === 403 || /action=".?login\.lua"/.test(w.body))) return { ...result, outcome: 'not_sent', reason: 'session_rejected' };
+      const outcome = w.error ? { outcome: 'unknown', reason: w.error } : w.status !== 200 ? { outcome: 'unknown', reason: 'http_' + w.status } : { outcome: 'sent', reason: null };
+      release(); // the write itself is over; reading back does not block the next write
+      return { ...result, ...outcome, readbacks: await readBack(c, cfg, session.sid, param) };
     } finally {
       // Best effort, result does not depend on it; get() never rejects.
       get(cfg, '/login_sid.lua?logout=1&sid=' + session.sid, loginTimeout);
@@ -152,7 +207,7 @@ function createWriter({ env, http, https, md5, now, setTimeout, clearTimeout, lo
       if (busy) return { ...result, outcome: 'not_sent', reason: 'busy', ms: 0 };
       busy = true;
       try {
-        out = await run(c, cfg, result, state);
+        out = await run(c, cfg, result, state, () => (busy = false));
       } finally {
         busy = false;
       }
@@ -163,10 +218,10 @@ function createWriter({ env, http, https, md5, now, setTimeout, clearTimeout, lo
     try {
       ms = now() - started;
     } catch (e) {}
-    return { ...out, ms };
+    return { readbacks: [], ...out, ms };
   }
 
-  return { write: (c) => write(c).catch(() => ({ deviceId: null, targetC: null, outcome: 'unknown', reason: 'internal', ms: 0 })) };
+  return { write: (c) => write(c).catch(() => ({ deviceId: null, targetC: null, outcome: 'unknown', reason: 'internal', ms: 0, readbacks: [] })) };
 }
 
-module.exports = { createWriter, challengeResponse, readConfig, LOGIN_TIMEOUT, WRITE_TIMEOUT };
+module.exports = { createWriter, challengeResponse, readConfig, parseDeviceInfo, LOGIN_TIMEOUT, WRITE_TIMEOUT, READBACK_WAITS };

@@ -3,13 +3,13 @@ import { Router, json, RequestHandler, ErrorRequestHandler } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { parse } from 'cookie';
 import { randomUUID, createHmac, timingSafeEqual } from 'node:crypto';
-import { commandKey, heatingAction, heatingSync } from '@family/shared';
+import { commandKey, heatingAction, heatingRules, heatingSync } from '@family/shared';
 import { verifySiteSessionToken } from '../middleware/auth';
 import { pinAttemptLimiter } from '../middleware/rateLimit';
 import { verifyParentAuth } from '../lib/auth';
 import { paired } from '../lib/donetickKiosk';
 import { pool } from '../db/pool';
-import { ControlError, enqueue, synchronize, viewControl } from '../lib/heatingControl';
+import { ControlError, enqueue, needsParent, synchronize, viewControl } from '../lib/heatingControl';
 
 const origin = 'https://family.skords.de';
 const enabled = () => process.env.HEATING_SOURCE === 'loki' && process.env.HEATING_CONTROL_ENABLED === 'true';
@@ -142,6 +142,8 @@ export function controlRouter() {
       }
       res.locals.session = cookie;
       res.locals.userId = session.userId;
+      res.locals.member = ['parent', 'child'].includes(user.rows[0].role);
+      // Vacation plans: a parent's own session or the paired kitchen display, plus the parent PIN.
       res.locals.interactive = user.rows[0].role === 'parent' || paired(req);
       next();
     } catch (e) {
@@ -153,12 +155,12 @@ export function controlRouter() {
       const data = await viewControl();
       if (!configured()) data.blocked = 'disabled';
       const key = randomUUID(),
-        until = Date.now() + 120000;
+        until = Date.now() + heatingRules.approvalMs;
       const approval =
-        res.locals.interactive && configured() && writing()
+        res.locals.member && configured() && writing()
           ? { key, until, proof: csrf(res.locals.session, key, until) }
           : null;
-      res.json({ ...data, approval });
+      res.json({ ...data, approval, canPlan: !!res.locals.interactive, rules: heatingRules });
     } catch (e) {
       next(e);
     }
@@ -170,10 +172,11 @@ export function controlRouter() {
     (req, res, next) => {
       const refuse = (status: number, reason: string) => {
         res.locals.reason = reason;
-        return res.sendStatus(status);
+        return res.status(status).json({ error: reason });
       };
-      if (!res.locals.interactive) return refuse(403, 'not_interactive');
+      // Every lock comes first: nothing is parsed, checked or stored while control is off.
       if (!writing() || !configured()) return refuse(403, 'disabled');
+      if (!res.locals.member) return refuse(403, 'member');
       if (req.get('Origin') !== origin || req.get('Sec-Fetch-Site') === 'cross-site')
         return refuse(403, 'origin');
       if (!req.is('application/json')) return refuse(415, 'content_type');
@@ -183,7 +186,7 @@ export function controlRouter() {
         !commandKey.safeParse(key).success ||
         !Number.isSafeInteger(until) ||
         until <= Date.now() ||
-        until > Date.now() + 120000 ||
+        until > Date.now() + heatingRules.approvalMs ||
         !equal(req.get('X-Heating-CSRF') ?? '', csrf(res.locals.session, key, until))
       )
         return refuse(403, until <= Date.now() ? 'approval_expired' : 'approval');
@@ -192,27 +195,45 @@ export function controlRouter() {
       next();
     },
     json({ limit: 4096, inflate: false }),
-    pinAttemptLimiter,
+    (req, res, next) => {
+      const action = heatingAction.safeParse(req.body?.action);
+      if (action.success) res.locals.action = action.data;
+      const keys = req.body && typeof req.body === 'object' ? Object.keys(req.body).sort().join() : '';
+      const plan = action.success && needsParent(action.data);
+      // Device changes need no PIN (an outdated page may still send one; it is ignored).
+      // Vacation plans need exactly the action and the parent PIN.
+      if (!action.success || (plan ? keys !== 'action,pin' : keys !== 'action' && keys !== 'action,pin')) {
+        res.locals.reason = !action.success ? 'invalid_action' : 'invalid_body';
+        return res.sendStatus(400);
+      }
+      if (plan && !res.locals.interactive) {
+        res.locals.reason = 'not_interactive';
+        return res.sendStatus(403);
+      }
+      res.locals.plan = plan;
+      next();
+    },
+    (req, res, next) => (res.locals.plan ? pinAttemptLimiter(req, res, next) : next()),
     async (req, res, next) => {
       try {
-        const action = heatingAction.safeParse(req.body?.action);
-        if (action.success) res.locals.action = action.data;
-        const pin = req.body?.pin;
-        if (
-          !action.success ||
-          Object.keys(req.body).length !== 2 ||
-          typeof pin !== 'string' ||
-          !/^\d{4,12}$/.test(pin)
-        ) {
-          res.locals.reason = !action.success ? 'invalid_action' : 'invalid_body';
-          return res.sendStatus(400);
+        let actor: string = res.locals.userId;
+        if (res.locals.plan) {
+          const pin = req.body.pin;
+          if (typeof pin !== 'string' || !/^\d{4,12}$/.test(pin)) {
+            res.locals.reason = 'invalid_body';
+            return res.sendStatus(400);
+          }
+          const auth = await verifyParentAuth(pin);
+          if (!auth.valid || !auth.userId || res.locals.until <= Date.now()) {
+            res.locals.reason = auth.valid && auth.userId ? 'approval_expired' : 'parent';
+            return res.status(403).json({ error: 'parent' });
+          }
+          actor = auth.userId;
+        } else if (res.locals.until <= Date.now()) {
+          res.locals.reason = 'approval_expired';
+          return res.sendStatus(403);
         }
-        const auth = await verifyParentAuth(pin);
-        if (!auth.valid || !auth.userId || res.locals.until <= Date.now()) {
-          res.locals.reason = auth.valid && auth.userId ? 'approval_expired' : 'parent';
-          return res.status(403).json({ error: 'parent' });
-        }
-        const accepted = await enqueue(auth.userId, res.locals.key, action.data, res.locals.until);
+        const accepted = await enqueue(actor, res.locals.key, res.locals.action, res.locals.until);
         res.locals.reason = accepted?.status ?? null;
         res.status(202).json(accepted);
       } catch (e) {

@@ -1,4 +1,9 @@
 import { z } from 'zod';
+import rules from '../constants/heatingRules.json';
+
+// The one binding source for the limits of manual heating changes. The backend validates with
+// it, sends it to the app (GET /heating/control) and the Loki gateway embeds the same file.
+export const heatingRules = Object.freeze({ ...rules, durationsH: Object.freeze([...rules.durationsH]) });
 
 export const thermostatIds = [
   'buero',
@@ -44,6 +49,20 @@ const device = z
     ownedUntil: iso.nullable(),
   })
   .strict();
+// System events of the gateway: automatic returns and dropped holds, tied to the order that
+// started the hold (null for vacation holds). They never become orders of their own.
+const event = z
+  .object({
+    id: z.string().regex(/^[a-z_]{1,32}:thermostat_[a-z]{1,16}:\d{13}$/),
+    at: iso,
+    deviceId: id,
+    commandId: commandKey.nullable(),
+    kind: z.enum(['manual', 'vacation']),
+    type: z.enum(['restored', 'restore_uncertain', 'restore_unverified', 'program_took_over', 'overridden']),
+    targetC: degrees.nullable(),
+    programC: degrees.nullable(),
+  })
+  .strict();
 const result = z
   .object({
     commandId: commandKey,
@@ -64,19 +83,21 @@ export const heatingSync = z
     writeEnabled: z.boolean(),
     devices: z.array(device).length(9),
     results: z.array(result).max(2048),
+    events: z.array(event).max(64).optional(),
   })
   .strict()
   .refine(
     (s) =>
       new Set(s.devices.map((d) => d.deviceId)).size === 9 &&
-      new Set(s.results.map((r) => r.commandId)).size === s.results.length,
+      new Set(s.results.map((r) => r.commandId)).size === s.results.length &&
+      new Set((s.events ?? []).map((e) => e.id)).size === (s.events ?? []).length,
   );
 export const heatingAction = z.discriminatedUnion('type', [
   z
     .object({
       type: z.literal('setTarget'),
       deviceId: id,
-      targetC: z.number().min(18).max(23).multipleOf(0.5),
+      targetC: z.number().min(heatingRules.minC).max(heatingRules.maxC).multipleOf(heatingRules.stepC),
       expectedTargetC: degrees,
       expectedNextAt: iso,
       expectedNextC: degrees,
@@ -103,3 +124,5 @@ export const heatingAction = z.discriminatedUnion('type', [
 export type HeatingSync = z.infer<typeof heatingSync>;
 export type HeatingAction = z.infer<typeof heatingAction>;
 export type HeatingResult = z.infer<typeof result>;
+export type HeatingEvent = z.infer<typeof event>;
+export type HeatingRules = typeof heatingRules;

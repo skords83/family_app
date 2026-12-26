@@ -1,3 +1,6 @@
+'use client';
+import { useState } from 'react';
+import { Info } from 'lucide-react';
 import { useControl } from './Control';
 type Value = number | null;
 const flags = {
@@ -54,6 +57,8 @@ const sensors = [
   ['schlafzimmer', 'Schlafzimmer'],
 ];
 const keys = Object.keys(flags) as (keyof typeof flags)[];
+// Shown on the tile itself; the rest (adaptive control, summer, holiday) only behind the info symbol.
+const visible: (keyof typeof flags)[] = ['windowModeActive', 'boostActive', 'batteryLow'];
 export default function LokiHeating({
   data,
   now,
@@ -66,6 +71,7 @@ export default function LokiHeating({
   reload?: () => void;
 }) {
   const control = useControl(now, reload);
+  const [info, setInfo] = useState<string>();
   const find = (id: string) => data.states.find((d) => d.deviceId === id);
   const station = find('buderus_km100');
   const stale = (at: string, seconds: number) => now - Date.parse(at) >= seconds * 1000;
@@ -89,43 +95,56 @@ export default function LokiHeating({
   }
   function room([id, label]: string[]) {
     const d = find('thermostat_' + id);
-    const active = keys.filter((k) => d?.[k] === true).map((k) => flags[k]);
+    const active = keys.filter((k) => visible.includes(k) && d?.[k] === true).map((k) => flags[k]);
+    const note = status(d, id === 'buero' ? 60 : 30);
+    const open = info === id;
     return (
-      <article key={id} className="bg-white rounded-2xl p-4 border border-stone-200">
-        <div className="flex items-center justify-between gap-1 flex-wrap">
-          <h3 className="font-bold text-lg">{label}</h3>
-          <span className={'text-sm ' + (d?.batteryLow ? 'text-red-800 font-bold' : 'text-stone-600')}>
-            Akku {percent(d?.batteryPct)}
-          </span>
+      <article key={id} className="rounded-2xl border border-stone-200 bg-white p-4">
+        <div className="flex items-start justify-between gap-2">
+          <h3 className="text-lg font-bold">{label}</h3>
+          <button
+            type="button"
+            aria-label={'Details ' + label}
+            aria-expanded={open}
+            onClick={() => setInfo(open ? undefined : id)}
+            className="-m-2 grid size-11 shrink-0 place-items-center rounded-full text-stone-500"
+          >
+            <Info size={20} aria-hidden="true" />
+          </button>
         </div>
-        <div className="flex items-baseline flex-wrap gap-x-3 mt-2">
-          <span className="text-2xl font-bold" aria-label={'Ist ' + num(d?.actualC)}>
+        <div className="flex flex-wrap items-baseline gap-x-3">
+          <span className="text-3xl font-bold tabular-nums" aria-label={'Ist ' + num(d?.actualC)}>
             {num(d?.actualC)}
           </span>
-          <span className="text-sm text-stone-700">Soll {num(d?.targetC)}</span>
+          <span className="text-stone-700">Soll {num(d?.targetC)}</span>
         </div>
-        {foot(d, id === 'buero' ? 60 : 30)}
-        {control.device('thermostat_' + id)}
-        {active.length > 0 && (
-          <p className="text-sm font-semibold text-amber-900 mt-1">{active.join(' · ')}</p>
+        {(note || active.length > 0 || !!d?.errorCode) && (
+          <p className="mt-1 text-sm font-semibold text-amber-900">
+            {[note, ...active, d?.errorCode ? 'Fehlercode ' + d.errorCode : ''].filter(Boolean).join(' · ')}
+          </p>
         )}
-        {!!d?.errorCode && <p className="text-sm text-red-800">Fehlercode {d.errorCode}</p>}
-        {d && (
-          <details className="mt-2 text-sm">
-            <summary className="cursor-pointer py-1 text-teal-900 font-semibold">Betriebsdaten</summary>
-            <dl className="mt-1">
-              {keys.map((k) => (
-                <div key={k} className="flex justify-between">
-                  <dt>{flags[k]}</dt>
-                  <dd>{d[k] == null ? '–' : d[k] ? 'Ja' : 'Nein'}</dd>
-                </div>
-              ))}
-            </dl>
-            <p>
-              Komfort {num(d.comfortC)} · Absenkung {num(d.setbackC)}
-            </p>
-            <p>Fehlercode {d.errorCode ?? '–'}</p>
-          </details>
+        {control.device('thermostat_' + id)}
+        {open && (
+          <div className="mt-3 space-y-1 rounded-xl bg-stone-50 p-3 text-xs text-stone-700" data-details>
+            <p>Messung {date(d?.observedAt)}</p>
+            <p className={d?.batteryLow ? 'font-bold text-red-800' : ''}>Akku {percent(d?.batteryPct)}</p>
+            {control.details('thermostat_' + id)}
+            {d && (
+              <>
+                <dl>
+                  {keys.map((k) => (
+                    <div key={k} className="flex justify-between gap-2">
+                      <dt>{flags[k]}</dt>
+                      <dd>{d[k] == null ? '–' : d[k] ? 'Ja' : 'Nein'}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <p>
+                  Komfort {num(d.comfortC)} · Absenkung {num(d.setbackC)} · Fehlercode {d.errorCode ?? '–'}
+                </p>
+              </>
+            )}
+          </div>
         )}
       </article>
     );

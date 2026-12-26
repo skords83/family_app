@@ -23,15 +23,16 @@ Die App baut keine Verbindung zu Loki auf. Loki braucht nur ausgehend HTTPS zu `
 |---|---|
 | Anzeige | 13 Geräte über v1-Telemetrie (Phase 2A), 9 Thermostate zusätzlich mit Steuerstand (Soll, nächster Schaltpunkt, Sperrgrund, letzte Aktion) |
 | Vorübergehende Änderung | `setTarget` 18–23 °C in 0,5-Schritten bis zum nächsten FRITZ!-Schaltpunkt |
-| Zeitlich begrenzt | `setTarget` mit `untilAt` (1, 2, 3, 4 oder 6 Stunden, mindestens 10 min, spätestens 2 min vor dem Schaltpunkt). Loki stellt zur Endzeit den vorher beobachteten Programmwert wieder her |
+| Zeitlich begrenzt | `setTarget` mit `untilAt` (in der App 1–4 Stunden, mindestens 10 min, spätestens 2 min vor dem Schaltpunkt; Grenzen aus `shared/constants/heatingRules.json`, beim Installieren eingebettet). Loki stellt zur Endzeit den vorher beobachteten Programmwert wieder her |
 | Zurück zum Programm | `restoreProgram`: Loki setzt den vor der manuellen Änderung beobachteten Programmwert. Nur solange derselbe Schaltpunkt gilt, sonst `restore_unverified` |
 | Ferien zu Hause | Plan in Loki (Revision), werktags 08:00–08:15 Übernahme nach beobachtetem Absenken von ≥ 21 °C, Rückgabe 13:00 Wohnbereich, 13:30 Kinderzimmer, 15:00 Büro. Nie Schlafzimmer, keine Nachholung, Wochenende nach Programm. Storno gibt laufende Übernahmen sofort zurück |
-| Rückbestätigung | Erfolg nur nach Rücklesen des Sollwerts. Kein Rücklesen in 150 s: `uncertain`. Anderer Wert: `overridden` |
+| Rückbestätigung | Erfolg nur nach Rücklesen des Sollwerts durch eine Abfrage, die **nach** dem Schreiben gestartet wurde. Der Schreibknoten liest selbst zurück (siehe unten) und meldet je Abfrage den Startzeitpunkt `askedAt`; 2A-Beobachtungen zählen im Aktorbetrieb nicht als Beleg. Kein passendes Rücklesen in 150 s: `uncertain`. Fremde Änderung erst nach zwei abweichenden Beobachtungen: `overridden` |
+| Systemereignisse | `restored`, `restore_uncertain`, `restore_unverified`, `program_took_over`, `overridden` mit Bezug auf den ursprünglichen Auftrag, im Sync als `events` (höchstens 64, 26 h), im Backend genau einmal als `[heating] event` protokolliert. Kein neuer Auftrag |
 | Doppelausführung | Auftrags-ID wird vor der Ausgabe dauerhaft gespeichert (Write-ahead). Erneut angebotene IDs werden ignoriert. Aufträge, die vor dem Start des Prozesses ausgestellt wurden, werden abgelehnt |
 | Neustart Loki | Offene Schreibvorgänge werden als `uncertain` gemeldet, nie wiederholt. Plan, Revision, Journal, Übernahmen und NOTAUS überstehen den Neustart. Beschädigte Zustandsdatei: kein Sync mehr (Revision 0 würde sonst die Historie überschreiben) |
 | Verbindungsabbruch | Loki wiederholt nach 15, 30, 60 s. Ein zugestellter, aber unbestätigter Auftrag wird in der App „ungeklärt“ und sperrt, bis der Beleg nachkommt |
-| Nicht erreichbare Geräte | `offline`, `fault_or_unknown`, `protected_or_unknown` (Fenster, Boost, Urlaub, Sommer, Ein/Aus), `stale` (> 90 s) sperren das Gerät in App und Loki |
-| Elternrechte | Persönliche Eltern-PIN, Elternrolle oder gekoppeltes Wanddisplay, Origin, CSRF, eine Minute zwischen Aufträgen |
+| Nicht erreichbare Geräte | `no_data` (nach einem Neustart noch keine Beobachtung, in der App „Wird gerade abgefragt …“), `offline`, `fault_or_unknown`, `protected_or_unknown` (Fenster, Boost, Urlaub, Sommer, Ein/Aus), `stale` (> 90 s) sperren das Gerät in App und Loki |
+| Berechtigungen | Raumänderungen und „Zurück zum Programm“ für angemeldete Familienmitglieder ohne PIN; Ferien nur mit Eltern-Sitzung oder Wanddisplay und persönlicher Eltern-PIN. Immer Origin, CSRF, Idempotenz, eine Minute zwischen Aufträgen (Einzelheiten `docs/Heizung-Phase-2B.md`) |
 
 ## Sicherheitsebenen
 
@@ -59,7 +60,7 @@ Der eigene Schreibpfad:
 - begrenzt die Anmeldung auf 5 s je Anfrage und den Schreibvorgang auf 8 s.
 - fängt jeden Fehler ab: `write()` liefert immer ein Ergebnis, nie eine Ausnahme. Das Ergebnis (`sent`, `not_sent`, `unknown` mit Grund) steht im Knotenstatus und im Log. Passwort und Sitzungs-ID kommen dort nicht vor.
 
-Das Ergebnis ist nur eine Information. Ob ein Befehl als bestätigt gilt, entscheidet wie bisher die Rücklesung des Gateways: Stimmt der Sollwert, ist der Befehl `confirmed`, sonst nach 150 s `uncertain` bzw. `overridden`. Ein Schreibvorgang endet nach spätestens rund 18 s, also lange vor dieser Entscheidung.
+Das Ergebnis ist nur eine Information. Ob ein Befehl als bestätigt gilt, entscheidet die Rücklesung: Nach `sent` oder `unknown` gibt der Knoten den Schreibweg frei und fragt in derselben Sitzung `getdeviceinfos` für dieses Gerät ab, nach 0,5, 3 und 10 s, bis der Sollwert passt (höchstens drei Abfragen, je 5 s Zeitgrenze, nur lesend). Jede Antwort geht mit dem Startzeitpunkt der Abfrage (`askedAt`) an das Gateway (`topic: 'readback'`). Nur eine nach dem Schreiben gestartete Abfrage mit passendem Sollwert und unverändertem Schaltpunkt ergibt `confirmed`, sonst nach 150 s `uncertain`. Damit kann keine Abfrage, die vor dem Schreiben lief, einen Befehl bestätigen.
 
 Zugang: derselbe FRITZ!Box-Benutzer wie die vorhandene Verbindung „Fritzbox“ (Recht „Smart Home“), aber eine eigene Anmeldung je Schreibbefehl, unabhängig von deren Sitzung und Warteschlange. Ein zusätzliches FRITZ!Box-Konto ist nicht nötig: Rechte und Wirkung sind dieselben, eine zweite parallele Sitzung desselben Benutzers stört die bestehende nicht. Die Zugangsdaten liegen im vorhandenen, verschlüsselten Zugangsdatenspeicher von Node-RED (`flows_cred.json`) als Tab-Umgebungsvariablen vom Typ „Credential“, nicht im Flow, nicht in Dockhand und nicht in der Container-Umgebung:
 

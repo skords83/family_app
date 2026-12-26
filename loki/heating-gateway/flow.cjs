@@ -23,6 +23,9 @@ const id = (n) => 'fa18dec26b0000' + n.toString(16).padStart(2, '0');
 
 const WRITE_WINDOW = 15000; // an actuator message not written within 15 s is dropped
 const coreSource = () => fs.readFileSync(path.join(__dirname, 'core.js'), 'utf8');
+// The binding limits for manual changes, the same file the backend and the app use.
+const RULES_FILE = path.join(__dirname, '..', '..', 'shared', 'constants', 'heatingRules.json');
+const rulesSource = () => JSON.stringify(JSON.parse(fs.readFileSync(RULES_FILE, 'utf8')));
 const writerSource = () => fs.readFileSync(path.join(__dirname, 'fritz-write.js'), 'utf8');
 
 // "On Start" of the gateway function node: build the gateway, load the persisted state.
@@ -30,6 +33,7 @@ function initialize(stateDir = STATE_DIR) {
   return `// Generated from loki/heating-gateway (family_app repository). Do not edit here.
 const { createGateway } = (() => {
   const module = { exports: {} };
+  const HEATING_RULES = Object.freeze(${rulesSource()});
 ${coreSource()}
   return module.exports;
 })();
@@ -82,6 +86,7 @@ function save() {
 let out = { actuations: [] };
 let request = null;
 if (msg.topic === 'fritz' || msg.kind === 'fritz') out = gw.observe(msg.ain, msg.payload);
+else if (msg.topic === 'readback') out = gw.observe(msg.ain, msg.payload, msg.askedAt);
 else if (msg.topic === 'tick') { out = gw.tick(); request = out.sync; }
 else if (msg.topic === 'sync') out = gw.response(msg.statusCode, msg.payload);
 else if (msg.topic === 'halt') gw.halt();
@@ -124,8 +129,9 @@ return { deviceId: msg.deviceId, ain: msg.ain, targetC: msg.targetC, notAfter: m
 `;
 
 // FRITZ! write node. Contained: the handler returns at once, the write resolves to an outcome
-// (see fritz-write.js), the outcome goes to the node status and the log. No retry: the
-// gateway's read-back decides confirmed/uncertain exactly as before.
+// (see fritz-write.js), the outcome goes to the node status and the log. No retry. The node's
+// own read-backs (queried after the write, with their start time) go back to the gateway,
+// which decides confirmed/uncertain from them.
 const writerInit = () => `// Generated from loki/heating-gateway (family_app repository). Do not edit here.
 const { createWriter } = (() => {
   const module = { exports: {} };
@@ -157,6 +163,7 @@ writer
     node.status({ fill: r.outcome === 'sent' ? 'green' : r.outcome === 'not_sent' ? 'yellow' : 'red', shape: 'dot', text });
     if (r.outcome === 'sent') node.log('FRITZ! ' + text);
     else node.warn('FRITZ! ' + text + ' – keine Wiederholung, die Rückmessung entscheidet');
+    for (const b of r.readbacks || []) node.send({ topic: 'readback', ain: msg.ain, payload: b.payload, askedAt: b.askedAt });
   })
   .catch(() => {});
 return null;
@@ -330,7 +337,7 @@ function nodes({ actuator = false, stateDir = STATE_DIR, fritzUrl = '' } = {}) {
       z: TAB,
       name: 'FRITZ! Sollwert schreiben',
       func: writerCode,
-      outputs: 0,
+      outputs: 1,
       timeout: 0,
       noerr: 0,
       initialize: writerInit(),
@@ -341,7 +348,7 @@ function nodes({ actuator = false, stateDir = STATE_DIR, fritzUrl = '' } = {}) {
         { var: 'crypto', module: 'crypto' },
       ],
       ...at(880, 220),
-      wires: [],
+      wires: [[id(4)]],
     });
   // In the Phase 2A tab: forwards the existing getDevice messages to this tab.
   const link = {
@@ -358,4 +365,4 @@ function nodes({ actuator = false, stateDir = STATE_DIR, fritzUrl = '' } = {}) {
   return { tab: list, link };
 }
 
-module.exports = { nodes, TAB, PHASE_2A_TAB, PHASE_2A_GETDEVICE, FRITZ_API, LINK_OUT, STATE_DIR };
+module.exports = { nodes, TAB, PHASE_2A_TAB, PHASE_2A_GETDEVICE, FRITZ_API, LINK_OUT, STATE_DIR, RULES_FILE };
