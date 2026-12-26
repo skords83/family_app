@@ -400,7 +400,7 @@ export default function TimetablePage() {
         <div className="flex items-center justify-between mb-4">
           <div>
             {saving && (
-              <span className="text-[11px] font-sans" style={{ color: '#a09d99' }}>
+              <span className="text-[11px] font-sans" style={{ color: 'var(--family-text3)' }}>
                 Speichern…
               </span>
             )}
@@ -409,9 +409,9 @@ export default function TimetablePage() {
             onClick={() => setShowLegend(v => !v)}
             className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-sans transition-all"
             style={{
-              background: showLegend ? '#1a1814' : '#fff',
-              color: showLegend ? '#fff' : '#6b6760',
-              border: '0.5px solid rgba(0,0,0,0.1)',
+              background: showLegend ? 'var(--family-accent)' : 'var(--family-surface)',
+              color: showLegend ? '#fff' : 'var(--family-text2)',
+              border: '0.5px solid var(--family-line)',
             }}
           >
             <i className="ti ti-palette" style={{ fontSize: 15 }} />
@@ -420,8 +420,8 @@ export default function TimetablePage() {
               <span
                 className="ml-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium"
                 style={{
-                  background: showLegend ? 'rgba(255,255,255,0.2)' : '#f0ede8',
-                  color: showLegend ? '#fff' : '#6b6760',
+                  background: showLegend ? 'rgba(255,255,255,0.2)' : 'var(--family-surface2)',
+                  color: showLegend ? '#fff' : 'var(--family-text2)',
                 }}
               >
                 {allSubjects.length}
@@ -434,11 +434,11 @@ export default function TimetablePage() {
         {showLegend && allSubjects.length > 0 && (
           <div
             className="mb-4 rounded-2xl p-4"
-            style={{ background: '#fff', border: '0.5px solid rgba(0,0,0,0.07)' }}
+            style={{ background: 'var(--family-surface)', border: '0.5px solid var(--family-line)' }}
           >
             <p
               className="text-[11px] font-sans font-semibold uppercase tracking-wider mb-3"
-              style={{ color: '#a09d99' }}
+              style={{ color: 'var(--family-text3)' }}
             >
               Fachfarben
             </p>
@@ -452,15 +452,15 @@ export default function TimetablePage() {
                       <div
                         className="rounded-xl p-2 shadow-md"
                         style={{
-                          background: '#fff',
-                          border: '0.5px solid rgba(0,0,0,0.1)',
+                          background: 'var(--family-surface)',
+                          border: '0.5px solid var(--family-line)',
                           zIndex: 10,
                           position: 'relative',
                         }}
                       >
                         <div
                           className="text-xs font-sans font-medium mb-2"
-                          style={{ color: '#1a1814' }}
+                          style={{ color: 'var(--family-text)' }}
                         >
                           {subject}
                         </div>
@@ -484,7 +484,7 @@ export default function TimetablePage() {
                         <button
                           onClick={() => setLegendEditSubject(null)}
                           className="mt-2 text-[10px] font-sans"
-                          style={{ color: '#a09d99' }}
+                          style={{ color: 'var(--family-text3)' }}
                         >
                           Schließen
                         </button>
@@ -518,9 +518,9 @@ export default function TimetablePage() {
                 onClick={() => setActiveId(u.id)}
                 className="flex items-center gap-2 px-4 py-2 rounded-full text-sm font-sans font-medium transition-all"
                 style={{
-                  background: activeId === u.id ? u.color : '#fff',
-                  color: activeId === u.id ? '#fff' : '#6b6760',
-                  border: '0.5px solid rgba(0,0,0,0.1)',
+                  background: activeId === u.id ? u.color : 'var(--family-surface)',
+                  color: activeId === u.id ? '#fff' : 'var(--family-text2)',
+                  border: '0.5px solid var(--family-line)',
                 }}
               >
                 {u.photo ? (
@@ -541,13 +541,13 @@ export default function TimetablePage() {
         {/* Content area */}
         {loading ? (
           <div className="flex items-center justify-center h-48">
-            <span className="text-sm font-sans" style={{ color: '#a09d99' }}>
+            <span className="text-sm font-sans" style={{ color: 'var(--family-text3)' }}>
               Lade Stundenpläne…
             </span>
           </div>
         ) : users.length === 0 ? (
           <div className="flex items-center justify-center h-48">
-            <span className="text-sm font-sans" style={{ color: '#a09d99' }}>
+            <span className="text-sm font-sans" style={{ color: 'var(--family-text3)' }}>
               Keine Kinder angelegt.
             </span>
           </div>
@@ -555,20 +555,20 @@ export default function TimetablePage() {
           /* ---- Timetable grid ---- */
           <div
             className="rounded-2xl overflow-hidden"
-            style={{ border: '0.5px solid rgba(0,0,0,0.07)', background: '#fff' }}
+            style={{ border: '0.5px solid var(--family-line)', background: 'var(--family-surface)' }}
           >
             {/* Header row */}
             <div
               className="grid"
               style={{
                 gridTemplateColumns: '90px repeat(5, 1fr)',
-                borderBottom: '0.5px solid rgba(0,0,0,0.07)',
+                borderBottom: '0.5px solid var(--family-line)',
               }}
             >
               <div
                 style={{
-                  borderRight: '0.5px solid rgba(0,0,0,0.07)',
-                  background: '#fafaf9',
+                  borderRight: '0.5px solid var(--family-line)',
+                  background: 'var(--family-surface2)',
                 }}
               />
               {DAYS.map((day, di) => (
@@ -576,13 +576,13 @@ export default function TimetablePage() {
                   key={day}
                   className="py-3 flex items-center justify-center"
                   style={{
-                    borderRight: di < 4 ? '0.5px solid rgba(0,0,0,0.07)' : 'none',
-                    background: '#fafaf9',
+                    borderRight: di < 4 ? '0.5px solid var(--family-line)' : 'none',
+                    background: 'var(--family-surface2)',
                   }}
                 >
                   <span
                     className="text-[11px] font-sans font-semibold uppercase tracking-wider"
-                    style={{ color: '#a09d99' }}
+                    style={{ color: 'var(--family-text3)' }}
                   >
                     {day}
                   </span>
@@ -604,7 +604,7 @@ export default function TimetablePage() {
                     gridTemplateColumns: '90px repeat(5, 1fr)',
                     borderBottom:
                       si < SLOTS.length - 1
-                        ? '0.5px solid rgba(0,0,0,0.07)'
+                        ? '0.5px solid var(--family-line)'
                         : 'none',
                   }}
                 >
@@ -612,13 +612,13 @@ export default function TimetablePage() {
                   <div
                     className="px-2 py-2 flex items-center justify-end"
                     style={{
-                      borderRight: '0.5px solid rgba(0,0,0,0.07)',
-                      background: '#fafaf9',
+                      borderRight: '0.5px solid var(--family-line)',
+                      background: 'var(--family-surface2)',
                     }}
                   >
                     <span
                       className="text-[10px] font-sans text-right leading-tight"
-                      style={{ color: '#a09d99' }}
+                      style={{ color: 'var(--family-text3)' }}
                     >
                       {slotLabel}
                     </span>
@@ -643,7 +643,7 @@ export default function TimetablePage() {
                           className="relative p-1.5 text-left group"
                           style={{
                             borderRight:
-                              di < 4 ? '0.5px solid rgba(0,0,0,0.07)' : 'none',
+                              di < 4 ? '0.5px solid var(--family-line)' : 'none',
                             minHeight: 44,
                           }}
                         >
@@ -668,7 +668,7 @@ export default function TimetablePage() {
                         className="relative p-1.5 text-left transition-all group"
                         style={{
                           borderRight:
-                            di < 4 ? '0.5px solid rgba(0,0,0,0.07)' : 'none',
+                            di < 4 ? '0.5px solid var(--family-line)' : 'none',
                           minHeight: isTopOfMerge ? 44 : 44,
                         }}
                       >
@@ -693,11 +693,11 @@ export default function TimetablePage() {
                         ) : (
                           <div
                             className="w-full h-full rounded-lg flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
-                            style={{ background: '#f0ede8' }}
+                            style={{ background: 'var(--family-surface2)' }}
                           >
                             <i
                               className="ti ti-plus"
-                              style={{ fontSize: 14, color: '#a09d99' }}
+                              style={{ fontSize: 14, color: 'var(--family-text3)' }}
                             />
                           </div>
                         )}
@@ -720,10 +720,10 @@ export default function TimetablePage() {
             if (e.target === e.currentTarget) setEditing(null);
           }}
         >
-          <div className="rounded-2xl p-6 w-80 shadow-xl" style={{ background: '#fff' }}>
+          <div className="rounded-2xl p-6 w-80 shadow-xl" style={{ background: 'var(--family-surface)' }}>
             <div
               className="text-base font-sans font-medium mb-4"
-              style={{ color: '#1a1814' }}
+              style={{ color: 'var(--family-text)' }}
             >
               {editing.day} · {SLOT_LABELS[editing.slot]} Stunde
             </div>
@@ -731,7 +731,7 @@ export default function TimetablePage() {
             {/* Subject input */}
             <label
               className="text-[11px] font-sans font-semibold uppercase tracking-wider block mb-1.5"
-              style={{ color: '#a09d99' }}
+              style={{ color: 'var(--family-text3)' }}
             >
               Fach
             </label>
@@ -744,9 +744,9 @@ export default function TimetablePage() {
               placeholder="z.B. Englisch"
               className="w-full rounded-xl px-3 py-2.5 text-sm font-sans outline-none mb-2"
               style={{
-                background: '#f5f3f0',
-                color: '#1a1814',
-                border: '0.5px solid rgba(0,0,0,0.1)',
+                background: 'var(--family-surface2)',
+                color: 'var(--family-text)',
+                border: '0.5px solid var(--family-line)',
               }}
             />
 
@@ -761,8 +761,8 @@ export default function TimetablePage() {
                       onClick={() => selectSuggestion(s)}
                       className="px-2 py-1 rounded-lg text-[11px] font-sans font-medium transition-all hover:opacity-80"
                       style={{
-                        background: sc?.bg ?? '#f0ede8',
-                        color: sc?.fg ?? '#6b6760',
+                        background: sc?.bg ?? 'var(--family-surface2)',
+                        color: sc?.fg ?? 'var(--family-text2)',
                       }}
                     >
                       {s}
@@ -775,7 +775,7 @@ export default function TimetablePage() {
             {/* Color picker */}
             <label
               className="text-[11px] font-sans font-semibold uppercase tracking-wider block mb-2"
-              style={{ color: '#a09d99' }}
+              style={{ color: 'var(--family-text3)' }}
             >
               Farbe
             </label>
@@ -806,14 +806,14 @@ export default function TimetablePage() {
                 <span
                   className="w-5 h-5 rounded flex items-center justify-center text-xs transition-all"
                   style={{
-                    background: fillBoth ? '#1a1814' : '#f0ede8',
+                    background: fillBoth ? 'var(--family-accent)' : 'var(--family-surface2)',
                     color: fillBoth ? '#fff' : 'transparent',
-                    border: '0.5px solid rgba(0,0,0,0.15)',
+                    border: '0.5px solid var(--family-line)',
                   }}
                 >
                   ✓
                 </span>
-                <span className="text-xs font-sans" style={{ color: '#6b6760' }}>
+                <span className="text-xs font-sans" style={{ color: 'var(--family-text2)' }}>
                   Auch 2. Stunde (HU-Block)
                 </span>
               </label>
@@ -839,7 +839,7 @@ export default function TimetablePage() {
               <button
                 onClick={deleteLesson}
                 className="flex-1 py-2.5 rounded-xl text-sm font-sans transition-all"
-                style={{ background: '#f5f3f0', color: '#6b6760' }}
+                style={{ background: 'var(--family-surface2)', color: 'var(--family-text2)' }}
               >
                 Löschen
               </button>
@@ -847,7 +847,7 @@ export default function TimetablePage() {
                 onClick={saveLesson}
                 disabled={saving}
                 className="flex-1 py-2.5 rounded-xl text-sm font-sans font-medium transition-all"
-                style={{ background: saving ? '#ccc' : '#1a1814', color: '#fff' }}
+                style={{ background: saving ? '#ccc' : 'var(--family-accent)', color: '#fff' }}
               >
                 {saving ? 'Speichern…' : 'Speichern'}
               </button>

@@ -84,7 +84,7 @@ export default function TaskColumns({ users, tasks, onComplete, compact = false 
                 )}
                 <div className="flex-1 min-w-0">
                   <p className="font-semibold font-sans text-sm truncate" style={{ color: user.color }}>{user.name}</p>
-                  <p className="text-xs font-sans" style={{ color: '#a09d99' }}>{completedCount}/{visibleTotal} erledigt</p>
+                  <p className="text-xs font-sans" style={{ color: 'var(--family-text3)' }}>{completedCount}/{visibleTotal} erledigt</p>
                 </div>
               </Link>
               <span className="text-xs font-sans font-bold px-2 py-0.5 rounded-full flex-shrink-0 flex items-center gap-1" style={{ color: user.color, background: `${user.color}18` }}>
@@ -110,7 +110,7 @@ export default function TaskColumns({ users, tasks, onComplete, compact = false 
                 <TaskCard key={task.id} task={task} userColor={user.color} compact={compact} />
               ))}
               {userTasks.length === 0 && (
-                <p className="text-xs font-sans text-center py-3" style={{ color: '#a09d99' }}>Keine Aufgaben</p>
+                <p className="text-xs font-sans text-center py-3" style={{ color: 'var(--family-text3)' }}>Keine Aufgaben</p>
               )}
             </div>
           </div>

@@ -81,7 +81,7 @@ export default function LoginPage() {
       >
         <i
           className={`ti ti-nfc text-5xl ${claiming ? 'animate-pulse' : ''}`}
-          style={{ color: 'var(--family-accent)' }}
+          style={{ color: 'var(--family-accent-text)' }}
         />
       </div>
 
@@ -90,7 +90,7 @@ export default function LoginPage() {
         {claiming ? 'Anmeldung läuft …' : 'Bitte NFC-Tag an den Leser halten'}
       </p>
 
-      {error && <p className="text-sm mb-6" style={{ color: 'var(--family-accent)' }}>{error}</p>}
+      {error && <p className="text-sm mb-6" style={{ color: 'var(--family-accent-text)' }}>{error}</p>}
 
       <button
         onClick={() => setShowPinModal(true)}

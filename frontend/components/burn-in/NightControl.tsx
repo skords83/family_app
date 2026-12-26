@@ -84,7 +84,7 @@ export function NightControl() {
           height: 44,
           flexShrink: 0,
           borderRadius: 12,
-          background: mode === 'auto' ? '#38332f' : '#ffe6ad',
+          background: mode === 'auto' ? '#50574a' : '#ffe6ad',
           color: mode === 'auto' ? '#fff' : '#583607',
         }}
       >
@@ -128,7 +128,7 @@ export function NightControl() {
             onClick={() => change(id)}
             aria-pressed={mode === id}
             className="block rounded-xl p-3 w-full text-left mb-2 border"
-            style={{ background: mode === id ? '#fff0d6' : 'white' }}
+            style={{ background: mode === id ? 'var(--family-warm-strong)' : 'var(--family-surface)' }}
           >
             <strong>
               {title}

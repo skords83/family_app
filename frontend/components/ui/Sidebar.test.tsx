@@ -1,5 +1,5 @@
-import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import Sidebar from './Sidebar';
 
 let pathname = '/';
@@ -10,7 +10,14 @@ vi.mock('next/link', () => ({
     <a href={href} {...rest}>{children}</a>
   ),
 }));
-afterEach(cleanup);
+beforeEach(() => {
+  pathname = '/';
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => [
+    { id: 'p1', name: 'Eltern 1', role: 'parent', avatar: '👩', color: '#789b88' },
+    { id: 'c1', name: 'Kind', role: 'child', avatar: '🐻', color: '#ab9872' },
+  ] })));
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 it('shows the meal plan with the Lucide knife-and-fork icon at the size of the other icons', () => {
   render(<Sidebar />);
@@ -63,4 +70,18 @@ it('keeps the same box, hover base and active state for the heating entry', () =
   expect(heating.style.background).toBe('rgba(255, 255, 255, 0.13)');
   expect(calendar.style.color).toBe('rgba(255, 255, 255, 0.6)');
   pathname = '/';
+});
+
+it('keeps the same family navigation and parent shortcuts on every page, including route changes', async () => {
+  const { rerender } = render(<Sidebar />);
+  const parent = await screen.findByRole('link', { name: 'Eltern 1 · Profil' });
+  expect(parent.getAttribute('href')).toBe('/user?id=p1');
+  expect(screen.queryByRole('link', { name: 'Kind · Profil' })).toBeNull();
+  for (const route of ['/calendar', '/timetable', '/meals', '/shopping', '/heating', '/weather', '/user', '/members', '/admin']) {
+    pathname = route;
+    rerender(<Sidebar />);
+    expect(screen.getByRole('navigation', { name: 'Hauptnavigation' }).classList.contains('family-sidebar')).toBe(true);
+    expect(screen.getByRole('link', { name: 'Eltern 1 · Profil' })).toBe(parent);
+  }
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
 });

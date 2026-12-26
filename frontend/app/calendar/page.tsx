@@ -137,10 +137,10 @@ function NewEventModal({
     width: '100%',
     padding: '8px 12px',
     borderRadius: 8,
-    border: '0.5px solid rgba(0,0,0,0.15)',
-    background: '#f7f4f0',
+    border: '0.5px solid var(--family-line)',
+    background: 'var(--family-surface2)',
     fontSize: 14,
-    color: '#1a1814',
+    color: 'var(--family-text)',
     outline: 'none',
     fontFamily: 'Inter, sans-serif',
   };
@@ -152,14 +152,14 @@ function NewEventModal({
       onClick={e => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div className="rounded-2xl p-6 w-full max-w-sm flex flex-col gap-4"
-        style={{ background: '#fff', boxShadow: '0 8px 40px rgba(0,0,0,0.15)' }}>
+        style={{ background: 'var(--family-surface)', boxShadow: '0 8px 40px rgba(0,0,0,0.15)' }}>
 
         {/* Header */}
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-semibold font-sans" style={{ color: '#1a1814' }}>
+          <h2 className="text-base font-semibold font-sans" style={{ color: 'var(--family-text)' }}>
             Neuer Termin
           </h2>
-          <button onClick={onClose} className="w-7 h-7 rounded-lg flex items-center justify-center transition-all hover:bg-black/5" style={{ color: '#a09d99' }} aria-label="Schließen">
+          <button onClick={onClose} className="w-7 h-7 rounded-lg flex items-center justify-center transition-all hover:bg-black/5" style={{ color: 'var(--family-text3)' }} aria-label="Schließen">
             <i className="ti ti-x" style={{ fontSize: 16 }} />
           </button>
         </div>
@@ -187,7 +187,7 @@ function NewEventModal({
           <div
             onClick={() => setAllDay(v => !v)}
             className="w-9 h-5 rounded-full transition-colors flex-shrink-0"
-            style={{ background: allDay ? '#e85d3a' : '#d1cdc8', position: 'relative', cursor: 'pointer' }}
+            style={{ background: allDay ? 'var(--family-accent)' : '#d1cdc8', position: 'relative', cursor: 'pointer' }}
           >
             <div style={{
               position: 'absolute', top: 2, left: allDay ? 18 : 2,
@@ -195,21 +195,21 @@ function NewEventModal({
               transition: 'left 0.15s',
             }} />
           </div>
-          <span className="text-sm font-sans" style={{ color: '#6b6760' }}>Ganztags</span>
+          <span className="text-sm font-sans" style={{ color: 'var(--family-text2)' }}>Ganztags</span>
         </label>
 
         {/* Zeiten */}
         {!allDay && (
           <div className="flex gap-2 items-center">
             <input type="time" value={startTime} onChange={e => setStartTime(e.target.value)} style={{ ...inputStyle, width: '50%' }} />
-            <span style={{ color: '#a09d99', fontSize: 12 }}>–</span>
+            <span style={{ color: 'var(--family-text3)', fontSize: 12 }}>–</span>
             <input type="time" value={endTime} onChange={e => setEndTime(e.target.value)} style={{ ...inputStyle, width: '50%' }} />
           </div>
         )}
 
         {/* Kalender-Auswahl */}
         <div className="flex flex-col gap-1.5">
-          <span className="text-[10px] font-semibold uppercase tracking-wider font-sans" style={{ color: '#a09d99' }}>Kalender</span>
+          <span className="text-[10px] font-semibold uppercase tracking-wider font-sans" style={{ color: 'var(--family-text3)' }}>Kalender</span>
           <div className="flex flex-col gap-1">
             {calendars.map(cal => (
               <button
@@ -222,7 +222,7 @@ function NewEventModal({
                 }}
               >
                 <span style={{ width: 8, height: 8, borderRadius: '50%', background: cal.color, flexShrink: 0, display: 'inline-block' }} />
-                <span className="text-sm font-sans" style={{ color: '#1a1814' }}>{cal.name}</span>
+                <span className="text-sm font-sans" style={{ color: 'var(--family-text)' }}>{cal.name}</span>
                 {calendarUrl === cal.url && (
                   <i className="ti ti-check ml-auto" style={{ fontSize: 14, color: cal.color }} aria-hidden="true" />
                 )}
@@ -232,14 +232,14 @@ function NewEventModal({
         </div>
 
         {/* Fehler */}
-        {error && <p className="text-xs font-sans" style={{ color: '#e85d3a' }}>{error}</p>}
+        {error && <p className="text-xs font-sans" style={{ color: 'var(--family-danger)' }}>{error}</p>}
 
         {/* Buttons */}
         <div className="flex gap-2 pt-1">
           <button
             onClick={onClose}
             className="flex-1 py-2 rounded-xl text-sm font-sans transition-all hover:bg-black/5"
-            style={{ border: '0.5px solid rgba(0,0,0,0.12)', color: '#6b6760' }}
+            style={{ border: '0.5px solid var(--family-line)', color: 'var(--family-text2)' }}
           >
             Abbrechen
           </button>
@@ -247,7 +247,7 @@ function NewEventModal({
             onClick={handleSave}
             disabled={saving}
             className="flex-1 py-2 rounded-xl text-sm font-sans font-medium transition-all"
-            style={{ background: saving ? '#ccc' : '#e85d3a', color: '#fff', border: 'none', cursor: saving ? 'not-allowed' : 'pointer' }}
+            style={{ background: saving ? '#ccc' : 'var(--family-accent)', color: '#fff', border: 'none', cursor: saving ? 'not-allowed' : 'pointer' }}
           >
             {saving ? 'Speichern…' : 'Speichern'}
           </button>
@@ -402,7 +402,7 @@ export default function CalendarPage() {
   const showNowLine = nowTopPx !== null && nowTopPx >= 0 && nowTopPx <= HOURS * slotH && todayIndex >= 0;
 
   // Wochenend-Spalten deutlich aber harmonisch abheben (Sa = 6, So = 0)
-  const weekendBg = '#f0ead7';
+  const weekendBg = 'var(--family-weekend)';
 
   return (
     <div className="flex flex-col h-full">
@@ -422,22 +422,22 @@ export default function CalendarPage() {
         <button
           onClick={() => setWeekOffset(w => w - 1)}
           className="w-8 h-8 rounded-lg flex items-center justify-center transition-all hover:bg-black/5"
-          style={{ border: '0.5px solid rgba(0,0,0,0.12)' }}
+          style={{ border: '0.5px solid var(--family-line)' }}
           aria-label="Vorherige Woche"
-        ><i className="ti ti-chevron-left" style={{ fontSize: 16, color: '#6b6760' }} /></button>
+        ><i className="ti ti-chevron-left" style={{ fontSize: 16, color: 'var(--family-text2)' }} /></button>
         <button
           onClick={() => setWeekOffset(w => w + 1)}
           className="w-8 h-8 rounded-lg flex items-center justify-center transition-all hover:bg-black/5"
-          style={{ border: '0.5px solid rgba(0,0,0,0.12)' }}
+          style={{ border: '0.5px solid var(--family-line)' }}
           aria-label="Nächste Woche"
-        ><i className="ti ti-chevron-right" style={{ fontSize: 16, color: '#6b6760' }} /></button>
-        <span className="text-sm font-medium font-sans" style={{ color: '#1a1814', minWidth: 200 }}>
+        ><i className="ti ti-chevron-right" style={{ fontSize: 16, color: 'var(--family-text2)' }} /></button>
+        <span className="text-sm font-medium font-sans" style={{ color: 'var(--family-text)', minWidth: 200 }}>
           {weekLabel}
         </span>
         <button
           onClick={() => setWeekOffset(0)}
           className="px-3 py-1 rounded-lg text-xs font-sans transition-all hover:bg-black/5"
-          style={{ border: '0.5px solid rgba(0,0,0,0.12)', color: '#6b6760' }}
+          style={{ border: '0.5px solid var(--family-line)', color: 'var(--family-text2)' }}
         >
           Heute
         </button>
@@ -445,7 +445,7 @@ export default function CalendarPage() {
         <button
           onClick={() => openModal()}
           className="ml-auto px-4 py-1.5 rounded-lg text-xs font-sans font-medium transition-all hover:opacity-90 flex items-center gap-1.5"
-          style={{ background: '#e85d3a', color: '#fff', border: 'none' }}
+          style={{ background: 'var(--family-accent)', color: '#fff', border: 'none' }}
         >
           <i className="ti ti-plus" style={{ fontSize: 13 }} aria-hidden="true" /> Termin
         </button>
@@ -454,10 +454,10 @@ export default function CalendarPage() {
       {/* Calendar grid */}
       <div
         className="flex-1 overflow-hidden rounded-2xl flex flex-col min-h-0"
-        style={{ background: '#fff', border: '0.5px solid rgba(0,0,0,0.07)' }}
+        style={{ background: 'var(--family-surface)', border: '0.5px solid var(--family-line)' }}
       >
         {/* Day headers */}
-        <div className="grid flex-shrink-0" style={{ gridTemplateColumns: '56px repeat(7, 1fr)', borderBottom: '0.5px solid rgba(0,0,0,0.07)' }}>
+        <div className="grid flex-shrink-0" style={{ gridTemplateColumns: '56px repeat(7, 1fr)', borderBottom: '0.5px solid var(--family-line)' }}>
           <div />
           {days.map(d => {
             const isToday = d.getTime() === today.getTime();
@@ -467,16 +467,16 @@ export default function CalendarPage() {
                 key={d.toISOString()}
                 className="py-2 text-center cursor-pointer hover:bg-black/[0.02] transition-colors"
                 style={{
-                  borderRight: '0.5px solid rgba(0,0,0,0.07)',
+                  borderRight: '0.5px solid var(--family-line)',
                   background: isWeekend ? weekendBg : undefined,
                 }}
                 onClick={() => openModal(d)}
               >
-                <div className="text-[10px] font-sans font-semibold uppercase tracking-wide" style={{ color: isToday ? '#e85d3a' : '#7a7874' }}>
+                <div className="text-[10px] font-sans font-semibold uppercase tracking-wide" style={{ color: isToday ? 'var(--family-accent-text)' : 'var(--family-text2)' }}>
                   {DAYS_SHORT[d.getDay()]}
                 </div>
                 <div className={`text-lg font-[Georgia] mt-0.5 mx-auto leading-tight ${isToday ? 'w-8 h-8 rounded-full flex items-center justify-center text-white' : ''}`}
-                  style={isToday ? { background: '#e85d3a' } : { color: '#1a1814' }}>
+                  style={isToday ? { background: 'var(--family-accent)' } : { color: 'var(--family-text)' }}>
                   {d.getDate()}
                 </div>
               </div>
@@ -489,13 +489,13 @@ export default function CalendarPage() {
           className="grid flex-shrink-0"
           style={{
             gridTemplateColumns: '56px repeat(7, 1fr)',
-            borderBottom: '0.5px solid rgba(0,0,0,0.07)',
+            borderBottom: '0.5px solid var(--family-line)',
             minHeight: 28,
-            background: '#fafaf9',
+            background: 'var(--family-surface2)',
           }}
         >
           <div className="flex items-center justify-end pr-2">
-            <span className="text-[9px] font-sans" style={{ color: '#7a7874' }}>ganztags</span>
+            <span className="text-[9px] font-sans" style={{ color: 'var(--family-text2)' }}>ganztags</span>
           </div>
           {days.map(d => {
             const isWeekend = d.getDay() === 0 || d.getDay() === 6;
@@ -504,7 +504,7 @@ export default function CalendarPage() {
                 key={d.toISOString()}
                 className="p-0.5"
                 style={{
-                  borderRight: '0.5px solid rgba(0,0,0,0.07)',
+                  borderRight: '0.5px solid var(--family-line)',
                   background: isWeekend ? weekendBg : undefined,
                 }}
               >
@@ -514,7 +514,8 @@ export default function CalendarPage() {
                     className="text-[11px] font-sans font-medium rounded px-1.5 py-0.5 mb-0.5 truncate"
                     style={{
                       background: `${ev.color ?? '#6366f1'}38`,
-                      color: ev.color ?? '#6366f1',
+                      color: 'var(--family-text)',
+                      borderLeft: '3px solid ' + (ev.color ?? '#6366f1'),
                     }}
                   >
                     {ev.title}
@@ -533,9 +534,9 @@ export default function CalendarPage() {
               <div
                 key={i}
                 className="flex-shrink-0 flex items-start justify-end pr-2 pt-0.5"
-                style={{ height: slotH, borderBottom: '0.5px solid rgba(0,0,0,0.07)' }}
+                style={{ height: slotH, borderBottom: '0.5px solid var(--family-line)' }}
               >
-                <span className="text-[10px] font-sans" style={{ color: '#7a7874' }}>{START_H + i}:00</span>
+                <span className="text-[10px] font-sans" style={{ color: 'var(--family-text2)' }}>{START_H + i}:00</span>
               </div>
             ))}
           </div>
@@ -549,7 +550,7 @@ export default function CalendarPage() {
                 key={d.toISOString()}
                 className="relative"
                 style={{
-                  borderRight: '0.5px solid rgba(0,0,0,0.07)',
+                  borderRight: '0.5px solid var(--family-line)',
                   background: isWeekend ? weekendBg : undefined,
                 }}
               >
@@ -559,7 +560,7 @@ export default function CalendarPage() {
                     key={i}
                     style={{
                       height: slotH,
-                      borderBottom: '0.5px solid rgba(0,0,0,0.07)',
+                      borderBottom: '0.5px solid var(--family-line)',
                       backgroundImage: 'linear-gradient(to bottom, transparent calc(50% - 0.5px), rgba(0,0,0,0.035) calc(50% - 0.5px), rgba(0,0,0,0.035) 50%, transparent 50%)',
                     }}
                   />
@@ -580,7 +581,7 @@ export default function CalendarPage() {
                         className="font-semibold font-sans"
                         style={{
                           fontSize: 11,
-                          color: evColor,
+                          color: 'var(--family-text)',
                           lineHeight: 1.15,
                           ...(tier === 'full' ? {
                             display: '-webkit-box',
@@ -602,7 +603,7 @@ export default function CalendarPage() {
                         className="font-sans"
                         style={{
                           fontSize: 10,
-                          color: '#5f5e5a',
+                          color: 'var(--family-text2)',
                           marginTop: 1,
                           whiteSpace: 'nowrap',
                           overflow: 'hidden',
@@ -624,7 +625,7 @@ export default function CalendarPage() {
                       left: 0,
                       right: 0,
                       height: 0,
-                      borderTop: '1.5px solid #e85d3a',
+                      borderTop: '1.5px solid var(--family-accent-text)',
                       zIndex: 3,
                       pointerEvents: 'none',
                     }}
@@ -638,7 +639,7 @@ export default function CalendarPage() {
                         width: 9,
                         height: 9,
                         borderRadius: '50%',
-                        background: '#e85d3a',
+                        background: 'var(--family-accent-text)',
                       }}
                     />
                   </div>

@@ -8,8 +8,8 @@ export interface ApplianceNotification {
 }
 
 const LABELS: Record<ApplianceNotification['appliance'], { icon: string; text: string; color: string; bg: string }> = {
-  washer: { icon: 'ti-wash', text: 'Waschmaschine fertig!', color: '#4a9eed', bg: '#f0f7ff' },
-  dryer:  { icon: 'ti-wind', text: 'Trockner fertig!', color: '#e85d3a', bg: '#fff5f3' },
+  washer: { icon: 'ti-wash', text: 'Waschmaschine fertig!', color: 'var(--family-info-text)', bg: 'var(--family-info)' },
+  dryer:  { icon: 'ti-wind', text: 'Trockner fertig!', color: 'var(--family-danger)', bg: 'var(--family-bad)' },
 };
 
 const AUTO_DISMISS_MS = 30_000;

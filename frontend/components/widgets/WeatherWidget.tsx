@@ -29,13 +29,13 @@ interface WeatherWidgetProps {
 
 function getWeatherIcon(code: number): { icon: string; color: string } {
   if (code === 0) return { icon: 'ti-sun', color: '#e0a020' };
-  if (code <= 3) return { icon: 'ti-cloud', color: '#6b6760' };
-  if (code <= 48) return { icon: 'ti-cloud-fog', color: '#a09d99' };
+  if (code <= 3) return { icon: 'ti-cloud', color: 'var(--family-text2)' };
+  if (code <= 48) return { icon: 'ti-cloud-fog', color: 'var(--family-text3)' };
   if (code <= 67) return { icon: 'ti-cloud-rain', color: '#378ADD' };
   if (code <= 77) return { icon: 'ti-snowflake', color: '#93c5fd' };
   if (code <= 82) return { icon: 'ti-cloud-rain', color: '#378ADD' };
   if (code <= 99) return { icon: 'ti-cloud-storm', color: '#378ADD' };
-  return { icon: 'ti-temperature', color: '#a09d99' };
+  return { icon: 'ti-temperature', color: 'var(--family-text3)' };
 }
 
 function getWeatherDesc(code: number): string {
@@ -118,23 +118,23 @@ export default function WeatherWidget({ data, degraded, fetched_at, loading, var
   // KARTEN-VARIANTE (unverändert) — z.B. für eine Wetter-Unterseite
   // ─────────────────────────────────────────────────────────
   const card = {
-    background: '#fff',
-    border: '0.5px solid rgba(0,0,0,0.07)',
+    background: 'var(--family-surface)',
+    border: '0.5px solid var(--family-line)',
     borderRadius: 16,
     padding: 18,
   };
 
   if (loading) return (
     <div style={{ ...card, height: 180 }} className="animate-pulse">
-      <div style={{ background: '#e8e4de', borderRadius: 6, height: 14, width: 96, marginBottom: 12 }} />
-      <div style={{ background: '#e8e4de', borderRadius: 6, height: 48, width: 128, marginBottom: 12 }} />
-      <div style={{ background: '#e8e4de', borderRadius: 6, height: 14 }} />
+      <div style={{ background: 'var(--family-surface3)', borderRadius: 6, height: 14, width: 96, marginBottom: 12 }} />
+      <div style={{ background: 'var(--family-surface3)', borderRadius: 6, height: 48, width: 128, marginBottom: 12 }} />
+      <div style={{ background: 'var(--family-surface3)', borderRadius: 6, height: 14 }} />
     </div>
   );
 
   if (!data) return (
     <div style={{ ...card, height: 180, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <p className="text-sm font-sans" style={{ color: '#a09d99' }}>Wetterdaten nicht verfügbar</p>
+      <p className="text-sm font-sans" style={{ color: 'var(--family-text3)' }}>Wetterdaten nicht verfügbar</p>
     </div>
   );
 
@@ -144,7 +144,7 @@ export default function WeatherWidget({ data, degraded, fetched_at, loading, var
       <div className="flex items-center justify-between mb-3">
         <h3
           className="text-[10px] font-sans font-semibold uppercase tracking-wider"
-          style={{ color: '#a09d99' }}
+          style={{ color: 'var(--family-text3)' }}
         >
           Wetter
         </h3>
@@ -161,7 +161,7 @@ export default function WeatherWidget({ data, degraded, fetched_at, loading, var
                   display: 'inline-block',
                 }}
               />
-              <span className="text-[10px] font-sans" style={{ color: '#a09d99' }}>
+              <span className="text-[10px] font-sans" style={{ color: 'var(--family-text3)' }}>
                 {degraded ? (fetched_at ? 'Abruf gestört' : 'nicht verfügbar') : stale ? 'veraltet' : 'aktuell'}
               </span>
             </>
@@ -175,11 +175,11 @@ export default function WeatherWidget({ data, degraded, fetched_at, loading, var
         <div>
           <p
             className="text-4xl font-bold"
-            style={{ color: '#1a1814', fontFamily: 'Georgia, serif' }}
+            style={{ color: 'var(--family-text)', fontFamily: 'Georgia, serif' }}
           >
             {Math.round(data.temperature)}°C
           </p>
-          <p className="text-sm font-sans" style={{ color: '#6b6760' }}>
+          <p className="text-sm font-sans" style={{ color: 'var(--family-text2)' }}>
             {getWeatherDesc(data.weathercode)}
           </p>
         </div>
@@ -191,12 +191,12 @@ export default function WeatherWidget({ data, degraded, fetched_at, loading, var
           <div className="flex items-center gap-1">
             <i
               className="ti ti-temperature"
-              style={{ fontSize: 13, color: '#a09d99' }}
+              style={{ fontSize: 13, color: 'var(--family-text3)' }}
               aria-hidden="true"
             />
-            <span className="text-xs font-sans" style={{ color: '#6b6760' }}>
+            <span className="text-xs font-sans" style={{ color: 'var(--family-text2)' }}>
               Gefühlt{' '}
-              <span style={{ fontWeight: 600, color: '#1a1814' }}>
+              <span style={{ fontWeight: 600, color: 'var(--family-text)' }}>
                 {Math.round(data.apparentTemperature)}°
               </span>
             </span>
@@ -205,12 +205,12 @@ export default function WeatherWidget({ data, degraded, fetched_at, loading, var
         <div className="flex items-center gap-1">
           <i
             className="ti ti-droplet"
-            style={{ fontSize: 13, color: '#a09d99' }}
+            style={{ fontSize: 13, color: 'var(--family-text3)' }}
             aria-hidden="true"
           />
-          <span className="text-xs font-sans" style={{ color: '#6b6760' }}>
+          <span className="text-xs font-sans" style={{ color: 'var(--family-text2)' }}>
             Regen{' '}
-            <span style={{ fontWeight: 600, color: '#1a1814' }}>
+            <span style={{ fontWeight: 600, color: 'var(--family-text)' }}>
               {Math.round(data.precipitationProbability)}%
             </span>
           </span>
@@ -218,11 +218,11 @@ export default function WeatherWidget({ data, degraded, fetched_at, loading, var
         <div className="flex items-center gap-1">
           <i
             className="ti ti-wind"
-            style={{ fontSize: 13, color: '#a09d99' }}
+            style={{ fontSize: 13, color: 'var(--family-text3)' }}
             aria-hidden="true"
           />
-          <span className="text-xs font-sans" style={{ color: '#6b6760' }}>
-            <span style={{ fontWeight: 600, color: '#1a1814' }}>{data.windspeed}</span> km/h
+          <span className="text-xs font-sans" style={{ color: 'var(--family-text2)' }}>
+            <span style={{ fontWeight: 600, color: 'var(--family-text)' }}>{data.windspeed}</span> km/h
           </span>
         </div>
       </div>
@@ -237,10 +237,10 @@ export default function WeatherWidget({ data, degraded, fetched_at, loading, var
                 className="flex flex-col items-center gap-0.5 rounded-lg px-1 py-1.5"
                 style={{ background: 'var(--family-surface2)', minWidth: 0 }}
               >
-                <span className="text-[10px] font-sans truncate w-full text-center" style={{ color: '#a09d99' }}>
+                <span className="text-[10px] font-sans truncate w-full text-center" style={{ color: 'var(--family-text3)' }}>
                   {formatTime(h.time)}
                 </span>
-                <span className="text-sm font-semibold font-sans" style={{ color: '#1a1814' }}>
+                <span className="text-sm font-semibold font-sans" style={{ color: 'var(--family-text)' }}>
                   {Math.round(h.temperature)}°
                 </span>
                 {h.precipitationProbability > 0 && (

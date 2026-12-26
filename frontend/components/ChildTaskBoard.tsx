@@ -113,26 +113,26 @@ export function ChildTaskBoard({
   if (loaded && !groups.now.length)
     empty =
       !list.length && done.length ? (
-        <p className="flex items-center gap-2 rounded-2xl bg-emerald-50 border border-emerald-200 p-4 text-lg font-semibold text-emerald-900">
+        <p className="flex items-center gap-2 rounded-2xl bg-family-good border border-emerald-200 p-4 text-lg font-semibold text-family-success">
           <Icon name="now" size={30} /> Alles geschafft für heute!
         </p>
       ) : list.length ? (
-        <p className="rounded-2xl bg-stone-50 border p-3 text-stone-700">Gerade gibt es nichts zu tun.</p>
+        <p className="rounded-2xl bg-family-surface2 border p-3 text-family-text2">Gerade gibt es nichts zu tun.</p>
       ) : (
-        <p className="rounded-2xl bg-stone-50 border p-3 text-stone-700">Heute keine Aufgaben.</p>
+        <p className="rounded-2xl bg-family-surface2 border p-3 text-family-text2">Heute keine Aufgaben.</p>
       );
   return (
     <div className="space-y-4">
       {groups.now.length > 0 && (
         <section aria-label="Jetzt erledigen" className="space-y-2">
-          <Heading icon="now" title="Jetzt erledigen" count={groups.now.length} tone="text-emerald-900" />
+          <Heading icon="now" title="Jetzt erledigen" count={groups.now.length} tone="text-family-success" />
           {groups.now.map((row) => card(row, 'now'))}
         </section>
       )}
       {empty}
       {groups.catchup.length > 0 && (
-        <section aria-label="Noch nachholen" className="space-y-2 rounded-2xl bg-amber-50/60 border border-amber-200 p-2 sm:p-3">
-          <Heading icon="catchup" title="Noch nachholen" count={groups.catchup.length} tone="text-amber-900" />
+        <section aria-label="Noch nachholen" className="space-y-2 rounded-2xl bg-family-warm border border-amber-200 p-2 sm:p-3">
+          <Heading icon="catchup" title="Noch nachholen" count={groups.catchup.length} tone="text-family-warning" />
           {groups.catchup.map((row) => card(row, 'catchup'))}
         </section>
       )}
@@ -146,9 +146,9 @@ export function ChildTaskBoard({
       )}
       {finished > 0 && (
         <section aria-label="Geschafft" className="space-y-1.5 border-t pt-3">
-          <Heading icon="done" title="Geschafft!" count={finished} tone="text-emerald-800" />
+          <Heading icon="done" title="Geschafft!" count={finished} tone="text-family-success" />
           {groups.waiting.map((row) => (
-            <p key={row.id} className="flex items-center gap-2 text-amber-900">
+            <p key={row.id} className="flex items-center gap-2 text-family-warning">
               <Icon name="wait" size={20} />
               <TaskIcon title={row.title} />
               <span className="min-w-0 [overflow-wrap:anywhere]">{row.title}</span>
@@ -156,7 +156,7 @@ export function ChildTaskBoard({
             </p>
           ))}
           {done.map((t) => (
-            <p key={t.id} className="flex items-center gap-2 text-emerald-800">
+            <p key={t.id} className="flex items-center gap-2 text-family-success">
               <Icon name="done" size={20} />
               <TaskIcon title={t.title} />
               <span className="min-w-0 [overflow-wrap:anywhere]">{t.title}</span>
@@ -208,15 +208,15 @@ function Toggle({
       className={
         'w-full min-h-[56px] flex items-center gap-2 rounded-2xl border px-3 text-left ' +
         (quiet
-          ? 'border-stone-200/70 bg-transparent text-stone-500 active:bg-stone-100'
-          : 'border-stone-200 bg-stone-50 text-stone-600 active:bg-stone-100')
+          ? 'border-stone-200/70 bg-transparent text-family-text3 active:bg-family-surface2'
+          : 'border-family-border bg-family-surface2 text-family-text2 active:bg-family-surface2')
       }
     >
       <Icon name={icon} size={26} />
       <span className={quiet ? 'font-semibold text-base' : 'font-bold text-lg'}>{title}</span>
       {children && <span className="text-sm">{children}</span>}
       <span className="ml-auto flex items-center gap-2">
-        <span className="rounded-full bg-white border px-2.5 text-base tabular-nums" aria-label={count + ' Aufgaben'}>
+        <span className="rounded-full bg-family-surface border px-2.5 text-base tabular-nums" aria-label={count + ' Aufgaben'}>
           {count}
         </span>
         <span className={open ? 'rotate-180' : ''}>

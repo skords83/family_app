@@ -31,7 +31,7 @@ type Props = {
   authFetch?: (url: string, options?: RequestInit) => Promise<Response>;
 };
 const base = (process.env.NEXT_PUBLIC_API_URL ?? '') + '/api/donetick/shop/practice/';
-const plain = 'rounded-xl text-sm min-h-[44px] px-3 py-2 font-semibold bg-white border border-stone-300';
+const plain = 'rounded-xl text-sm min-h-[44px] px-3 py-2 font-semibold bg-family-surface border border-family-border-ui';
 const primary =
   'rounded-xl min-h-[46px] px-4 py-2 font-semibold bg-emerald-800 text-white disabled:opacity-50';
 const date = (v: string) => v.split('-').reverse().join('.');
@@ -87,13 +87,13 @@ function Editor({
   const choice = choices[kind];
   const extend = g && Date.parse(g.until) - Date.parse(today) <= 2 * 86400000;
   return (
-    <article className="rounded-2xl border bg-white p-4 space-y-3">
+    <article className="rounded-2xl border bg-family-surface p-4 space-y-3">
       <h3 className="font-bold text-lg">{person.name}</h3>
       {!g && (
         <label className="block">
           Gemeinsam auswählen
           <select
-            className="w-full border rounded-xl bg-white p-2 mt-1"
+            className="w-full border rounded-xl bg-family-surface p-2 mt-1"
             value={kind}
             onChange={(e) => {
               pick(e.target.value);
@@ -110,7 +110,7 @@ function Editor({
         </label>
       )}
       {(g || choice) && (
-        <div className="flex items-start gap-3 bg-amber-50 rounded-xl p-3">
+        <div className="flex items-start gap-3 bg-family-warm rounded-xl p-3">
           <Sign kind={g?.kind ?? kind} />
           <div>
             <strong>{(g ?? choice).title}</strong>
@@ -267,7 +267,7 @@ export function Practice({ profile, birthdate, authFetch }: Props) {
           {note}
         </p>
         {pending.length > 0 && (
-          <section className="rounded-2xl bg-amber-50 p-4 space-y-3">
+          <section className="rounded-2xl bg-family-warm p-4 space-y-3">
             <strong>Bitte bestätigen · {pending.length}</strong>
             {pending.map((s) => (
               <div key={s.id} className="border-t pt-2 space-y-2">
@@ -305,7 +305,7 @@ export function Practice({ profile, birthdate, authFetch }: Props) {
   if (!g || !profile) return null;
   const coins = coinsByAge(birthdate);
   return (
-    <details className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
+    <details className="rounded-2xl border border-amber-200 bg-family-warm p-4">
       <summary className="font-bold cursor-pointer">Das übe ich gerade</summary>
       <fieldset disabled={busy} className="min-w-0 space-y-3 mt-3">
         <div className="flex gap-3 items-center">
@@ -319,7 +319,7 @@ export function Practice({ profile, birthdate, authFetch }: Props) {
         {g.slots.map((s) => (
           <div
             key={s.slot}
-            className="flex flex-wrap justify-between items-center gap-2 rounded-xl bg-white p-3"
+            className="flex flex-wrap justify-between items-center gap-2 rounded-xl bg-family-surface p-3"
           >
             <strong>
               {g.kind === 'pause' && (s.slot === 0 ? '☀️ ' : '🌙 ')}
@@ -334,7 +334,7 @@ export function Practice({ profile, birthdate, authFetch }: Props) {
             ) : s.state === 'pending' ? (
               <span>⏳ Wartet auf Eltern</span>
             ) : (
-              <span className="flex items-center gap-2 font-semibold text-emerald-800">
+              <span className="flex items-center gap-2 font-semibold text-family-success">
                 ✓ Gut gemacht! {g.points > 0 && (coins ? <Coins amount={1} /> : '+1 Punkt')}
               </span>
             )}

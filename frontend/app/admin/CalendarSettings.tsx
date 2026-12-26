@@ -76,7 +76,7 @@ export default function CalendarSettings({ authFetch }: Props) {
         ))}
       </div>
       <p role="status" className="text-sm my-2">{status}</p>
-      {error && <p role="alert" className="text-red-700 text-sm">{error}</p>}
+      {error && <p role="alert" className="text-family-danger text-sm">{error}</p>}
       <button type="button" className="text-sm font-semibold py-2 underline" disabled={busy}
         onClick={() => setReload(value => value + 1)}>Liste aktualisieren</button>
       <Absences authFetch={authFetch} />

@@ -101,8 +101,8 @@ export default function WasteWidget({ data, fetched_at, loading }: WasteWidgetPr
   if (!data || events.length === 0) {
     return (
       <section aria-label="Müllabfuhr" style={card} className="flex items-center gap-2">
-        <i className="ti ti-trash flex-shrink-0" aria-hidden="true" style={{ fontSize: 15, color: '#a09d99' }} />
-        <p className="text-[13px] font-sans" style={{ color: '#a09d99' }}>Müllabfuhr · keine Termine bekannt</p>
+        <i className="ti ti-trash flex-shrink-0" aria-hidden="true" style={{ fontSize: 15, color: 'var(--family-text3)' }} />
+        <p className="text-[13px] font-sans" style={{ color: 'var(--family-text3)' }}>Müllabfuhr · keine Termine bekannt</p>
       </section>
     );
   }
@@ -118,7 +118,7 @@ export default function WasteWidget({ data, fetched_at, loading }: WasteWidgetPr
   const isTodayCollection = firstDate === todayStr;
   const binLabels = events.map(e => BIN_CONFIG[e.type].label);
   const staleNote = stale && (
-    <span className="text-[10px] font-sans flex items-center gap-1 flex-shrink-0" style={{ color: '#a09d99' }}>
+    <span className="text-[10px] font-sans flex items-center gap-1 flex-shrink-0" style={{ color: 'var(--family-text3)' }}>
       <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#e0a020', display: 'inline-block' }} />
       veraltet
     </span>
@@ -138,11 +138,11 @@ export default function WasteWidget({ data, fetched_at, loading }: WasteWidgetPr
             <span key={e.id} style={{ width: 10, height: 10, borderRadius: '50%', background: BIN_CONFIG[e.type].bg, border: `1px solid ${BIN_CONFIG[e.type].border}`, display: 'inline-block' }} />
           ))}
         </span>
-        <p className="text-[13px] font-sans flex-1 min-w-0" style={{ color: '#6b6760' }}>
-          <span className="font-medium" style={{ color: '#1a1814' }}>{binLabels.join(' + ')}</span>
+        <p className="text-[13px] font-sans flex-1 min-w-0" style={{ color: 'var(--family-text2)' }}>
+          <span className="font-medium" style={{ color: 'var(--family-text)' }}>{binLabels.join(' + ')}</span>
           {' · '}{prep} rausstellen · Abfuhr {collection}
         </p>
-        {daysLabel && <span className="text-[12px] font-sans flex-shrink-0" style={{ color: '#a09d99' }}>{daysLabel}</span>}
+        {daysLabel && <span className="text-[12px] font-sans flex-shrink-0" style={{ color: 'var(--family-text3)' }}>{daysLabel}</span>}
         {staleNote}
       </section>
     );
@@ -162,7 +162,7 @@ export default function WasteWidget({ data, fetched_at, loading }: WasteWidgetPr
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <p className="font-sans font-semibold"
-            style={{ fontSize: events.length > 2 ? 14 : 16, color: '#1a1814', margin: 0, lineHeight: 1.2 }}>
+            style={{ fontSize: events.length > 2 ? 14 : 16, color: 'var(--family-text)', margin: 0, lineHeight: 1.2 }}>
             {binLabels.join(' + ')}
           </p>
           <p className="text-[12px] font-sans" style={{ color: '#854F0B', margin: '1px 0 0', lineHeight: 1.3 }}>

@@ -28,7 +28,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('de-DE', { hour: 
 export function Freshness({ fetched_at, degraded, stale }: { fetched_at?: string; degraded?: boolean; stale: boolean }) {
   if (!stale && !degraded) return null;
   return (
-    <span className="flex items-center gap-1.5 text-[10px] font-sans" style={{ color: '#a09d99' }}>
+    <span className="flex items-center gap-1.5 text-[10px] font-sans" style={{ color: 'var(--family-text3)' }}>
       <span
         style={{ width: 6, height: 6, borderRadius: '50%', background: stale ? '#e0a020' : '#3a9a6e', display: 'inline-block' }}
       />
@@ -43,8 +43,8 @@ export default function CalendarWidget({ events = [], degraded, fetched_at, load
   if (loading || !todayStr) {
     return (
       <div className="rounded-2xl p-4 flex-shrink-0" style={{ ...card, height: 120 }} aria-busy="true">
-        <div style={{ background: '#e8e4de', borderRadius: 4, height: 10, width: 70, marginBottom: 14 }} />
-        <div style={{ background: '#e8e4de', borderRadius: 8, height: 40 }} />
+        <div style={{ background: 'var(--family-surface3)', borderRadius: 4, height: 10, width: 70, marginBottom: 14 }} />
+        <div style={{ background: 'var(--family-surface3)', borderRadius: 8, height: 40 }} />
       </div>
     );
   }
@@ -70,7 +70,7 @@ export default function CalendarWidget({ events = [], degraded, fetched_at, load
       }}
     >
       <div className="flex items-center justify-between mb-1.5 flex-shrink-0">
-        <Link href="/calendar" className="text-[10px] font-sans font-semibold uppercase tracking-wider" style={{ color: '#a09d99' }}>
+        <Link href="/calendar" className="text-[10px] font-sans font-semibold uppercase tracking-wider" style={{ color: 'var(--family-text3)' }}>
           Unser Tag
           {day.past > 0 && <span className="normal-case tracking-normal font-normal"> · {day.past} vorbei</span>}
         </Link>
@@ -84,7 +84,7 @@ export default function CalendarWidget({ events = [], degraded, fetched_at, load
               <span
                 key={e.id}
                 className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-sans font-medium max-w-full"
-                style={{ background: (e.color ?? '#6366f1') + '18', color: '#1a1814' }}
+                style={{ background: (e.color ?? '#6366f1') + '18', color: 'var(--family-text)' }}
               >
                 <span style={{ width: 7, height: 7, borderRadius: '50%', background: e.color ?? '#6366f1', flexShrink: 0 }} />
                 <span className="truncate">{e.title}</span>
@@ -111,7 +111,7 @@ export default function CalendarWidget({ events = [], degraded, fetched_at, load
             >
               <span
                 className="font-sans tabular-nums flex-shrink-0"
-                style={{ color: next ? '#1a1814' : '#6b6760', minWidth: 44, fontSize: next ? 16 : 14, fontWeight: next ? 600 : 400 }}
+                style={{ color: next ? 'var(--family-text)' : 'var(--family-text2)', minWidth: 44, fontSize: next ? 16 : 14, fontWeight: next ? 600 : 400 }}
               >
                 {time(e.start)}
               </span>
@@ -123,18 +123,18 @@ export default function CalendarWidget({ events = [], degraded, fetched_at, load
                 )}
                 <p
                   className="font-sans truncate"
-                  style={{ color: '#1a1814', fontSize: next ? 17 : 14, fontWeight: next ? 600 : 500, lineHeight: 1.25 }}
+                  style={{ color: 'var(--family-text)', fontSize: next ? 17 : 14, fontWeight: next ? 600 : 500, lineHeight: 1.25 }}
                 >
                   {e.title}
                 </p>
               </div>
-              {e.recurring && <i className="ti ti-repeat flex-shrink-0" style={{ fontSize: 12, color: '#a09d99' }} aria-hidden="true" />}
+              {e.recurring && <i className="ti ti-repeat flex-shrink-0" style={{ fontSize: 12, color: 'var(--family-text3)' }} aria-hidden="true" />}
             </div>
           );
         })}
 
         {nothingToday && (
-          <p className="text-sm font-sans" style={{ color: '#8a8680' }}>
+          <p className="text-sm font-sans" style={{ color: 'var(--family-text3)' }}>
             {degraded && !events.length
               ? 'Termine derzeit nicht verfügbar'
               : day.past
@@ -145,11 +145,11 @@ export default function CalendarWidget({ events = [], degraded, fetched_at, load
 
         {tomorrow.length > 0 && (
           <div className="pt-1.5" aria-label="Morgen">
-            <p className="text-[10px] font-sans font-semibold uppercase tracking-wider mb-0.5" style={{ color: '#a09d99' }}>
+            <p className="text-[10px] font-sans font-semibold uppercase tracking-wider mb-0.5" style={{ color: 'var(--family-text3)' }}>
               Morgen
             </p>
             {tomorrow.map((e) => (
-              <p key={e.id} className="flex items-center gap-3 text-[13px] font-sans" style={{ color: '#6b6760', padding: '1px 0 1px 15px' }}>
+              <p key={e.id} className="flex items-center gap-3 text-[13px] font-sans" style={{ color: 'var(--family-text2)', padding: '1px 0 1px 15px' }}>
                 <span className="tabular-nums flex-shrink-0" style={{ minWidth: 44 }}>
                   {e.allDay ? 'Ganzt.' : time(e.start)}
                 </span>
@@ -157,7 +157,7 @@ export default function CalendarWidget({ events = [], degraded, fetched_at, load
               </p>
             ))}
             {day.tomorrow.length > tomorrow.length && (
-              <p className="text-[12px] font-sans" style={{ color: '#a09d99', paddingLeft: 15 }}>
+              <p className="text-[12px] font-sans" style={{ color: 'var(--family-text3)', paddingLeft: 15 }}>
                 + {day.tomorrow.length - tomorrow.length} weitere
               </p>
             )}

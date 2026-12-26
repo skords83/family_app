@@ -128,7 +128,7 @@ export default function AvatarButton({
         {(user as any).role === 'parent' && (
           <div
             className="absolute bottom-0 right-0 w-[15px] h-[15px] rounded-full flex items-center justify-center text-white border-2 border-white"
-            style={{ background: '#e85d3a' }}
+            style={{ background: 'var(--family-accent)' }}
           >
             <i className="ti ti-star" aria-hidden="true" style={{ fontSize: 9 }} />
           </div>

@@ -258,9 +258,9 @@ export default function HomePage() {
     <div className="family-dashboard">
       <ApplianceToastContainer notifications={applianceToasts} onDismiss={dismissApplianceToast} />
       <PageHeader variant="home" schoolHint={board.schoolHint} />
-      {board.error && <div role="alert" className="rounded-xl bg-amber-100 text-amber-950 px-4 py-2 font-semibold">{board.error}</div>}
+      {board.error && <div role="alert" className="rounded-xl bg-family-warm text-family-warning px-4 py-2 font-semibold">{board.error}</div>}
       {board.needsParents && (
-        <div role="status" className="mx-6 mb-2 rounded-lg bg-amber-100 px-4 py-2 font-semibold text-amber-950">
+        <div role="status" className="mx-6 mb-2 rounded-lg bg-family-warm px-4 py-2 font-semibold text-family-warning">
           Geschirrspüler ausräumen · Heute bitte die Eltern übernehmen
         </div>
       )}
@@ -350,7 +350,7 @@ export default function HomePage() {
               style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gridAutoRows: '1fr' }}
             >
               {[0, 1, 2, 3].map((i) => (
-                <div key={i} className="rounded-2xl animate-pulse" style={{ background: '#e8e4de' }} />
+                <div key={i} className="rounded-2xl animate-pulse" style={{ background: 'var(--family-surface3)' }} />
               ))}
             </div>
           )}

@@ -195,12 +195,12 @@ export default function TargetDialog({
         : progress.reason === 'already_set'
           ? 'War bereits so eingestellt.'
           : 'Eingestellt. Das Thermostat übernimmt den Wert in den nächsten Minuten.';
-  const tone = !progress ? 'text-amber-900' : failed ? 'text-red-800' : stage === 3 ? 'text-teal-900' : 'text-stone-700';
+  const tone = !progress ? 'text-family-warning' : failed ? 'text-family-danger' : stage === 3 ? 'text-family-success' : 'text-family-text2';
   const step05 = temp(rules.stepC).replace(' °C', '');
-  const big = 'grid size-16 shrink-0 place-items-center rounded-full border border-stone-300 text-3xl font-bold disabled:opacity-30';
+  const big = 'grid size-16 shrink-0 place-items-center rounded-full border border-family-border-ui text-3xl font-bold disabled:opacity-30';
   const primary =
     'min-h-12 flex-1 rounded-xl bg-teal-900 px-5 py-2 text-lg font-semibold text-white disabled:opacity-50';
-  const secondary = 'min-h-12 rounded-xl border border-stone-300 bg-white px-5 py-2 font-semibold';
+  const secondary = 'min-h-12 rounded-xl border border-family-border-ui bg-family-surface px-5 py-2 font-semibold';
   const shownC = s ? s.target : temp(targetC);
   return (
     <dialog
@@ -229,7 +229,7 @@ export default function TargetDialog({
             aria-label="Technische Details"
             aria-expanded={info}
             onClick={() => showInfo((v) => !v)}
-            className="-m-2 grid size-11 place-items-center rounded-full text-stone-500"
+            className="-m-2 grid size-11 place-items-center rounded-full text-family-text3"
           >
             <Info size={20} aria-hidden="true" />
           </button>
@@ -275,12 +275,12 @@ export default function TargetDialog({
             )}
           </div>
           {step === 'choose' ? (
-            <p className="mt-2 text-sm text-stone-600">Jetzt {temp(d?.targetC ?? null)}</p>
+            <p className="mt-2 text-sm text-family-text2">Jetzt {temp(d?.targetC ?? null)}</p>
           ) : (
             s && (
               <>
                 <p className="mt-2 text-lg font-semibold">{s.until}</p>
-                <p className="text-sm text-stone-600">{s.after}</p>
+                <p className="text-sm text-family-text2">{s.after}</p>
               </>
             )
           )}
@@ -300,7 +300,7 @@ export default function TargetDialog({
                   onClick={() => setHours(h)}
                   className={
                     'min-h-12 rounded-full border px-4 py-1 font-semibold ' +
-                    (on ? 'border-teal-900 bg-teal-900 text-white' : 'border-stone-300 bg-white text-stone-800')
+                    (on ? 'border-teal-900 bg-teal-900 text-white' : 'border-family-border-ui bg-family-surface text-family-text')
                   }
                 >
                   {h ? h + ' Std.' : 'bis ' + (nextAt ? clock(nextAt) : '–')}
@@ -310,7 +310,7 @@ export default function TargetDialog({
           </div>
         )}
         {step === 'choose' && nextAt && (
-          <p className="text-center text-sm text-stone-600">
+          <p className="text-center text-sm text-family-text2">
             {durationOk
               ? (hours ? 'bis ' + clock(endFor(now, hours)) + ' Uhr' : 'bis zum Programmwechsel um ' + clock(nextAt) + ' Uhr') +
                 ', danach Heizprogramm'
@@ -325,13 +325,13 @@ export default function TargetDialog({
         )}
 
         {(error || hold || (step === 'choose' && (block || stop || !approval))) && (
-          <p role="alert" className="rounded-xl bg-amber-50 p-3 text-center text-amber-950">
+          <p role="alert" className="rounded-xl bg-family-warm p-3 text-center text-family-warning">
             {error || hold || block || stop || 'Freigabe wird geladen …'}
           </p>
         )}
 
         {info && (
-          <div data-details className="space-y-2 rounded-xl bg-stone-50 p-3 text-xs text-stone-700">
+          <div data-details className="space-y-2 rounded-xl bg-family-surface2 p-3 text-xs text-family-text2">
             <ol className="space-y-0.5">
               {STAGES.map((label, i) => (
                 <li key={label} aria-current={i === stage ? 'step' : undefined} className={i <= stage ? 'font-semibold' : ''}>

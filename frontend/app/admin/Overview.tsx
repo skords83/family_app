@@ -34,7 +34,7 @@ const names = {
   away: 'Abwesenheiten',
 };
 const date = (v: string) => v.split('-').reverse().join('.');
-const panel = 'rounded-2xl bg-white border border-stone-200 p-4';
+const panel = 'rounded-2xl bg-family-surface border border-family-border p-4';
 const link = 'font-semibold text-teal-800 min-h-10 text-sm underline underline-offset-4';
 const row = 'flex flex-wrap gap-2 items-center justify-between';
 const button = 'min-h-11 rounded-xl px-3 py-2 text-sm font-semibold disabled:opacity-50 ';
@@ -191,7 +191,7 @@ export default function Overview({ board, users, authFetch, open }: Props) {
       <div className={row}>
         <div>
           <h2 className="text-xl font-bold">Familie heute</h2>
-          <p className="text-stone-600">
+          <p className="text-family-text2">
             {today && date(today)} {updated ? ' · Stand ' + updated : enabled ? 'Wird geladen …' : ''}
           </p>
         </div>
@@ -207,17 +207,17 @@ export default function Overview({ board, users, authFetch, open }: Props) {
         </button>
       </div>
       {board.error && (
-        <p role="alert" className="rounded-xl bg-amber-50 p-3">
+        <p role="alert" className="rounded-xl bg-family-warm p-3">
           {board.error}
         </p>
       )}
       {!!failed.length && (
-        <p role="alert" className="rounded-xl bg-amber-50 p-3">
+        <p role="alert" className="rounded-xl bg-family-warm p-3">
           Derzeit nicht verfügbar · {failed.map((k) => names[k]).join(', ')}
         </p>
       )}
       {board.needsParents && (
-        <p className="bg-amber-100 p-3 rounded-xl font-semibold">
+        <p className="bg-family-warm p-3 rounded-xl font-semibold">
           Geschirrspüler ausräumen · Heute bitte die Eltern übernehmen.
         </p>
       )}
@@ -228,19 +228,19 @@ export default function Overview({ board, users, authFetch, open }: Props) {
             <span
               className={
                 'rounded-full px-3 py-1 font-bold ' +
-                (pending.length || missing ? 'bg-amber-100 text-amber-950' : 'bg-teal-50 text-teal-900')
+                (pending.length || missing ? 'bg-family-warm text-family-warning' : 'bg-family-good text-family-success')
               }
             >
               {missing ? 'Unvollständig' : pending.length}
             </span>
           )}
         </div>
-        <p role="status" className="mt-2 text-teal-900 empty:hidden">
+        <p role="status" className="mt-2 text-family-success empty:hidden">
           {busy ? 'Wird gespeichert …' : message}
         </p>
         {!updated && enabled && <p className="mt-2">Bestätigungen werden geladen …</p>}
         {updated && !pending.length && !missing && (
-          <p className="mt-2 text-stone-600">Keine offenen Aufgabenbestätigungen.</p>
+          <p className="mt-2 text-family-text2">Keine offenen Aufgabenbestätigungen.</p>
         )}
         {pending.map((item) => (
           <div key={item.key} className={row + ' mt-3 border-t pt-3'}>
@@ -250,11 +250,11 @@ export default function Overview({ board, users, authFetch, open }: Props) {
                 <strong>
                   {item.name} · {item.title}
                 </strong>
-                <p className="text-stone-600">{item.info}</p>
+                <p className="text-family-text2">{item.info}</p>
               </div>
             </div>
             {item.blocked ? (
-              <span className="text-amber-900">Bitte den Donetick-Verlauf prüfen.</span>
+              <span className="text-family-warning">Bitte den Donetick-Verlauf prüfen.</span>
             ) : (
               <div className="flex gap-2 flex-wrap">
                 <button className={button + 'border'} disabled={busy} onClick={() => decide(item, false)}>
@@ -306,11 +306,11 @@ export default function Overview({ board, users, authFetch, open }: Props) {
                 (a) => a.child === p.id && today && a.start <= today && a.end >= today,
               );
               return (
-                <article key={p.id} className="p-3 bg-stone-50 rounded-xl">
+                <article key={p.id} className="p-3 bg-family-surface2 rounded-xl">
                   <div className={row}>
                     <b>{p.name}</b>
                     {active && (
-                      <span className="text-xs font-semibold bg-amber-100 rounded-full px-2 py-1">
+                      <span className="text-xs font-semibold bg-family-warm rounded-full px-2 py-1">
                         {labels[active.mode]}
                       </span>
                     )}
@@ -323,7 +323,7 @@ export default function Overview({ board, users, authFetch, open }: Props) {
                           : done + ' von ' + tasks.length + ' erledigt'}
                         {review ? ' · ' + review + ' zur Prüfung' : ''}
                       </p>
-                      <div className="h-1.5 my-2 bg-stone-200 rounded-full overflow-hidden flex">
+                      <div className="h-1.5 my-2 bg-family-surface3 rounded-full overflow-hidden flex">
                         <span className="bg-teal-700" style={{ width: (100 * done) / tasks.length + '%' }} />
                         <span
                           className="bg-amber-400"
@@ -366,7 +366,7 @@ export default function Overview({ board, users, authFetch, open }: Props) {
               Verwalten
             </button>
           </div>
-          {held.length === 0 && <p className="text-stone-600">Gerade ist keine Aufgabe reserviert.</p>}
+          {held.length === 0 && <p className="text-family-text2">Gerade ist keine Aufgabe reserviert.</p>}
           {held.map((b) => (
             <div key={b.key} className="flex items-center gap-2 border-t py-2">
               <BonusIcon id={b.id} />
@@ -391,7 +391,7 @@ export default function Overview({ board, users, authFetch, open }: Props) {
             </button>
           </div>
           {data.shop.problem && (
-            <button className="text-left text-amber-900 underline" onClick={() => open('points')}>
+            <button className="text-left text-family-warning underline" onClick={() => open('points')}>
               {data.shop.problem} · Punkte prüfen
             </button>
           )}
@@ -430,13 +430,13 @@ export default function Overview({ board, users, authFetch, open }: Props) {
                     {w.paid}/{w.price} Pkt. ›
                   </b>
                 </span>
-                <span className="block my-2 h-1.5 rounded-full bg-stone-200 overflow-hidden">
+                <span className="block my-2 h-1.5 rounded-full bg-family-surface3 overflow-hidden">
                   <span
                     className="block h-full bg-teal-700"
                     style={{ width: (100 * w.paid) / Math.max(1, w.price) + '%' }}
                   />
                 </span>
-                <span className="block text-stone-600">{amounts.join(' · ')}</span>
+                <span className="block text-family-text2">{amounts.join(' · ')}</span>
                 <span className="font-semibold text-teal-800">
                   {w.stage === 'approved'
                     ? 'Bereit zum Einlösen'

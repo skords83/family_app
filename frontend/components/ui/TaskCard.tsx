@@ -67,17 +67,17 @@ export default function TaskCard({ task, onComplete, onUncomplete, userColor = '
     return (
       <div
         className={`flex items-center gap-3 rounded-xl px-3 ${compact ? 'py-2' : 'py-2.5'}`}
-        style={{ background: '#fffbeb', border: '0.5px solid #fbbf2440' }}
+        style={{ background: 'var(--family-warm)', border: '0.5px solid #fbbf2440' }}
       >
         <div className="w-5 h-5 rounded-full flex-shrink-0 flex items-center justify-center"
-          style={{ background: '#fef3c7', border: '2px solid #f59e0b' }}>
-          <i className="ti ti-clock" style={{ fontSize: 9, color: '#f59e0b' }} />
+          style={{ background: 'var(--family-warm-strong)', border: '2px solid #f59e0b' }}>
+          <i className="ti ti-clock" style={{ fontSize: 9, color: 'var(--family-warning-text)' }} />
         </div>
         <div className="flex-1 min-w-0">
-          <span className="text-sm font-sans line-clamp-1" style={{ color: '#1a1814' }}>{task.title}</span>
-          <p className="text-[10px] font-sans" style={{ color: '#f59e0b' }}>Wartet auf Bestätigung</p>
+          <span className="text-sm font-sans line-clamp-1" style={{ color: 'var(--family-text)' }}>{task.title}</span>
+          <p className="text-[10px] font-sans" style={{ color: 'var(--family-warning-text)' }}>Wartet auf Bestätigung</p>
         </div>
-        <span className="text-xs font-sans" style={{ color: '#f59e0b' }}>+{task.points}⭐</span>
+        <span className="text-xs font-sans" style={{ color: 'var(--family-warning-text)' }}>+{task.points}⭐</span>
       </div>
     );
   }
@@ -92,8 +92,8 @@ export default function TaskCard({ task, onComplete, onUncomplete, userColor = '
         <div className="w-5 h-5 rounded-full flex-shrink-0 flex items-center justify-center" style={{ background: userColor }}>
           <i className="ti ti-check" style={{ fontSize: 10, color: '#fff' }} />
         </div>
-        <span className="flex-1 text-sm font-sans line-through" style={{ color: '#6b6760' }}>{task.title}</span>
-        <span className="text-xs font-sans" style={{ color: '#a09d99' }}>+{task.points}⭐</span>
+        <span className="flex-1 text-sm font-sans line-through" style={{ color: 'var(--family-text2)' }}>{task.title}</span>
+        <span className="text-xs font-sans" style={{ color: 'var(--family-text3)' }}>+{task.points}⭐</span>
       </div>
     );
   }
@@ -112,11 +112,11 @@ export default function TaskCard({ task, onComplete, onUncomplete, userColor = '
           <i className="ti ti-lock" style={{ fontSize: 9, color: `${userColor}80` }} />
         </div>
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-sans font-medium truncate" style={{ color: '#6b6760' }}>{task.title}</p>
-          <p className="text-[10px] font-sans flex items-center gap-1.5" style={{ color: '#a09d99' }}>
+          <p className="text-sm font-sans font-medium truncate" style={{ color: 'var(--family-text2)' }}>{task.title}</p>
+          <p className="text-[10px] font-sans flex items-center gap-1.5" style={{ color: 'var(--family-text3)' }}>
             ab {task.available_from} Uhr
             {deadlineLabel && (
-              <span className="inline-flex items-center gap-0.5 text-[10px]" style={{ color: '#c2410c' }}>
+              <span className="inline-flex items-center gap-0.5 text-[10px]" style={{ color: 'var(--family-warning-text)' }}>
                 <i className="ti ti-clock-exclamation" style={{ fontSize: 10 }} />{deadlineLabel}
               </span>
             )}
@@ -134,11 +134,11 @@ export default function TaskCard({ task, onComplete, onUncomplete, userColor = '
     return (
       <div
         className={`flex items-center gap-3 rounded-xl px-3 ${compact ? 'py-2' : 'py-2.5'}`}
-        style={{ background: '#fef2f2', border: '1px solid #fecaca' }}
+        style={{ background: 'var(--family-bad)', border: '1px solid #fecaca' }}
       >
         <div className="w-5 h-5 rounded-full flex-shrink-0 flex items-center justify-center"
-          style={{ background: '#fee2e2', border: '2px solid #fca5a5' }}>
-          <i className="ti ti-clock-off" style={{ fontSize: 9, color: '#ef4444' }} />
+          style={{ background: 'var(--family-bad-strong)', border: '2px solid #fca5a5' }}>
+          <i className="ti ti-clock-off" style={{ fontSize: 9, color: 'var(--family-danger)' }} />
         </div>
         <div className="flex-1 min-w-0">
           <p className="text-sm font-sans font-medium truncate line-through" style={{ color: '#9ca3af' }}>{task.title}</p>
@@ -169,16 +169,16 @@ export default function TaskCard({ task, onComplete, onUncomplete, userColor = '
       </div>
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-1.5">
-          <p className="text-sm font-sans font-medium truncate" style={{ color: '#1a1814' }}>{task.title}</p>
+          <p className="text-sm font-sans font-medium truncate" style={{ color: 'var(--family-text)' }}>{task.title}</p>
           {task.requires_approval && (
-            <i className="ti ti-eye" style={{ fontSize: 12, color: '#a09d99', flexShrink: 0 }} title="Wird geprüft" />
+            <i className="ti ti-eye" style={{ fontSize: 12, color: 'var(--family-text3)', flexShrink: 0 }} title="Wird geprüft" />
           )}
         </div>
         {(timeLabel || deadlineLabel) && (
-          <p className="text-[10px] font-sans flex items-center gap-1.5" style={{ color: '#a09d99' }}>
+          <p className="text-[10px] font-sans flex items-center gap-1.5" style={{ color: 'var(--family-text3)' }}>
             {timeLabel}
             {deadlineLabel && (
-              <span className="inline-flex items-center gap-0.5 text-[10px]" style={{ color: '#c2410c' }}>
+              <span className="inline-flex items-center gap-0.5 text-[10px]" style={{ color: 'var(--family-warning-text)' }}>
                 <i className="ti ti-clock-exclamation" style={{ fontSize: 10 }} />{deadlineLabel}
               </span>
             )}

@@ -50,8 +50,8 @@ export function TaskFeedback({
             'flex items-center gap-3 shadow-xl border rounded-2xl max-w-sm ' +
             (coins ? 'p-4 ' : 'px-4 py-3 ') +
             (notice.approval
-              ? 'bg-amber-50 border-amber-300 text-amber-900'
-              : 'bg-emerald-50 border-emerald-300 text-emerald-900')
+              ? 'bg-family-warm border-amber-300 text-family-warning'
+              : 'bg-family-good border-emerald-300 text-family-success')
           }
         >
           <TaskIcon title={notice.title} size={coins ? 44 : 26} />

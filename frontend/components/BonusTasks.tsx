@@ -147,7 +147,7 @@ export function BonusTasks({ profile, birthdate, scan, authFetch, due = [], unav
     const action = (code: string, label: string, primary = true) => (
       <button
         type="button"
-        className={button + (primary ? 'bg-emerald-800 text-white' : 'bg-stone-100 text-stone-800')}
+        className={button + (primary ? 'bg-emerald-800 text-white' : 'bg-family-surface2 text-family-text')}
         disabled={busy || (i.status === 'held' && !seconds)}
         onClick={() => act(i, code)}
       >
@@ -163,10 +163,10 @@ export function BonusTasks({ profile, birthdate, scan, authFetch, due = [], unav
               {i.name && i.name + ' · '}
               {i.title}
             </strong>
-            <span className="text-sm text-stone-600">
+            <span className="text-sm text-family-text2">
               {i.points} Pkt.
               {i.status === 'held' && (
-                <b className="text-emerald-800">
+                <b className="text-family-success">
                   {' '}
                   · {i.returned ? 'Noch mal prüfen' : 'Reserviert'} · {Math.floor(seconds / 60)}:
                   {String(seconds % 60).padStart(2, '0')}
@@ -230,7 +230,7 @@ export function BonusTasks({ profile, birthdate, scan, authFetch, due = [], unav
   function group(title: string, list: Item[], expanded = false) {
     if (!list.length) return null;
     return (
-      <details key={title} open={expanded} className="border rounded-xl bg-white px-3">
+      <details key={title} open={expanded} className="border rounded-xl bg-family-surface px-3">
         <summary className="py-3 font-semibold cursor-pointer">
           {title} · {list.length}
         </summary>
@@ -239,7 +239,7 @@ export function BonusTasks({ profile, birthdate, scan, authFetch, due = [], unav
     );
   }
   return (
-    <section className="rounded-2xl bg-white border p-4 space-y-3 mt-3">
+    <section className="rounded-2xl bg-family-surface border p-4 space-y-3 mt-3">
       <div className="flex items-center justify-between gap-2">
         <h3 className="font-bold">{parent ? 'Bonusaufgaben' : 'Wer möchte helfen?'}</h3>
         {!view && (
@@ -257,19 +257,19 @@ export function BonusTasks({ profile, birthdate, scan, authFetch, due = [], unav
       </div>
       <p
         role="status"
-        className="sticky top-2 z-10 rounded-xl bg-stone-100 p-2 text-sm font-semibold text-stone-700 empty:hidden"
+        className="sticky top-2 z-10 rounded-xl bg-family-surface2 p-2 text-sm font-semibold text-family-text2 empty:hidden"
       >
         {busy ? 'Speichere …' : message}
       </p>
       {view && (
         <>
-          <p className="text-sm text-stone-600">
+          <p className="text-sm text-family-text2">
             {parent
               ? 'Tägliche Aufgaben starten um Mitternacht, wöchentliche am Montag. Weitere Aufgaben kannst du einzeln freigeben. Erst deine Bestätigung schreibt die Punkte gut.'
               : 'Such dir eine Aufgabe aus, wenn du helfen möchtest. Du hast 30 Minuten. Lege danach deine Figur auf und tippe auf „Fertig“.'}
           </p>
           {!parent && blocked && (
-            <div className="bg-amber-50 rounded-xl p-3 text-sm text-amber-950">
+            <div className="bg-family-warm rounded-xl p-3 text-sm text-family-warning">
               {unavailable ? (
                 'Warte kurz, bis deine Aufgaben geladen sind.'
               ) : (

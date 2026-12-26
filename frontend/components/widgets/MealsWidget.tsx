@@ -38,7 +38,7 @@ const SLOT_ICONS: Record<Slot, { icon: string; color: string }> = {
   Breakfast: { icon: 'ti-sunrise', color: '#e0a020' },
   Lunch: { icon: 'ti-tools-kitchen-2', color: '#378ADD' },
   Dinner: { icon: 'ti-moon-stars', color: '#6366f1' },
-  Snack: { icon: 'ti-cookie', color: '#e85d3a' },
+  Snack: { icon: 'ti-cookie', color: 'var(--family-danger)' },
 };
 const card = { background: 'var(--family-surface)', border: '0.5px solid var(--family-border)' };
 
@@ -60,7 +60,7 @@ function Thumb({ url, slot, note = false }: { url?: string | null; slot: Slot; n
     );
   if (!url || broken)
     return (
-      <span className="grid place-items-center rounded-lg flex-shrink-0 bg-white" style={{ width: 34, height: 34 }}>
+      <span className="grid place-items-center rounded-lg flex-shrink-0 bg-family-surface" style={{ width: 34, height: 34 }}>
         <i className={`ti ${SLOT_ICONS[slot].icon}`} aria-hidden="true" style={{ fontSize: 20, color: SLOT_ICONS[slot].color }} />
       </span>
     );
@@ -83,8 +83,8 @@ export default function MealsWidget({ byDate = {}, degraded, fetched_at, loading
   if (loading || !todayStr) {
     return (
       <div className="rounded-2xl p-4 flex-shrink-0" style={{ ...card, height: 96 }} aria-busy="true">
-        <div className="h-3 rounded w-20 mb-3" style={{ background: '#e8e4de' }} />
-        <div className="h-8 rounded" style={{ background: '#e8e4de' }} />
+        <div className="h-3 rounded w-20 mb-3" style={{ background: 'var(--family-surface3)' }} />
+        <div className="h-8 rounded" style={{ background: 'var(--family-surface3)' }} />
       </div>
     );
   }
@@ -95,14 +95,14 @@ export default function MealsWidget({ byDate = {}, degraded, fetched_at, loading
   return (
     <section aria-label="Essen heute" className="rounded-2xl flex-shrink-0" style={{ ...card, padding: '12px 16px' }}>
       <div className="flex items-center justify-between mb-1.5">
-        <Link href="/meals" className="text-[10px] font-sans font-semibold uppercase tracking-wider" style={{ color: '#a09d99' }}>
+        <Link href="/meals" className="text-[10px] font-sans font-semibold uppercase tracking-wider" style={{ color: 'var(--family-text3)' }}>
           Heute gibt es ›
         </Link>
         <Freshness fetched_at={fetched_at} degraded={degraded} stale={stale} />
       </div>
 
       {meals.length === 0 ? (
-        <Link href="/meals" className="block text-sm font-sans" style={{ color: '#8a8680' }}>
+        <Link href="/meals" className="block text-sm font-sans" style={{ color: 'var(--family-text3)' }}>
           {degraded && !fetched_at ? 'Essensplan nicht verfügbar' : 'Heute nichts geplant'}
         </Link>
       ) : (

@@ -51,7 +51,7 @@ const THUMB_FALLBACK_ICON: Record<Slot, { icon: string; color: string }> = {
   Breakfast: { icon: 'ti-sunrise', color: '#e0a020' },
   Lunch:     { icon: 'ti-tools-kitchen-2', color: '#378ADD' },
   Dinner:    { icon: 'ti-moon-stars', color: '#6366f1' },
-  Snack:     { icon: 'ti-cookie', color: '#e85d3a' },
+  Snack:     { icon: 'ti-cookie', color: 'var(--family-danger)' },
 };
 
 function toLocalDateStr(d: Date): string {
@@ -189,7 +189,7 @@ function TodayCard({ daySlots, dateStr, localMinutes }: {
   return (
     <section aria-label="Heute" style={{
       gridColumn: '1', gridRow: '1 / 3',
-      borderRadius: 16, border: '1.5px solid #e85d3a',
+      borderRadius: 16, border: '1.5px solid var(--family-accent-text)',
       background: 'var(--family-surface)', overflow: 'hidden',
       display: 'flex', flexDirection: 'column', minHeight: 0,
       // Keep full names readable; retain scrolling as a fallback outside kiosk sizes.
@@ -336,14 +336,14 @@ function DayCard({ dateStr, daySlots, style }: {
         }))}
         {presentSlots.length === 0 && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div style={{ width: 48, height: 48, borderRadius: 8, background: '#f0ede8', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, opacity: 0.4 }}>—</div>
+            <div style={{ width: 48, height: 48, borderRadius: 8, background: 'var(--family-surface2)', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, opacity: 0.4 }}>—</div>
             <p style={{ fontSize: 11, color: 'var(--family-text2)', opacity: 0.4, fontStyle: 'italic' }}>Nicht geplant</p>
           </div>
         )}
         {/* Bei nur einem Gericht die Kachel wie bisher auffüllen */}
         {entryCount === 1 && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, opacity: 0.3 }}>
-            <div style={{ width: 48, height: 48, borderRadius: 8, background: '#f0ede8', flexShrink: 0, border: '1.5px dashed #c8c4be' }} />
+            <div style={{ width: 48, height: 48, borderRadius: 8, background: 'var(--family-surface2)', flexShrink: 0, border: '1.5px dashed var(--family-border-ui)' }} />
             <div>
               <div style={{ fontSize: 8, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.07em', color: 'var(--family-text2)', marginBottom: 4 }}>Weiterer Slot</div>
               <div style={{ fontSize: 12, fontStyle: 'italic', color: 'var(--family-text2)' }}>Nicht geplant</div>

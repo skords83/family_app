@@ -87,9 +87,9 @@ export default function LokiHeating({
   function foot(d: Device | undefined, interval: number) {
     const note = status(d, interval);
     return (
-      <div className="mt-2 text-xs text-stone-600 flex flex-wrap items-center justify-between gap-1">
+      <div className="mt-2 text-xs text-family-text2 flex flex-wrap items-center justify-between gap-1">
         <span>{date(d?.observedAt)}</span>
-        {note && <span className="text-amber-900 font-semibold">{note}</span>}
+        {note && <span className="text-family-warning font-semibold">{note}</span>}
       </div>
     );
   }
@@ -99,7 +99,7 @@ export default function LokiHeating({
     const note = status(d, id === 'buero' ? 60 : 30);
     const open = info === id;
     return (
-      <article key={id} className="rounded-2xl border border-stone-200 bg-white p-4">
+      <article key={id} className="rounded-2xl border border-family-border bg-family-surface p-4">
         <div className="flex items-start justify-between gap-2">
           <h3 className="text-lg font-bold">{label}</h3>
           <button
@@ -107,7 +107,7 @@ export default function LokiHeating({
             aria-label={'Details ' + label}
             aria-expanded={open}
             onClick={() => setInfo(open ? undefined : id)}
-            className="-m-2 grid size-11 shrink-0 place-items-center rounded-full text-stone-500"
+            className="-m-2 grid size-11 shrink-0 place-items-center rounded-full text-family-text3"
           >
             <Info size={20} aria-hidden="true" />
           </button>
@@ -116,18 +116,18 @@ export default function LokiHeating({
           <span className="text-3xl font-bold tabular-nums" aria-label={'Ist ' + num(d?.actualC)}>
             {num(d?.actualC)}
           </span>
-          <span className="text-stone-700">Soll {num(d?.targetC)}</span>
+          <span className="text-family-text2">Soll {num(d?.targetC)}</span>
         </div>
         {(note || active.length > 0 || !!d?.errorCode) && (
-          <p className="mt-1 text-sm font-semibold text-amber-900">
+          <p className="mt-1 text-sm font-semibold text-family-warning">
             {[note, ...active, d?.errorCode ? 'Fehlercode ' + d.errorCode : ''].filter(Boolean).join(' · ')}
           </p>
         )}
         {control.device('thermostat_' + id)}
         {open && (
-          <div className="mt-3 space-y-1 rounded-xl bg-stone-50 p-3 text-xs text-stone-700" data-details>
+          <div className="mt-3 space-y-1 rounded-xl bg-family-surface2 p-3 text-xs text-family-text2" data-details>
             <p>Messung {date(d?.observedAt)}</p>
-            <p className={d?.batteryLow ? 'font-bold text-red-800' : ''}>Akku {percent(d?.batteryPct)}</p>
+            <p className={d?.batteryLow ? 'font-bold text-family-danger' : ''}>Akku {percent(d?.batteryPct)}</p>
             {control.details('thermostat_' + id)}
             {d && (
               <>
@@ -154,7 +154,7 @@ export default function LokiHeating({
       <div
         className={
           'flex flex-wrap justify-between gap-2 rounded-2xl px-4 py-3 ' +
-          (muted ? 'bg-amber-100 text-amber-950' : 'bg-teal-900 text-white')
+          (muted ? 'bg-family-warm text-family-warning' : 'bg-teal-900 text-white')
         }
       >
         <div>
@@ -187,15 +187,15 @@ export default function LokiHeating({
           {sensors.map(([id, label]) => {
             const d = find('timmerflotte_' + id);
             return (
-              <article key={id} className="bg-white rounded-2xl border border-stone-200 px-4 py-3">
-                <h3 className="font-bold text-teal-900">{label}</h3>
-                <p className="text-xs text-stone-600">
+              <article key={id} className="bg-family-surface rounded-2xl border border-family-border px-4 py-3">
+                <h3 className="font-bold text-family-success">{label}</h3>
+                <p className="text-xs text-family-text2">
                   {id === 'wohnzimmer' ? 'Küche, Essecke und Bücherecke' : 'Temperatur und Luftfeuchte'}
                 </p>
                 <p className="mt-1 flex flex-wrap gap-x-3 items-baseline">
                   <strong className="text-xl">{num(d?.temperatureC)}</strong>
                   <span>Feuchte {percent(d?.humidityPct)}</span>
-                  <span className="text-sm text-stone-600">Akku {percent(d?.batteryPct)}</span>
+                  <span className="text-sm text-family-text2">Akku {percent(d?.batteryPct)}</span>
                 </p>
                 {foot(d, 300)}
               </article>

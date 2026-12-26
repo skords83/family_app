@@ -29,6 +29,7 @@ function NavItem({ href, icon, label, active }: { href: string; icon: Icon; labe
     <Link
       href={href}
       aria-label={label}
+      aria-current={active ? 'page' : undefined}
       className="flex items-center justify-center rounded-xl transition-all duration-150"
       style={{
         width: 44, height: 44,
@@ -47,11 +48,11 @@ export default function Sidebar() {
   const pathname = usePathname();
   const [parents, setParents] = useState<{ id: string; name: string; avatar: string; photo?: string; color: string }[]>([]);
   useEffect(() => {
-    if (pathname !== '/') return;
     let active = true;
     const refresh = async () => {
       try {
         const response = await fetch((process.env.NEXT_PUBLIC_API_URL ?? '') + '/api/users?progress=0');
+        if (!response.ok) return;
         const data = await response.json();
         if (active && Array.isArray(data)) setParents(data.filter(u => u.role === 'parent'));
       } catch { /* retain the last successful list */ }
@@ -59,15 +60,12 @@ export default function Sidebar() {
     void refresh();
     const timer = setInterval(refresh, 60_000);
     return () => { active = false; clearInterval(timer); };
-  }, [pathname]);
+  }, []);
   return (
     <nav
-      className={"flex-shrink-0 flex flex-col items-center gap-1" + (pathname === "/" ? " dashboard-sidebar" : "")}
+      className="family-sidebar flex-shrink-0 flex flex-col items-center gap-1" aria-label="Hauptnavigation"
       style={{
         width: 64,
-        background: '#1e1b18',
-        paddingTop: 10,
-        paddingBottom: 16,
       }}
     >
       {NAV.map(({ href, icon, label }) => (
@@ -75,8 +73,8 @@ export default function Sidebar() {
           active={href === '/' ? pathname === '/' : pathname.startsWith(href)} />
       ))}
       <div className="flex-1" />
-      {pathname === '/' && parents.map(parent => (
-        <Link key={parent.id} href={'/user?id=' + parent.id} title={parent.name} aria-label={parent.name + ' · Profil'} className="dashboard-parent-link" style={{ background: parent.color + '33' }}>
+      {parents.map(parent => (
+        <Link key={parent.id} href={'/user?id=' + parent.id} title={parent.name} aria-label={parent.name + ' · Profil'} className="family-parent-link" style={{ background: parent.color + '33' }}>
           {parent.photo ? <img src={parent.photo} alt="" /> : <span aria-hidden="true">{parent.avatar || parent.name[0]}</span>}
         </Link>
       ))}

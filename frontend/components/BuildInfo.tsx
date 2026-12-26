@@ -17,7 +17,7 @@ export function BuildInfo({
         })
       : 'unbekannt';
   return (
-    <p className="text-xs text-stone-500" aria-label="Versionsinformationen">
+    <p className="text-xs text-family-text3" aria-label="Versionsinformationen">
       {version ? 'Version ' + version : 'Version unbekannt'} · Commit {commit || 'unbekannt'} · Build {built}
     </p>
   );
