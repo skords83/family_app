@@ -16,9 +16,12 @@ export const names: Record<string, string> = {
   silja: 'Silja',
 };
 export const room = (id: string) => names[id.slice(11)] ?? id;
-// Everyday wording. Internal codes stay available in the "Technische Details" views.
+// Everyday wording. Internal codes stay available behind the info symbol.
 const messages: Record<string, string> = {
   disabled: 'Die Heizungssteuerung ist ausgeschaltet',
+  no_data: 'Wird gerade abgefragt …',
+  updating: 'Die Heizungssteuerung wird gerade aktualisiert',
+  member: 'Nur für angemeldete Familienmitglieder',
   busy: 'Eine Änderung läuft noch · bitte kurz warten',
   stale: 'Das Thermostat meldet sich gerade nicht',
   offline: 'Das Thermostat ist nicht erreichbar',
@@ -41,14 +44,14 @@ const messages: Record<string, string> = {
   invalid: 'Diese Eingabe ist nicht möglich',
   already_set: 'War bereits so eingestellt',
   no_plan: 'Kein Ferienplan vorhanden',
-  queued: 'Angenommen',
-  offered: 'Wird an die Heizung übertragen',
-  pending: 'Das Thermostat stellt um',
+  queued: 'Wird eingestellt …',
+  offered: 'Wird eingestellt …',
+  pending: 'Wird eingestellt …',
   confirmed: 'Erledigt',
   stored: 'Ferienplan gespeichert',
   rejected: 'Nicht ausgeführt',
   uncertain: 'Ergebnis unklar · bitte prüfen',
-  overridden: 'Am Thermostat wurde inzwischen etwas anderes eingestellt',
+  overridden: 'Inzwischen wurde an der Heizung etwas anderes eingestellt',
   changed: 'Nicht ausgeführt · die Ausgangslage hat sich geändert',
   expired: 'Nicht ausgeführt · die Zeit ist abgelaufen',
   unresolved: 'Ergebnis unklar · bitte prüfen, bevor ihr es erneut versucht',
@@ -97,22 +100,42 @@ export type Device = {
   ownedUntil: string | null;
 };
 export type Approval = { key: string; proof: string; until: number };
+// Limits for manual changes, sent by the backend from the one shared source
+// (shared/constants/heatingRules.json), the same file the Loki gateway uses.
+export type Rules = {
+  minC: number;
+  maxC: number;
+  stepC: number;
+  minDurationMs: number;
+  switchMarginMs: number;
+  maxSwitchAheadMs: number;
+  freshMs: number;
+  approvalMs: number;
+  commandTtlMs: number;
+  actionGapMs: number;
+  durationsH: number[];
+  uiEndMarginMs: number;
+  uiSwitchGuardMs: number;
+};
 export type Latest = { action: Action; status: string; reason: string | null };
 // Why a device cannot take a manual setpoint right now ('' = it can).
-export function why(d: Device, now: number) {
+export function why(d: Device, now: number, r: Rules) {
+  // Right after a gateway restart nothing has been read yet: that is not a fault.
+  if (d.blocked === 'fault_or_unknown' && !d.observedAt) return msg('no_data');
   if (d.blocked) return msg(d.blocked);
   if (d.last === 'pending') return msg('busy');
-  if (!d.observedAt || now - Date.parse(d.observedAt) > 90000 || now < Date.parse(d.observedAt))
+  if (!d.observedAt || now - Date.parse(d.observedAt) > r.freshMs || now < Date.parse(d.observedAt))
     return msg('stale');
   if (d.targetC === null) return msg('unknown_value');
   const gap = d.nextAt ? Date.parse(d.nextAt) - now : 0;
-  if (d.nextC === null || gap <= 120000 || gap > 86400000) return msg('next_unknown_or_close');
+  if (d.nextC === null || gap <= r.switchMarginMs || gap > r.maxSwitchAheadMs) return msg('next_unknown_or_close');
   // Stricter than the server: a change that would end within minutes only races the programme.
-  if (gap < SWITCH_GUARD)
+  if (gap < r.uiSwitchGuardMs)
     return 'Das Heizprogramm wechselt um ' + clock(d.nextAt!) + ' Uhr auf ' + temp(d.nextC) + ' · danach ist wieder eine Änderung möglich';
   return '';
 }
-export const SWITCH_GUARD = 600000;
+// Problems worth a colour; everything else is plain information.
+export const alarming = (reason: string) => ['offline', 'fault_or_unknown', 'stale', 'unknown_value'].includes(reason);
 // Same order as far as the user is concerned (the server adds ids and timestamps).
 export function sameOrder(a: Action, b: Action) {
   const keys = ['type', 'deviceId', 'targetC', 'untilAt', 'expectedTargetC', 'expectedNextAt', 'expectedRevision'];

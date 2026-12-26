@@ -386,6 +386,68 @@ test(
         await step(1000, { results: [result(other, 'uncertain')] });
         assert.equal((await viewControl()).blocked, 'journal_conflict');
       });
+    await t.test('Roles, emergency locks and stale orders (C2, D2), system events', async () => {
+      const rows = async () => (await query('SELECT count(*)::int AS n FROM heating_commands')).rows[0].n;
+      const lock = (on) => {
+        if (embedded) simulatedPermission = !on;
+        else process.env.HEATING_CONTROL_WRITE = on ? 'false' : 'true';
+      };
+      // Every family member may change a room for a while; only a parent may plan a vacation.
+      await reset();
+      assert.equal((await enqueue(child, randomUUID(), action, now + 120000)).status, 'queued');
+      await reset();
+      await assert.rejects(enqueue(child, randomUUID(), vacation, now + 120000), { status: 403, message: 'parent' });
+      await assert.rejects(enqueue(randomUUID(), randomUUID(), action, now + 120000), { status: 403, message: 'member' });
+      assert.equal(await rows(), 0);
+      // C2: queued, then Sleipnir is locked before Loki fetches it, released again after the TTL.
+      await reset();
+      await add();
+      lock(true);
+      assert.equal(await step(15000), null);
+      await assert.rejects(add(action, randomUUID()), { status: 403, message: 'disabled' });
+      now += 100000;
+      lock(false);
+      // Released 116 s after the order: less than the 30 s reserve left, so it is never offered.
+      assert.equal(await step(1000), null);
+      const held = (await query('SELECT status, offered_at FROM heating_commands')).rows;
+      assert.deepEqual(held.map((r) => [r.status, r.offered_at]), [['queued', null]]);
+      assert.equal(await step(5000), null);
+      const c2 = (await query('SELECT status, offered_at FROM heating_commands')).rows;
+      assert.deepEqual(c2.map((r) => [r.status, r.offered_at]), [['expired', null]]);
+      assert.equal((await viewControl()).latest.status, 'expired');
+      // D2: Loki reports writeEnabled=false (its own lock): the app shows the lock, nothing is queued.
+      await reset();
+      await step(1000, { writeEnabled: false });
+      assert.equal((await viewControl()).blocked, 'disabled');
+      await assert.rejects(add(), { status: 409, message: 'disabled' });
+      assert.equal(await rows(), 0);
+      // System events are logged once, after the commit, and never become orders.
+      await reset();
+      const logged = [];
+      const keep = console.info;
+      console.info = (...args) => (args[0] === '[heating] event' ? logged.push(JSON.parse(args[1])) : keep(...args));
+      t.after(() => (console.info = keep));
+      const at = now + 1000;
+      const ev = {
+        id: 'restored:thermostat_samu:' + at,
+        at: iso(at),
+        deviceId: 'thermostat_samu',
+        commandId: randomUUID(),
+        kind: 'manual',
+        type: 'restored',
+        targetC: 20.5,
+        programC: 18,
+      };
+      await step(1000, { events: [ev] });
+      await step(1000, { events: [ev] });
+      await step(1000, { events: [] });
+      console.info = keep;
+      assert.deepEqual(logged, [{ ...ev, source: 'loki' }]);
+      assert.equal(await rows(), 0);
+      await assert.rejects(step(1000, { events: [{ ...ev, at: iso(now + 7000) }] }), { status: 400 });
+      assert.equal(heatingSync.safeParse(snap({ events: [ev, ev] })).success, false);
+      assert.equal(heatingSync.safeParse(snap({ events: [{ ...ev, type: 'boost' }] })).success, false);
+    });
     await t.test(
       'HTTP auth, impersonation, origin, CSRF, action-bound approval, 512 KiB, rate limits and v1 separation',
       async () => {
@@ -410,7 +472,10 @@ test(
         const sync = (k = token, b = snap()) =>
           post('smarthome/v2/heating/sync', b, { authorization: 'Bearer ' + k });
         assert.equal((await get('')).status, 401);
-        assert.equal((await (await get(kid)).json()).approval, null);
+        const kidView = await (await get(kid)).json();
+        assert.ok(kidView.approval, 'children may change a room for a while');
+        assert.equal(kidView.canPlan, false);
+        assert.equal(kidView.rules.maxC, 23);
         assert.equal((await sync(telemetry)).status, 401);
         assert.equal((await sync(generateParentToken(parent))).status, 401);
         assert.equal(
@@ -449,16 +514,50 @@ test(
           else keep.warn(...args);
         };
         t.after(() => Object.assign(console, keep));
+        const rows = async () => (await query('SELECT count(*)::int AS n FROM heating_commands')).rows[0].n;
+        const send = (b, h = {}) =>
+          post('heating/commands', b, {
+            cookie,
+            origin: 'https://family.skords.de',
+            'idempotency-key': approval.key,
+            'x-heating-csrf': approval.proof,
+            'x-approval-until': String(approval.until),
+            ...h,
+          });
+        // E: Sleipnir locked. Refused before anything else, logged, nothing stored.
+        if (embedded) simulatedPermission = false;
+        else process.env.HEATING_CONTROL_WRITE = 'false';
+        const off = await send({ action });
+        assert.equal(off.status, 403);
+        assert.deepEqual(await off.json(), { error: 'disabled' });
+        assert.equal(await rows(), 0);
+        if (embedded) simulatedPermission = true;
+        else process.env.HEATING_CONTROL_WRITE = 'true';
         assert.equal((await submit('4387', { origin: 'https://invalid.example' })).status, 403);
-        assert.equal((await submit('4387', { 'x-heating-csrf': 'bad' })).status, 403);
+        assert.equal((await submit('4387', { 'x-heating-csrf': 'forged-proof' })).status, 403);
         assert.equal((await submit('4387', { cookie: kid })).status, 403);
-        assert.equal(
-          (await submit(undefined, { authorization: 'Bearer ' + generateParentToken(parent) })).status,
-          400,
+        assert.equal((await send({ action, pin: '4387', extra: 1 })).status, 400);
+        assert.equal((await send({ action: { ...action, targetC: 23.5 } })).status, 400);
+        // Vacation plans: PIN required, parent context required, wrong PIN refused.
+        assert.equal((await send({ action: vacation })).status, 400);
+        assert.equal((await submit('5830', {}, vacation)).status, 403);
+        const kidPlan = await post(
+          'heating/commands',
+          { action: vacation, pin: '4387' },
+          {
+            cookie: kid,
+            origin: 'https://family.skords.de',
+            'idempotency-key': kidView.approval.key,
+            'x-heating-csrf': kidView.approval.proof,
+            'x-approval-until': String(kidView.approval.until),
+          },
         );
-        assert.equal((await submit('5830')).status, 403);
-        assert.equal((await submit('4387')).status, 202);
+        assert.equal(kidPlan.status, 403);
+        assert.equal(await rows(), 0);
+        // A temporary change needs no PIN at all.
+        assert.equal((await send({ action })).status, 202);
         assert.equal((await submit('4387', {}, vacation)).status, 409);
+        assert.equal(await rows(), 1);
         now += 1000;
         const heartbeat = { schemaVersion: 1, gatewayId: 'loki', sentAt: iso(now), states: [] };
         const v1 = 'smarthome/v1/heating';
@@ -485,22 +584,22 @@ test(
         );
         for (let i = 0; i < 6; i++) assert.equal((await sync()).status, 200);
         assert.equal((await sync()).status, 429);
-        for (let i = 0; i < 7; i++) assert.equal((await submit('5830')).status, 403);
-        assert.equal((await submit('4387')).status, 429);
+        for (let i = 0; i < 8; i++) assert.equal((await submit('5830', {}, vacation)).status, 403);
+        assert.equal((await submit('4387', {}, vacation)).status, 429);
         now += 120001;
         assert.equal((await submit('4387')).status, 403);
         Object.assign(console, keep);
         // Every attempt leaves one traceable line, and none carries a secret.
         const lines = audit.map((l) => JSON.parse(l));
         const reasons = lines.map((l) => l.status + ':' + l.reason);
-        for (const r of ['403:origin', '403:approval', '403:not_interactive', '400:invalid_body', '403:parent', '202:queued', '409:idempotency_conflict', '429:rate_limit'])
+        for (const r of ['403:disabled', '403:origin', '403:approval', '403:not_interactive', '400:invalid_body', '400:invalid_action', '403:parent', '202:queued', '409:idempotency_conflict', '429:rate_limit'])
           assert.ok(reasons.includes(r), r + ' missing in ' + reasons.join(','));
         assert.equal(reasons.at(-1), '403:approval_expired');
         assert.equal(lines.filter((l) => l.outcome === 'accepted').length, 1);
         assert.ok(lines.every((l) => typeof l.at === 'string'));
         assert.deepEqual(Object.keys(lines.find((l) => l.status === 202).action).sort(), Object.keys(action).filter((k) => !['expectedNextC', 'expectedNextAt'].includes(k)).sort());
         const text = audit.join('\n');
-        for (const secret of ['4387', '5830', approval.proof, approval.key, cookie.split('=')[1], 'bad'])
+        for (const secret of ['4387', '5830', approval.proof, approval.key, cookie.split('=')[1], 'forged-proof'])
           assert.ok(!text.includes(secret), 'audit log leaks ' + secret.slice(0, 4));
       },
     );

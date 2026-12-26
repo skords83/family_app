@@ -8,6 +8,8 @@ import {
   type Latest,
   type Outcome,
   type Plan,
+  type Rules,
+  alarming,
   clock,
   msg,
   names,
@@ -35,6 +37,9 @@ type Data = {
   serverAt: string;
   receivedAt: string | null;
   approval: Approval | null;
+  // Vacation plans need a parent's session or the kitchen display, plus the parent PIN.
+  canPlan?: boolean;
+  rules?: Rules;
   blocked: string | null;
   availableAt: string | null;
   snapshot: {
@@ -51,8 +56,9 @@ const input = 'min-h-11 min-w-0 max-w-full rounded-xl border border-stone-300 bg
 export const POLL_MS = 15000;
 export const TRACK_MS = 3000;
 
-// Posts one order. Never logs or returns the PIN; reasons are shown to the user.
-async function post(pin: string, action: Action, approval: Approval): Promise<Outcome> {
+// Posts one order. Room changes go without PIN; vacation plans carry the parent PIN, which is
+// never logged or returned. Reasons are shown to the user.
+async function post(action: Action, approval: Approval, pin?: string): Promise<Outcome> {
   try {
     const r = await fetch(base + 'commands', {
       method: 'POST',
@@ -64,7 +70,7 @@ async function post(pin: string, action: Action, approval: Approval): Promise<Ou
         'X-Approval-Until': String(approval.until),
         'X-Heating-CSRF': approval.proof,
       },
-      body: JSON.stringify({ action, pin }),
+      body: JSON.stringify(pin === undefined ? { action } : { action, pin }),
     });
     if (r.status === 202) {
       const latest = await r.json().catch(() => null);
@@ -167,6 +173,7 @@ export function useControl(now: number, onConfirmed?: () => void) {
   }, [watch, latest]);
 
   const snap = data?.snapshot;
+  const rules = data?.rules;
   const offline =
     failed ||
     !snap ||
@@ -175,18 +182,20 @@ export function useControl(now: number, onConfirmed?: () => void) {
     now - Date.parse(data.receivedAt) >= 60000;
   const block = offline
     ? msg('sync_stale')
-    : data?.blocked
+    : !rules
+      ? msg('updating')
+      : data?.blocked
       ? msg(data.blocked)
       : data?.availableAt && Date.parse(data.availableAt) > now
         ? msg('wait')
         : '';
   const send = useCallback(
-    async (pin: string, action: Action, approval: Approval): Promise<Outcome> => {
+    async (action: Action, approval: Approval, pin?: string): Promise<Outcome> => {
       if (inflight.current) return { kind: 'refused', status: 0, retry: true, text: 'Auftrag wird bereits gesendet.' };
       inflight.current = true;
       setSending(true);
       try {
-        const result = await post(pin, action, approval);
+        const result = await post(action, approval, pin);
         if (result.kind !== 'refused') setWatch(action);
         return result;
       } finally {
@@ -212,100 +221,124 @@ export function useControl(now: number, onConfirmed?: () => void) {
         !snap.devices.some(
           (d) =>
             d.deviceId === review.deviceId &&
-            !why(d, now) &&
+            !!rules &&
+            !why(d, now, rules) &&
             d.targetC === review.expectedTargetC &&
             d.nextAt === review.expectedNextAt &&
             d.nextC === review.expectedNextC,
         )));
-  async function submit(pin: string, action: Action) {
+  async function submit(action: Action, pin?: string) {
     const approval = data?.approval;
     if (!proposal || !approval || block || changed) return;
-    const result = await send(pin, action, approval);
+    const result = await send(action, approval, pin);
     if (result.kind === 'refused' && result.status === 0) return;
     say(
       result.kind === 'accepted'
-        ? 'Angenommen. Die Bestätigung erscheint unter „Letzte Änderung“.'
+        ? action.type === 'restoreProgram'
+          ? 'Wird eingestellt …'
+          : 'Angenommen. Die Bestätigung erscheint unter „Letzte Änderung“.'
         : result.kind === 'refused'
           ? result.text
           : 'Antwort fehlt. Bitte den Auftragsstatus prüfen, bevor ihr erneut bestätigt.',
     );
     propose(undefined);
   }
+  // Compact controls of one room tile: an active takeover with its end, a running change, why a
+  // change is not possible, and the two everyday buttons. Everything technical is in details().
   function device(id: string) {
     const d = snap?.devices.find((x) => x.deviceId === id);
-    if (!d || !snap) return null;
-    const stop = why(d, now);
-    const mine = latest && latest.action.type === 'setTarget' && latest.action.deviceId === id ? latest : null;
+    if (!d || !snap || !rules) return block ? <p className="mt-2 text-sm text-stone-600">{block}</p> : null;
+    const stop = why(d, now, rules);
+    const mine =
+      latest && (latest.action.type === 'setTarget' || latest.action.type === 'restoreProgram') && latest.action.deviceId === id
+        ? latest
+        : null;
     const running = !!mine && open.includes(mine.status);
+    const owned = d.ownedUntil && Date.parse(d.ownedUntil) > now;
+    const reason = block || stop;
+    const can = !!data?.approval && !block && !stop;
     return (
-      <div className="text-sm space-y-1 mt-2 border-t border-stone-100 pt-2">
-        <p>
-          Nächster Wechsel · {d.nextAt ? stamp(d.nextAt) : '–'} · {temp(d.nextC)}
-        </p>
-        {running && (
-          <p className="font-semibold text-teal-900" role="status">
-            Änderung auf {temp((mine.action as { targetC: number }).targetC)} · {msg(mine.status)}
+      <div className="mt-2 space-y-2">
+        {running ? (
+          <p className="text-sm font-semibold text-teal-900" role="status">
+            {mine.action.type === 'setTarget'
+              ? temp((mine.action as { targetC: number }).targetC) + ' · Wird eingestellt …'
+              : 'Zurück zum Programm · Wird eingestellt …'}
+          </p>
+        ) : owned ? (
+          <p className="text-sm font-semibold text-teal-900">
+            {d.lastKind === 'vacation' ? 'Ferien' : 'Eigene Einstellung'} bis {clock(d.ownedUntil!)} Uhr
+            {offline ? ' (zuletzt gemeldet)' : ', danach Programm'}
+          </p>
+        ) : d.last === 'overridden' || d.last === 'uncertain' ? (
+          <p className="text-sm text-amber-900">{msg(d.last)}</p>
+        ) : null}
+        {reason && !running && (
+          <p className={'text-sm ' + (!block && alarming(d.blocked ?? (stop === msg('stale') ? 'stale' : '')) ? 'text-amber-900' : 'text-stone-600')}>
+            {reason}
           </p>
         )}
-        {d.last && (
-          <p>
-            {d.lastKind ? msg(d.lastKind) : 'Letzte Aktion'} · {msg(d.last)} {d.lastAt && stamp(d.lastAt)}
-          </p>
-        )}
-        {d.ownedUntil && Date.parse(d.ownedUntil) > now && (
-          <p className="text-teal-800">
-            {offline ? 'Zuletzt gemeldet' : d.lastKind === 'manual' ? 'Manuell' : 'Ferienübernahme'} bis{' '}
-            {stamp(d.ownedUntil)} · danach Programm
-          </p>
-        )}
-        {stop && <p className="text-amber-900">{stop}</p>}
-        {d.vacationBlocked && <p>Ferien · {msg(d.vacationBlocked)}</p>}
-        <details className="text-xs text-stone-600">
-          <summary className="cursor-pointer py-1">Technische Details</summary>
-          <p>
-            Steuerstand {d.observedAt ? stamp(d.observedAt) : '–'} · Soll {temp(d.targetC)} · Revision {snap.revision}
-          </p>
-          <p>
-            Letzter Status {d.last ?? '–'}
-            {d.lastKind && ' (' + d.lastKind + ')'} · Sperre {d.blocked ?? '–'}
-          </p>
-        </details>
-        <div className="flex flex-wrap gap-x-4">
-          {data?.approval && !block && !stop && !running && (
+        {can && !running && (
+          <div className="flex flex-wrap gap-2">
             <button
-              className="min-h-11 rounded-xl bg-teal-900 px-4 font-semibold text-white"
+              className="min-h-12 flex-1 rounded-xl bg-teal-900 px-4 font-semibold text-white"
               onClick={() => {
                 say('');
                 edit(id);
               }}
             >
-              Temperatur ändern
+              Ändern
             </button>
-          )}
-          {data?.approval && !block && !stop && d.lastKind === 'manual' && d.last === 'confirmed' && (
-            <button
-              className="min-h-11 text-teal-900 font-bold"
-              onClick={() =>
-                preview({
-                  type: 'restoreProgram',
-                  deviceId: id,
-                  expectedRevision: snap.revision,
-                  expectedTargetC: d.targetC!,
-                  expectedNextC: d.nextC!,
-                  expectedNextAt: d.nextAt!,
-                })
-              }
-            >
-              Zurück zum Programm
-            </button>
-          )}
-        </div>
+            {d.lastKind === 'manual' && d.last === 'confirmed' && (
+              <button
+                className="min-h-12 flex-1 rounded-xl border border-stone-300 bg-white px-4 font-semibold text-teal-900"
+                onClick={() =>
+                  preview({
+                    type: 'restoreProgram',
+                    deviceId: id,
+                    expectedRevision: snap.revision,
+                    expectedTargetC: d.targetC!,
+                    expectedNextC: d.nextC!,
+                    expectedNextAt: d.nextAt!,
+                  })
+                }
+              >
+                Zurück zum Programm
+              </button>
+            )}
+          </div>
+        )}
       </div>
+    );
+  }
+  // Technical lines of one room, shown only behind the tile's info symbol.
+  function details(id: string) {
+    const d = snap?.devices.find((x) => x.deviceId === id);
+    if (!d || !snap) return null;
+    return (
+      <>
+        <p>
+          Nächster Wechsel · {d.nextAt ? stamp(d.nextAt) : '–'} · {temp(d.nextC)}
+        </p>
+        {d.last && (
+          <p>
+            {d.lastKind ? msg(d.lastKind) : 'Letzte Aktion'} · {msg(d.last)} {d.lastAt && stamp(d.lastAt)}
+          </p>
+        )}
+        {d.vacationBlocked && <p>Ferien · {msg(d.vacationBlocked)}</p>}
+        <p>
+          Steuerstand {d.observedAt ? stamp(d.observedAt) : '–'} · Soll {temp(d.targetC)} · Revision {snap.revision}
+        </p>
+        <p>
+          Letzter Status {d.last ?? '–'}
+          {d.lastKind && ' (' + d.lastKind + ')'} · Sperre {d.blocked ?? '–'}
+        </p>
+      </>
     );
   }
   const plan = snap?.plan;
   const today = berlin(now);
-  const dialog = editing ? (
+  const dialog = editing && rules ? (
     <TargetDialog
       key={editing}
       deviceId={editing}
@@ -316,7 +349,8 @@ export function useControl(now: number, onConfirmed?: () => void) {
       now={now}
       latest={latest}
       sending={sending}
-      send={send}
+      rules={rules}
+      send={(action, approval) => send(action, approval)}
       close={() => edit(undefined)}
     />
   ) : null;
@@ -358,7 +392,7 @@ export function useControl(now: number, onConfirmed?: () => void) {
         <p>Bis zur Bestätigung kann der bisherige Plan weiterlaufen.</p>
       )}
       {notice && <p role="status">{notice}</p>}
-      {snap && data.approval && !block && (
+      {snap && data.approval && data.canPlan && !block && (
         <div className="flex flex-wrap gap-2">
           <button
             className={button}
@@ -400,7 +434,7 @@ export function useControl(now: number, onConfirmed?: () => void) {
   ) : failed ? (
     <p role="alert">Steuerung nicht erreichbar. Messwerte bleiben separat verfügbar.</p>
   ) : null;
-  return { device, banner, dialog };
+  return { device, details, banner, dialog, block };
 }
 function Review({
   initial,
@@ -417,7 +451,7 @@ function Review({
   stop: string;
   busy: boolean;
   cancel: () => void;
-  submit: (pin: string, action: Action) => void;
+  submit: (action: Action, pin?: string) => void;
 }) {
   const [a, edit] = useState(initial);
   const [ready, confirm] = useState(false);
@@ -457,6 +491,8 @@ function Review({
         onSubmit={(e) => {
           e.preventDefault();
           if (stop || busy || !valid) return;
+          // Returning to the programme: this dialog is the confirmation, no PIN.
+          if (a.type === 'restoreProgram') return submit(a);
           if (!ready) {
             confirm(true);
             return;
@@ -464,11 +500,11 @@ function Review({
           const field = e.currentTarget.elements.namedItem('pin') as HTMLInputElement;
           const pin = field.value;
           field.value = '';
-          submit(pin, a);
+          submit(a, pin);
         }}
       >
         <h2 ref={heading} tabIndex={-1} className="text-xl font-bold outline-none">
-          {ready ? 'Elternfreigabe' : a.type === 'restoreProgram' ? room(a.deviceId) : 'Ferien zu Hause'}
+          {a.type === 'restoreProgram' ? room(a.deviceId) : ready ? 'Elternfreigabe' : 'Ferien zu Hause'}
         </h2>
         {a.type === 'restoreProgram' ? (
           <p>
@@ -539,7 +575,7 @@ function Review({
             )}
           </>
         )}
-        {ready && (
+        {ready && a.type !== 'restoreProgram' && (
           <>
             <p className="font-bold">{describe(a)}</p>
             <label className="grid gap-1">
@@ -560,7 +596,13 @@ function Review({
         {stop && <p role="alert">{stop}</p>}
         <div className="flex flex-wrap gap-3">
           <button className={button} disabled={!!stop || busy || !valid}>
-            {busy ? 'Wird gesendet …' : ready ? 'Verbindlich bestätigen' : 'Vorschau prüfen'}
+            {busy
+              ? 'Wird gesendet …'
+              : a.type === 'restoreProgram'
+                ? 'Zurück zum Programm'
+                : ready
+                  ? 'Verbindlich bestätigen'
+                  : 'Vorschau prüfen'}
           </button>
           <button type="button" className={input} disabled={busy} onClick={cancel}>
             Abbrechen

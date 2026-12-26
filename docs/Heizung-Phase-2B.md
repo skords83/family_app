@@ -1,11 +1,11 @@
 # Heizungssteuerung und Ferien zu Hause · Phase 2B
 
-Stand 19.12.2026 · Vertrag mit Loki, Revision 2. Die Implementierung ist für die isolierte Abnahme vorgesehen. Beide neuen Schalter sind standardmäßig aus. Phase 2A behält ihren eigenen Datenweg.
+Stand 26.12.2026 · Vertrag mit Loki, Revision 2. Abnahme am Büro-Thermostat durchgeführt (Ergebnisse unten), danach Finalisierung (Berechtigungen, gemeinsame Regeln, Rücklesung, Systemereignisse, Oberfläche). Beide Schreibschalter sind standardmäßig aus. Phase 2A behält ihren eigenen Datenweg.
 
 ## Ablauf
 
 1. Im Bereich Heizung lädt die App neben der v1-Telemetrie alle 15 Sekunden den geschützten Status über `GET /api/heating/control`. Die Antwort enthält weder Journal noch Ersteller. Der Steuerstand kann jünger oder älter als die Telemetrie sein. Beide Zeitangaben bleiben sichtbar.
-2. Eltern oder das gekoppelte Wanddisplay öffnen die Vorschau. Jede Änderung braucht eine gültige Sitzung, eine persönliche Eltern-PIN, die Elternrolle, die Origin `https://family.skords.de`, JSON, einen sitzungsgebundenen CSRF-Nachweis und einen Idempotenzschlüssel. Eine allgemeine Admin-PIN genügt nicht. Bei identischer persönlicher und allgemeiner PIN greift die Sperre für die allgemeine PIN. Die Vorschau läuft nach zwei Minuten ab.
+2. Ein angemeldetes Familienmitglied öffnet die Vorschau. Jede Änderung braucht eine gültige Sitzung, die Origin `https://family.skords.de`, JSON, einen sitzungsgebundenen CSRF-Nachweis und einen Idempotenzschlüssel. Die Vorschau läuft nach zwei Minuten ab. Welche Aktion welche Berechtigung braucht, steht unter „Berechtigungen“.
 3. `POST /api/heating/commands` speichert genau einen Auftrag pro Gateway zur Zeit. HTTP 202 belegt die Annahme durch die App. Gleicher Schlüssel, gleiche Elternidentität und identische Nutzdaten liefern denselben Auftrag. Andere Daten ergeben 409. Zwischen neuen Aktionen liegen mindestens 60 Sekunden.
 4. Loki sendet `POST /api/smarthome/v2/heating/sync` mit neun Geräten und Ergebnissen. Erst nach Commit liefert die App HTTP 200 mit schemaVersion 1, gatewayId loki und command als Objekt oder null. Kein aktiver Verbindungsaufbau zu Loki durch die App. Der technische Router ist auf Host, POST und den exakten Pfad beschränkt. PWA und HTTP-Header unterbinden das Caching.
 5. Die App prüft beide Schreibschalter, die Revision und die Frische vor Annahme und Ausgabe. Versand und letzter neuer Empfang müssen jünger als 60 Sekunden sein. Nach einer längeren Pause dient der erste frische Bericht der Wiederaufnahme. Identische Pakete erneuern keine Frist. Die Auftragslaufzeit beträgt 120 Sekunden. Auslieferung nur mit mehr als 30 Sekunden Restlaufzeit und derselben UUID. Bei veränderten Vorwerten vor Erstausgabe ist eine neue Freigabe nötig.
@@ -16,13 +16,30 @@ Stand 19.12.2026 · Vertrag mit Loki, Revision 2. Die Implementierung ist für d
 
 **Endzeit und Programm.** Optional `untilAt` (mindestens 10 Minuten, spätestens zwei Minuten vor dem Schaltpunkt): Loki stellt dann den vor der Änderung beobachteten Programmwert selbst wieder her und meldet die Übernahme über `ownedUntil`. `restoreProgram` setzt diesen Programmwert sofort, solange der Schaltpunkt derselbe ist (sonst `restore_unverified`). Beide werden wie `setTarget` über das Rücklesen bestätigt. Loki-Seite und Betrieb: `docs/Heizung-Loki-Gateway.md`.
 
-**Bedienoberfläche (Dez 2026).** Plus und Minus in 0,5-°C-Schritten, Dauer als Auswahlfeld (1–4 Stunden oder „Bis Programmwechsel“, Standard 1 Stunde, nur Zeiträume mit Ende mindestens fünf Minuten vor dem Schaltpunkt). Vor der PIN wird der Auftrag eingefroren, die Zusammenfassung entsteht aus genau diesem Objekt. Hintergrundabfragen ändern weder Auswahl noch eingefrorenen Auftrag. Eine abgelaufene 120-s-Freigabe wird beim Bestätigen durch die aktuelle ersetzt, der Inhalt bleibt gleich. Weniger als zehn Minuten vor einem Programmwechsel bietet die App keine Änderung mehr an und hält einen bereits eingefrorenen Auftrag zurück (der Server erlaubt bis zwei Minuten). Rückmeldungen in Alltagssprache, interne Codes nur unter „Technische Details“.
+**Gemeinsame Regeln.** Alle Grenzen stehen in genau einer Datei, `shared/constants/heatingRules.json`: 18–23 °C, Schritt 0,5 °C, Mindestdauer 10 min, Abstand zum Schaltpunkt 120 s, Schaltpunkt höchstens 24 h entfernt, Beobachtung höchstens 90 s alt, Freigabe und Auftragslaufzeit je 120 s, 60 s zwischen Aufträgen, Dauern 1–4 h, Oberflächen-Reserven 5 bzw. 10 min. Das Backend importiert sie über `@family/shared`, das Gateway bekommt sie beim Installieren als Konstante in den Funktionsknoten eingebettet (`flow.cjs`), das Frontend erhält sie zur Laufzeit in `GET /api/heating/control` (`rules`), weil das Frontend-Image ohne `shared/` gebaut wird. Fehlen sie (älteres Backend), bietet die App keine Änderung an. Tests in allen drei Teilen lesen dieselbe Datei. Ohne verlässlich bekannten nächsten Schaltpunkt gibt es keine manuelle Änderung, auch nicht mit fester Dauer; unbegrenzte Übernahmen gibt es nicht.
+
+**Bedienoberfläche (Finalisierung 26.12.2026).** Raumkachel: Raumname, Ist-Temperatur groß, Soll daneben, darunter nur Warnungen (unerreichbar, veraltet, Batterie schwach, Fensterfunktion, Boost, Fehlercode), eine aktive Übernahme mit Endzeit („Eigene Einstellung bis 14:00 Uhr, danach Programm“), der Sperrgrund und die Knöpfe „Ändern“ und „Zurück zum Programm“. Akku, nächster Wechsel, letzte Aktion, Adaptiv und übrige Betriebsdaten liegen hinter einem Info-Symbol je Kachel. Direkt nach einem Gateway-Neustart (noch keine Beobachtung) steht „Wird gerade abgefragt …“ statt einer Störungsmeldung.
+
+Dialog: Raumname als Überschrift, Temperatur groß mit Plus und Minus, Dauer als Knöpfe (1–4 Std. oder „bis“ Schaltpunkt, nur Zeiträume mit Ende mindestens fünf Minuten vor dem Schaltpunkt), dann „Weiter“ und „Bestätigen“. Der Auftrag wird beim „Weiter“ eingefroren, die Bestätigung zeigt genau dieses Objekt (Temperatur, „bis 14:10 Uhr“, was danach gilt). Danach eine einzige Statuszeile: „Wird eingestellt …“, „Eingestellt. Das Thermostat übernimmt den Wert in den nächsten Minuten.“, „War bereits so eingestellt.“ oder eine Fehlermeldung. Eine fehlende Antwort heißt „bitte nicht erneut senden“. Die technischen Schritte (angenommen, übergeben, an die FRITZ!Box gesendet, von der FRITZ!Box bestätigt) und Codes stehen hinter dem Info-Symbol. Nirgends wird eine Bestätigung durch das Thermostat behauptet, denn belegt ist nur der Sollwert in der FRITZ!Box. Hintergrundabfragen ändern weder Auswahl noch eingefrorenen Auftrag. Eine abgelaufene 120-s-Freigabe wird beim Bestätigen durch die aktuelle ersetzt, der Inhalt bleibt gleich. Weniger als zehn Minuten vor einem Programmwechsel bietet die App keine Änderung mehr an und hält einen eingefrorenen Auftrag zurück (der Server erlaubt bis zwei Minuten).
+
+**Berechtigungen.** Durchgesetzt im Backend (`routes/heatingControl.ts`, `lib/heatingControl.ts` `needsParent`), die Oberfläche blendet nur zusätzlich aus.
+
+| Aktion | Wer | PIN |
+|---|---|---|
+| Vorübergehende Änderung mit Endzeit, Änderung bis zum bekannten nächsten Schaltpunkt, „Zurück zum Programm“ | angemeldete Familienmitglieder (Rolle parent oder child) | keine; bewusste Bestätigung im Dialog. Eine mitgeschickte PIN wird ignoriert |
+| Ferien zu Hause planen oder beenden | Eltern-Sitzung oder gekoppeltes Wanddisplay | persönliche Eltern-PIN (Fehlversuchsgrenze wie bisher); der Auftrag wird der Person mit der PIN zugeordnet |
+| Dauerhafte Änderungen an Heizprogrammen | nicht in der App (FRITZ!Box) | – |
+| Gerätefreigaben, Schreibsperren, Notabschaltung, technische Konfiguration | nur Administratoren auf Sleipnir und Loki (`family-heating`, Dockhand, Node-RED) | – |
+
+Andere Rollen oder unbekannte Konten erhalten 403 `member`, eine Ferienaktion ohne Eltern-Sitzung 403 `not_interactive`, ein Kind mit Ferienauftrag 403 `parent`. Ist der Schreibweg gesperrt, lehnt der Server jeden Auftrag zuerst mit 403 `disabled` ab, noch vor allen anderen Prüfungen, mit Auditzeile und ohne Datenbankzeile.
 
 **Doppelte Aufträge.** Gleicher Freigabeschlüssel liefert dieselbe Antwort ohne neue Zeile. Solange ein Auftrag queued, offered, pending oder ungeklärt ist, lehnt der Server jeden weiteren mit `busy` ab (zusätzlich eindeutiger Index `heating_one_open`). Nach confirmed passt der alte Ausgangswert nicht mehr (`state_conflict`), zwischen Aufträgen liegen mindestens 60 Sekunden (`wait`). Damit erzeugen eine verlorene Antwort, ein erneut geöffnetes Formular oder ein Neuladen keinen zweiten Auftrag.
 
 **Ferien.** Anfang und letzter Tag einschließlich werden manuell gewählt, maximal 90 Berliner Kalendertage. Die Vorschau zeigt wegfallende Tage. Keine Kopplung an Schulferien. Loki entscheidet werktags ab 08:00 und strikt vor 08:15 anhand des beobachteten Übergangs über 21 °C bis 13:00 im Wohnbereich, 13:30 in den Kinderzimmern und 15:00 im Büro. Keine Nachholung, kein Schlafzimmer, keine Abendverlängerung, keine Änderungen der FRITZ!-Grundprogramme.
 
 **Rückmeldung.** stored bestätigt nur die passende Planrevision mit passendem Zeitraum oder leerem Plan bei Storno. Ein Stornowunsch allein beendet den Plan nicht. pending stoppt die Zustellung. confirmed bezieht sich auf den Sollwert. already_set bezeichnet einen bereits passenden Wert. Eine erreichte Raumtemperatur lässt sich daraus nicht ableiten. Nur ein zukünftiges ownedUntil belegt die weiter gemeldete Ferienübernahme. Rücknahmen und Teilergebnisse sind je Gerät sichtbar.
+
+**Systemereignisse.** Was das Gateway ohne neuen Benutzerauftrag tut, meldet es als Ereignis im Sync (`events`, höchstens 64, 26 h aufbewahrt) mit Bezug auf den ursprünglichen Auftrag (`commandId`): `restored` (Endzeit erreicht, Programmwert zurückgeschrieben und rückgelesen), `restore_uncertain` (Rückschreiben ohne passende Rücklesung), `restore_unverified` (Schaltpunkt hat sich geändert, nicht zurückgeschrieben), `program_took_over` (Übernahme durch Programmwechsel beendet), `overridden` (fremde Änderung erkannt, erst nach zwei abweichenden Beobachtungen). Das Backend schreibt jedes neue Ereignis genau einmal nach dem Commit ins zentrale Protokoll: `[heating] event {"id":…,"type":"restored","deviceId":…,"commandId":…,"source":"loki"}` (journald, siehe unten). Es entsteht kein Auftrag und keine Datenbankzeile.
 
 **Störung.** Vor jeder Zustellung abgelaufene Aufträge verfallen. Bei möglicher Zustellung ohne Beleg oder einem mehr als 210 Sekunden alten pending bleibt der Auftrag ungeklärt und sperrt Folgeaufträge. Ein später gültiger Beleg kann ihn auflösen. Bei uncertain oder overridden die Lage vor einer erneuten bewussten Aktion prüfen. Keine automatische neue UUID. Unbekannte IDs, widersprüchliche Endergebnisse und Revisionskonflikte sperren den Schreibweg dauerhaft bis zur manuellen Klärung. Bei mehr als 24 Stunden Ausfall können terminale Belege auf Loki fehlen.
 
@@ -89,3 +106,83 @@ Freigabe nur für `thermostat_buero`. Geplant waren 21,5 °C für 1 Stunde (Prog
 **Ergebnis: nicht bestanden.** Die Befehlskette (Annahme, Übergabe, Bestätigung, Rücklesung) und die Rückkehr zum Programm am Schaltpunkt funktionierten. Gesendet wurde aber nicht der bestätigte Wert. Im alten Formular nachgestellt (Browser, simulierte Antworten): Das Temperaturfeld war beim Öffnen fokussiert (Tastatureingabe „23“ setzt 23 °C), die Dauerauswahl zeigte nach jedem Minutenwechsel „bis zum Schaltpunkt“, während intern noch die alte Endzeit galt, und nach Ablauf der 120-s-Freigabe öffnete das Formular mit Vorgaben (21 °C, keine Endzeit). Welche dieser Wege genau zu 23 °C ohne Endzeit führte, ist mangels Protokollen nicht belegt. Behoben mit PR #15 (Oberfläche oben unter „Bedienoberfläche“, Auditzeilen und journald unter „Diagnoseprotokolle“).
 
 **Noch nicht durchgeführt** (ausstehende Abnahme): A erneut (21,5 °C für 1 Stunde, Rückkehr zum Programm zur Endzeit), B „Zurück zum Programm“ vor Ablauf, C Notabschaltung in der App (Sleipnir sperren, offener Auftrag wird nicht mehr ausgeliefert), D Notabschaltung auf Loki (`FAMILY_2B_WRITE=false`), E Verhalten im Sperrmodus (Oberfläche zeigt keine Änderung an, Anfragen werden abgelehnt). Vorher eine erneute technische Vorprüfung nach dem Deployment von PR #15.
+
+## Stand nach Deployment von PR #15 (26.12.2026, 00:20)
+
+Release `27b8f2e` (Merge PR #15) automatisch ausgerollt um 00:10 Uhr. Der erste Release-Lauf scheiterte nur im Deploy-E2E-Test an einem 502 von Docker Hub beim Laden des Hilfsimages `registry:3`; ein erneuter Lauf derselben Jobs war vollständig grün. Laufend: `family-backend@sha256:cf7187c5…`, `family-frontend@sha256:5d01b0ea…`, Rückweg `deploy.sh rollback …/.deploy-backups/20261225T231001Z-27b8f2e` (mit Datenbanksicherung).
+
+Technische Vorprüfung, nur lesend, ohne Heizkörperbefehl:
+
+| Prüfpunkt | Ergebnis |
+|---|---|
+| Container | backend, frontend neu und healthy, postgres unverändert, `/api/health` 200 |
+| Datenbestand | 29 Tabellen, Zeilenzahlen unverändert bis auf den nächtlichen Donetick-Lauf (00:01 Uhr, +27 `donetick_skips`, wie an den Vortagen) |
+| Integrationen | CalDAV 7 Kalender ohne Fehler, Kontakte 37 Geburtstage, Abfallkalender 38 Termine, Heizungsdaten v1 laufend; keine Fehlerzeilen im Backend seit Start; Dashboard zeigt Termine, Essen, Aufgaben, Wetter |
+| Steuer-Sync | Lücke nach Neustart wie erwartet (letzter 00:10:06, wieder ab 00:15:31), danach alle 20 s, keine Konflikte |
+| journald | Backend mit Treiber `journald`, Tag `family-backend-1`; `docker logs` (Grundlage der Dockhand-Ansicht) und `journalctl CONTAINER_NAME=family-backend-1` liefern dieselben Zeilen; frontend und postgres bleiben `json-file` |
+| Sperre Sleipnir | `HEATING_CONTROL_ENABLED=true`, `WRITE=false`, `RELEASE=disabled`, Betriebsart `locked` |
+| Sperre Loki | Node-RED `FAMILY_2B_WRITE=false`, `FAMILY_2B_DEVICES=thermostat_buero`; Loki meldet `writeEnabled=false`, `active=false` |
+| Gerätefreigabe | nur `thermostat_buero` ohne Sperrgrund, alle anderen acht `unverified` |
+| Warteschlange | 1 Auftrag (Test A, bestätigt), 0 offen |
+| Büro | erreichbar, Akku 40 %, kein Fehler, kein Fenster-/Boost-/Urlaubsmodus, Soll 17,5 °C, nächster Wechsel 08:00 Uhr auf 21 °C |
+| Oberfläche produktiv | neue Fassung ausgeliefert (keine Begriffe Loki/Gateway/Rücklesung im Bundle); zeigt „Die Heizungssteuerung ist ausgeschaltet“, keine Schaltfläche „Temperatur ändern“, nur GET-Anfragen alle 15 s, keine Konsolenfehler |
+
+Nicht im Betrieb nachweisbar, solange gesperrt: Die Auditzeile `[heating] command` entsteht erst nach der Anmeldung (ein anonymer Versuch endet vorher mit 401). Sie wird beim ersten Abnahmeschritt in `journalctl` geprüft.
+
+### Zeitfenster für den Aktortest am 26.12.2026
+
+Wochenendprogramm Büro laut InfluxDB (19. und 20.12. identisch, Feiertage seit 21.12. ebenfalls 23:00 Uhr): ab etwa 07:30 Uhr adaptives Aufheizen für 08:00 Uhr auf 21 °C, durchgehend bis 23:00 Uhr, dann 17,5 °C. Empfohlen: **Start zwischen 10:00 und 12:00 Uhr**, spätestens 20:30 Uhr (1 Stunde Auftrag plus mindestens 90 Minuten Abstand zum Wechsel um 23:00 Uhr). Vor dem Start bestätigen: Steuerkontakt zeigt nach 08:00 Uhr „Nächster Wechsel 23:00 · 17,5 °C“, kein Deployment in den 10 Minuten davor (Sync-Lücke etwa 5 Minuten).
+
+## Abnahme 26.12.2026 · Büro-Thermostat
+
+Gerät `thermostat_buero`, alle anderen gesperrt. Stand main `27b8f2e1`. Nachweisstufen je schreibendem Test: **S1** FRITZ!Box nimmt `sethkrtsoll` an (Node-RED-Log „sent“), **S2** eine nach dem Schreiben gestartete Abfrage zeigt den Sollwert (Gateway confirmed, Datenbank, Telemetrie), **S3** Anzeige am Thermostat selbst. Die AHA-Schnittstelle kennt keine Quittung des Thermostats; S2 belegt nur den Sollwert in der FRITZ!Box.
+
+| Test | Ablauf | Ergebnis |
+|---|---|---|
+| A | 21,5 °C für 1 h (Auftrag `8ef07723`, 08:17:27). Vorschau = API = Datenbank = Auditzeile, S1 nach 13 s, S2 nach 30 s; Rückkehr zur Endzeit 09:16:00 mit S1 nach 1 s und S2 nach 57 s | bestanden (S1, S2) |
+| B | 22,5 °C bis 10:33 (`500975ef`), dann „Zurück zum Programm“ (`08814960`, 09:57:42): S2 nach 15 s, Übernahme gelöscht. Indirekter Hinweis: Ist stieg danach von 21 auf 23 °C | bestanden (S1, S2) |
+| C1 | Sleipnir gesperrt während aktiver Übernahme (`fb8091eb`): Sperre sofort wirksam, Loki stellt um 11:02 trotzdem pünktlich zurück, übrige Sollwerte unverändert | bestanden |
+| C2 | Auftrag `11b8dd1e` angenommen, Sperre 0,2 s später: nie an Loki übergeben, nach 120 s `expired`, kein Schreibbefehl | bestanden |
+| E | Absenden nach der Sperre: App zeigt „Die Heizungssteuerung ist ausgeschaltet“ und sendet gar nicht. Serverseitige Ablehnung live nicht ausgelöst, deshalb jetzt deterministisch getestet (unten) | bestanden (Client), Server durch Test |
+| D1 | Loki-Schreibsperre `FAMILY_2B_WRITE=false` während Übernahme `d98b2890` (Ersatz für den NOTAUS-Knopf, Node-RED-Zugang fehlte): kein Schreibbefehl, Übernahme über zwei Neustarts erhalten, nach Wiederfreigabe kontrollierte Rückkehr (`1589465b`, S2 nach 23 s) | bestanden; NOTAUS-Knopf ungeprüft |
+| D2 | Loki gesperrt, Sleipnir frei: App bietet keine Änderung an, kein Auftrag, kein Schreiben | bestanden (Client) |
+| Ende | 12:53:55 beide Systeme gesperrt. 0 offene Aufträge (8 confirmed, 1 expired), Büro 21 °C ohne Übernahme | gesperrt |
+
+S3 wurde in keinem Test unabhängig geprüft (Thermostat schlecht zugänglich); Grafana zeigt dieselbe FRITZ!Box-Abfrage wie S2. Zwischenfall 11:21: Ein Prüfskript hat eine psql-Ausgabezeile als Auftrag gewertet und Sleipnir gesperrt; kein Auftrag, Wirkung nur in sichere Richtung, Skript korrigiert. Beobachtungen, die in die Finalisierung eingeflossen sind: irreführende Meldung „Das Thermostat meldet eine Störung“ für etwa 11 s nach einem Node-RED-Neustart; Fortschrittstexte „Das Thermostat stellt um“ und „Vom Thermostat bestätigt“ technisch unzutreffend; Kachel nannte bei Loki-Sperre keinen Grund; automatische Rückstellungen standen nur im Loki-Protokoll; ein Auftrag nach Wiederfreigabe (`134bed24`, already_set) verlängerte eine laufende Übernahme. Letzteres ist gewollt: Eine bewusste neue Bestätigung legt eine neue Endzeit fest.
+
+## Finalisierung 26.12.2026
+
+| Thema | Änderung |
+|---|---|
+| Rücklesung | Bisher galt die Empfangszeit einer 2A-Abfrage als Beobachtungszeit, eine vor dem Schreiben gestartete Abfrage konnte bestätigen. Jetzt liest der Schreibknoten in derselben FRITZ!-Sitzung selbst zurück (`getdeviceinfos` nach 0,5, 3 und 10 s, Abbruch bei passendem Wert) und meldet den Startzeitpunkt jeder Abfrage (`askedAt`). Im Aktorbetrieb bestätigt nur eine Abfrage, die nach dem Schreiben gestartet wurde. Eine fremde Änderung gilt erst nach zwei abweichenden Beobachtungen |
+| Berechtigungen | siehe „Berechtigungen“, serverseitig und in der Oberfläche |
+| Regeln | eine Quelle für Frontend, Backend und Gateway (siehe „Gemeinsame Regeln“) |
+| Systemereignisse | siehe „Systemereignisse“ |
+| Oberfläche | kompakte Kacheln, Dialog mit einer Statuszeile, Details hinter Info-Symbol, Sperrgrund sichtbar, „Wird gerade abgefragt …“ nach Neustart |
+| Tests | deterministisch: C2 (Auftrag in der Sperre nie ausgeliefert, nach Ablauf `expired`, auch nach Freigabe nicht), E (403 `disabled` ohne Zeile), D2 (Loki `writeEnabled=false` → `blocked disabled`, Auftrag abgelehnt), alle Rollen, Ereignis-Protokoll, Rücklesung vor/nach dem Schreiben, Layout 390×844, 768×1024, 1024×600, 1280×800, 1920×1080 (`frontend/tests/heating-layout.mjs`) |
+
+Schutz gegen Mehrfach- und Altaufträge unverändert: ein offener Auftrag je Gateway (Index `heating_one_open`), 120 s Laufzeit, Übergabe nur mit mehr als 30 s Rest, `expired` ist endgültig, Loki verwirft bekannte und abgelaufene IDs. Nach einer Wiederfreigabe wird deshalb nichts nachgeholt.
+
+## Gerätestand 26.12.2026, 13:30 (nur lesend)
+
+AIN-Zuordnung in `core.js` stimmt bei allen neun Geräten mit den Phase-2A-Daten (InfluxDB-Tags) überein. Alle melden sich, Fehlercode 0, Fenster-, Boost-, Urlaubs- und Sommermodus aus, nächster Schaltpunkt bekannt.
+
+| Thermostat | AIN | Akku | Soll / Ist | Nächster Wechsel | Bewertung |
+|---|---|---|---|---|---|
+| Büro | 099950291273 | 40 % | 21 / 21 | 23:00 → 17,5 | geeignet, abgenommen |
+| Küche | 099950287473 | **20 %, Batterie schwach** | 21 / 20,5 | 27.12. 00:00 → 18 | zurückstellen, bis die Batterie getauscht ist |
+| Essecke | 099950283095 | 40 % | 21 / 20,5 | 22:30 → 18 | geeignet |
+| Bücherecke | 099950280121 | 30 % (neue Batterie) | 21 / 22,5 | 22:30 → 18 | geeignet; Akkuanzeige nach dem Wechsel noch beobachten |
+| Schlafzimmer | 099950288527 | 90 % | 17 / 18,5 | 19:00 → 19 | geeignet (vom Ferienplan ausgenommen) |
+| Samu | 099950291097 | 70 % | 21 / 21 | 19:30 → 18 | geeignet |
+| Smilla | 099950291298 | 60 % | 21 / 21 | 20:30 → 17,5 | geeignet |
+| Sophine | 099950279651 | 60 % | 21 / 21 | 19:00 → 18,5 | geeignet |
+| Silja | 099950288428 | 40 % | 21 / 21 | 19:30 → 18 | geeignet |
+
+## Betrieb und Notabschaltung
+
+- **Sofort alles stoppen (Sleipnir):** `ssh root@sleipnir family-heating lock` (wirkt in höchstens 2 s, keine Rückfrage). Die App lehnt danach jeden Auftrag ab und liefert keinen offenen mehr aus. Laufende Übernahmen beendet Loki trotzdem zur Endzeit.
+- **Sofort alles stoppen (Loki):** Im Node-RED-Tab „Familien-App · Steuerung“ den Knopf NOTAUS drücken (sofort, übersteht Neustarts, aufheben mit „Notaus aufheben“), oder in Dockhand im Stack `Loki/nodered` `FAMILY_2B_WRITE=false` setzen und neu ausrollen (etwa 10 s, Übernahmen bleiben erhalten und werden nach der Wiederfreigabe zur Endzeit zurückgestellt).
+- **Ein Gerät herausnehmen:** in `FAMILY_2B_DEVICES` streichen und neu ausrollen; die Kachel zeigt dann „Für diesen Raum noch nicht freigegeben“.
+- **Wieder freigeben:** nur bewusst, in dieser Reihenfolge: Loki `FAMILY_2B_WRITE=true`, dann Sleipnir `family-heating release` (Eingabe FREIGEBEN). Offene oder abgelaufene Aufträge werden nicht nachgeholt.
+- **Nachsehen:** `journalctl CONTAINER_NAME=family-backend-1 --since today | grep '\[heating\]'` zeigt Aufträge (`command`) und Systemereignisse (`event`). Auf Loki `docker logs node-red | grep 'FRITZ! thermostat'` zeigt jeden Schreibbefehl.

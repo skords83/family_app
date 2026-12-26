@@ -9,10 +9,16 @@
 //   is released locally. In P0 the gateway sends status only and never actuates.
 // - A command is executed at most once: its id is journalled and persisted before actuation.
 //   Commands issued before this process started, expired or with a future timestamp are rejected.
-// - Success is only reported after the FRITZ! read-back shows the requested set point.
+// - Success is only reported after a FRITZ! read-back that was *requested after* the write
+//   started shows the requested set point (the write node reads back itself; regular status
+//   polls may have been started before the write and never count as confirmation).
 // - Holds the gateway owns (vacation, timed manual) are restored to the observed programme value,
 //   and only while the switch point that value belongs to is still the next one.
 
+// Limits shared with the app and the backend (shared/constants/heatingRules.json). In Node-RED
+// the flow builder defines HEATING_RULES with the same file's content before this source.
+/* global HEATING_RULES */
+const RULES = typeof HEATING_RULES !== 'undefined' ? HEATING_RULES : require('../../shared/constants/heatingRules.json');
 const THERMOSTATS = {
   '099950291273': 'thermostat_buero',
   '099950287473': 'thermostat_kueche',
@@ -44,7 +50,10 @@ const ENDPOINT = 'https://family.skords.de/api/smarthome/v2/heating/sync';
 const SYNC_EVERY = 15000,
   SYNC_MIN_GAP = 7000; // at most ~8.6 requests per minute, the app allows 10
 const READBACK_TIMEOUT = 150000; // backend treats pending > 210 s as unresolved
-const FRESH = 90000; // observation age accepted for a decision
+const FRESH = RULES.freshMs; // observation age accepted for a decision
+const MARGIN = RULES.switchMarginMs,
+  AHEAD = RULES.maxSwitchAheadMs;
+const EVENTS_MAX = 64;
 const JOURNAL_KEEP = 26 * 3600000,
   JOURNAL_MAX = 2048;
 const STATE_VERSION = 1;
@@ -112,7 +121,7 @@ function setPoint(v) {
   const n = num(v);
   return Number.isInteger(n) && n >= 8 && n <= 56 ? n / 2 : null;
 }
-function parseDevice(payload, at) {
+function parseDevice(payload, at, askedAt = null) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
   const reachable = flag(payload.present);
   const h = payload.hkr && typeof payload.hkr === 'object' ? payload.hkr : {};
@@ -129,6 +138,8 @@ function parseDevice(payload, at) {
     raw === 254;
   return {
     observedAt: at,
+    // When the FRITZ! query was started, if known (own read-back after a write), else null.
+    askedAt: Number.isFinite(askedAt) && askedAt <= Date.parse(at) ? askedAt : null,
     reachable,
     targetC: reachable === true ? setPoint(h.tsoll) : null,
     nextAt: reachable === true && Number.isInteger(end) && end > 0 ? iso(end * 1000) : null,
@@ -175,7 +186,7 @@ function readConfig(get) {
 }
 
 function freshState() {
-  return { version: STATE_VERSION, revision: 0, plan: null, halted: false, journal: [], devices: {} };
+  return { version: STATE_VERSION, revision: 0, plan: null, halted: false, journal: [], events: [], devices: {} };
 }
 function validState(s) {
   return (
@@ -188,6 +199,7 @@ function validState(s) {
     typeof s.halted === 'boolean' &&
     Array.isArray(s.journal) &&
     s.journal.every((r) => r && uuidOk(r.commandId) && isoOk(r.at) && typeof r.status === 'string') &&
+    (s.events === undefined || (Array.isArray(s.events) && s.events.every((e) => e && typeof e.id === 'string' && isoOk(e.at)))) &&
     s.devices &&
     typeof s.devices === 'object' &&
     Object.keys(s.devices).every((k) => IDS.includes(k))
@@ -236,7 +248,8 @@ function createGateway({ env, now = Date.now, bootAt = now() }) {
   function blocked(id, t) {
     const o = view(id);
     if (!cfg.devices.has(id)) return 'unverified';
-    if (!o || o.reachable === null) return 'fault_or_unknown';
+    if (!o) return 'no_data'; // nothing read since the start: not a fault, just not known yet
+    if (o.reachable === null) return 'fault_or_unknown';
     if (o.reachable === false) return 'offline';
     if (o.fault) return 'fault_or_unknown';
     if (o.protected) return 'protected_or_unknown';
@@ -252,8 +265,25 @@ function createGateway({ env, now = Date.now, bootAt = now() }) {
     if (t - Date.parse(o.observedAt) > FRESH || t < Date.parse(o.observedAt)) return 'stale';
     if (o.targetC === null) return 'unknown_value';
     const gap = o.nextAt ? Date.parse(o.nextAt) - t : 0;
-    if (o.nextC === null || gap <= 120000 || gap > 86400000) return 'next_unknown_or_close';
+    if (o.nextC === null || gap <= MARGIN || gap > AHEAD) return 'next_unknown_or_close';
     return null;
+  }
+
+  // System event for the central log, tied to the order that started the hold (none for vacation).
+  function event(id, type, h, t) {
+    const e = {
+      id: type + ':' + id + ':' + t,
+      at: iso(t),
+      deviceId: id,
+      commandId: h && uuidOk(h.commandId) ? h.commandId : null,
+      kind: h && h.kind === 'vacation' ? 'vacation' : 'manual',
+      type,
+      targetC: h && half(h.targetC) ? h.targetC : null,
+      programC: h && half(h.programC) ? h.programC : null,
+    };
+    if (!state.events.some((x) => x.id === e.id)) state.events.push(e);
+    if (state.events.length > EVENTS_MAX) state.events = state.events.slice(-EVENTS_MAX);
+    dirty = true;
   }
 
   function record(commandId, status, reason, t) {
@@ -273,7 +303,7 @@ function createGateway({ env, now = Date.now, bootAt = now() }) {
   function actuate(id, targetC, kind, t, extra) {
     const d = dev(id),
       o = view(id);
-    d.pending = { targetC, before: o.targetC, nextAt: o.nextAt, at: t, kind, commandId: extra.commandId ?? null };
+    d.pending = { targetC, before: o.targetC, nextAt: o.nextAt, at: t, kind, commandId: extra.commandId ?? null, hold: extra.hold ?? null };
     d.last = 'pending';
     d.lastAt = iso(t);
     d.lastKind = kind;
@@ -292,6 +322,7 @@ function createGateway({ env, now = Date.now, bootAt = now() }) {
     d.last = status;
     d.lastAt = iso(t);
     if (p.commandId) record(p.commandId, status, null, t);
+    else if (p.kind === 'restore') event(id, status === 'confirmed' ? 'restored' : 'restore_uncertain', p.hold, t);
     if (status === 'confirmed') {
       if (p.kind === 'restore') d.hold = null;
       else if (d.hold && d.hold.pendingStart) delete d.hold.pendingStart;
@@ -303,13 +334,16 @@ function createGateway({ env, now = Date.now, bootAt = now() }) {
     dirty = true;
   }
 
-  // Read-back of the requested set point.
+  // Read-back of the requested set point. Only a query started after the write began counts:
+  // the write node's own read-back carries that start time. A regular poll that was already
+  // running when the write started could otherwise be mistaken for a confirmation.
   function readback(id, t) {
     const d = dev(id),
       p = d.pending,
       o = view(id);
     if (!p || !o) return;
-    const seenAfter = Date.parse(o.observedAt) > p.at;
+    const seenAfter =
+      o.askedAt !== null ? o.askedAt > p.at : cfg.actuator === 'simulated' && Date.parse(o.observedAt) > p.at;
     if (seenAfter && o.reachable === true && o.targetC === p.targetC && o.nextAt === p.nextAt) finishPending(id, 'confirmed', t);
     else if (seenAfter && o.reachable === true && o.nextAt !== p.nextAt) finishPending(id, 'uncertain', t);
     else if (t - p.at >= READBACK_TIMEOUT)
@@ -317,6 +351,8 @@ function createGateway({ env, now = Date.now, bootAt = now() }) {
   }
 
   // A confirmed hold that is no longer visible on the device was changed by someone else.
+  // Only after two different observations disagree: a status poll that was already running
+  // during the write may still deliver the value from before it.
   function watchHold(id, t) {
     const d = dev(id),
       h = d.hold,
@@ -324,11 +360,19 @@ function createGateway({ env, now = Date.now, bootAt = now() }) {
     if (!h || d.pending || h.pendingStart || !o || o.reachable !== true) return;
     if (o.nextAt !== h.nextAt) {
       d.hold = null; // FRITZ! moved on to the next switch point; the programme is in charge again
-      dirty = true;
+      event(id, 'program_took_over', h, t);
     } else if (o.targetC !== h.targetC) {
-      d.hold = null;
-      d.last = 'overridden';
-      d.lastAt = iso(t);
+      if (!h.mismatchAt) {
+        h.mismatchAt = o.observedAt;
+        dirty = true;
+      } else if (h.mismatchAt !== o.observedAt) {
+        d.hold = null;
+        d.last = 'overridden';
+        d.lastAt = iso(t);
+        event(id, 'overridden', h, t);
+      }
+    } else if (h.mismatchAt) {
+      delete h.mismatchAt;
       dirty = true;
     }
   }
@@ -413,21 +457,23 @@ function createGateway({ env, now = Date.now, bootAt = now() }) {
       // Do not guess: leave the device as it is and say so.
       d.hold = null;
       d.vac = { date: today(t), reason: 'restore_unverified', done: true };
-      dirty = true;
+      event(id, 'restore_unverified', h, t);
       return;
     }
-    if (Date.parse(h.nextAt) - t <= 120000) {
+    if (Date.parse(h.nextAt) - t <= MARGIN) {
       d.hold = null; // the programme takes over by itself
-      dirty = true;
+      event(id, 'program_took_over', h, t);
       return;
     }
-    out.actuations.push(actuate(id, h.programC, 'restore', t, {}));
+    out.actuations.push(actuate(id, h.programC, 'restore', t, { hold: h }));
   }
 
   function prune(t) {
     const before = state.journal.length;
     state.journal = state.journal.filter((r) => r.status === 'pending' || t - Date.parse(r.at) < JOURNAL_KEEP);
-    if (state.journal.length !== before) dirty = true;
+    const events = state.events.length;
+    state.events = state.events.filter((e) => t - Date.parse(e.at) < JOURNAL_KEEP);
+    if (state.journal.length !== before || state.events.length !== events) dirty = true;
   }
 
   function automation(t) {
@@ -482,6 +528,7 @@ function createGateway({ env, now = Date.now, bootAt = now() }) {
         };
       }),
       results: p0 ? [] : state.journal.slice(0, JOURNAL_MAX),
+      ...(p0 ? {} : { events: state.events.slice(-EVENTS_MAX) }),
     };
   }
 
@@ -491,7 +538,7 @@ function createGateway({ env, now = Date.now, bootAt = now() }) {
     if (c.type === 'setTarget' || c.type === 'restoreProgram') {
       if (!IDS.includes(c.deviceId) || !half(c.expectedTargetC) || !isoOk(c.expectedNextAt) || !half(c.expectedNextC)) return false;
       if (c.type === 'setTarget') {
-        if (!half(c.targetC) || c.targetC < 18 || c.targetC > 23) return false;
+        if (!half(c.targetC) || c.targetC < RULES.minC || c.targetC > RULES.maxC) return false;
         if (c.untilAt !== undefined && !isoOk(c.untilAt)) return false;
       }
       return true;
@@ -547,7 +594,7 @@ function createGateway({ env, now = Date.now, bootAt = now() }) {
     let until = null;
     if (c.untilAt !== undefined) {
       const u = Date.parse(c.untilAt);
-      if (u - t < 10 * 60000 || u > Date.parse(o.nextAt) - 120000) return reject('invalid');
+      if (u - t < RULES.minDurationMs || u > Date.parse(o.nextAt) - MARGIN) return reject('invalid');
       until = c.untilAt;
     }
     // Programme value to return to: the one under an earlier hold if there is one.
@@ -555,11 +602,11 @@ function createGateway({ env, now = Date.now, bootAt = now() }) {
     if (c.targetC === o.targetC) {
       // Nothing to write. With an end time the gateway still takes over the return.
       if (until && programC !== o.targetC)
-        d.hold = { kind: 'manual', targetC: c.targetC, programC, nextAt: o.nextAt, restoreAt: until };
+        d.hold = { kind: 'manual', targetC: c.targetC, programC, nextAt: o.nextAt, restoreAt: until, commandId: c.commandId };
       record(c.commandId, 'confirmed', 'already_set', t);
       return out;
     }
-    d.hold = { kind: 'manual', targetC: c.targetC, programC, nextAt: o.nextAt, restoreAt: until, pendingStart: true };
+    d.hold = { kind: 'manual', targetC: c.targetC, programC, nextAt: o.nextAt, restoreAt: until, pendingStart: true, commandId: c.commandId };
     record(c.commandId, 'pending', null, t);
     out.actuations.push(actuate(id, c.targetC, 'manual', t, { commandId: c.commandId }));
     return out;
@@ -578,6 +625,7 @@ function createGateway({ env, now = Date.now, bootAt = now() }) {
         return false;
       }
       state = saved;
+      if (!Array.isArray(state.events)) state.events = []; // state files from before system events
       // Pending writes from before a restart cannot be confirmed reliably.
       const t = now();
       for (const id of Object.keys(state.devices)) {
@@ -610,11 +658,12 @@ function createGateway({ env, now = Date.now, bootAt = now() }) {
       }
       persistOk = false;
     },
-    observe(ain, payload) {
+    // askedAt: start of the FRITZ! query if known (write node's own read-back), else omitted.
+    observe(ain, payload, askedAt) {
       const id = THERMOSTATS[String(ain ?? '').replace(/\s/g, '')];
       if (!id || !state) return { actuations: [] };
       const t = now();
-      const o = parseDevice(payload, iso(t));
+      const o = parseDevice(payload, iso(t), askedAt);
       if (!o) return { actuations: [] };
       prev[id] = obs[id];
       obs[id] = o;
@@ -708,5 +757,5 @@ function createGateway({ env, now = Date.now, bootAt = now() }) {
   return api;
 }
 
-const exported = { createGateway, readConfig, parseDevice, berlin, berlinAt, THERMOSTATS, IDS, ENDPOINT };
+const exported = { createGateway, readConfig, parseDevice, berlin, berlinAt, THERMOSTATS, IDS, ENDPOINT, RULES };
 if (typeof module !== 'undefined') module.exports = exported;

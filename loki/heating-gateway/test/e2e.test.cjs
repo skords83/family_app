@@ -113,9 +113,16 @@ test('end-to-end command chain with simulated actuator', { skip: !embedded }, as
   };
   boot();
   // What the Node-RED wrapper does: persist before any actuator output.
+  // The write node reads the device back itself after each write (fritz-write.js), with the
+  // start time of that query; it arrives with the next tick.
+  const reads = [];
+  let lostReads = false; // the process ends before the write node reads back
   const carry = (out) => {
     if (gw.takeDirty()) disk = JSON.parse(gw.serialize());
-    for (const a of out.actuations ?? []) fritz.write(a);
+    for (const a of out.actuations ?? []) {
+      fritz.write(a);
+      reads.push(a.deviceId);
+    }
   };
   const syncs = [];
   async function exchange() {
@@ -136,6 +143,7 @@ test('end-to-end command chain with simulated actuator', { skip: !embedded }, as
   async function run(ms) {
     for (let end = now + ms; now < end; ) {
       now += 5000;
+      for (const id of reads.splice(0)) if (!lostReads) carry(gw.observe(AIN[id], fritz.payload(id), now - 1000));
       if (now % 30000 < 5000) for (const id of IDS) carry(gw.observe(AIN[id], fritz.payload(id)));
       await exchange();
     }
@@ -193,7 +201,9 @@ test('end-to-end command chain with simulated actuator', { skip: !embedded }, as
   // 3. Wrong PIN, child-like misuse and the one-minute spacing are refused by the app.
   await run(60000);
   v = await view();
-  assert.equal((await order(setTarget(v, 'thermostat_essecke', 22), '0000')).status, 403);
+  // A vacation plan still needs the parent PIN; a room change does not (the PIN is ignored).
+  const wrongPin = { type: 'setVacation', startDate: '2027-02-01', endDate: '2027-02-05', expectedRevision: v.snapshot.revision };
+  assert.equal((await order(wrongPin, '0000')).status, 403);
   const short = await order(setTarget(v, 'thermostat_essecke', 22, { untilAt: new Date(now + 5 * 60000).toISOString() }));
   assert.deepEqual([short.status, short.body], [409, { error: 'invalid' }], 'end time under ten minutes');
   const late = await order(setTarget(v, 'thermostat_essecke', 22, { untilAt: dev(v, 'thermostat_essecke').nextAt }));
@@ -250,10 +260,12 @@ test('end-to-end command chain with simulated actuator', { skip: !embedded }, as
   assert.equal((await order(setTarget(v, 'thermostat_smilla', 21))).status, 202);
   fritz.d.thermostat_smilla.present = true;
   const writes = fritz.writes.length;
+  lostReads = true;
   await run(10000);
   assert.equal(fritz.writes.length, writes + 1);
   fritz.d.thermostat_smilla.targetC = 19; // the write did not reach the device
   boot(); // new process, state from disk
+  lostReads = false;
   await run(60000);
   v = await view();
   assert.equal(v.latest.status, 'uncertain');

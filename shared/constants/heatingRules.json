@@ -1,0 +1,15 @@
+{
+  "minC": 18,
+  "maxC": 23,
+  "stepC": 0.5,
+  "minDurationMs": 600000,
+  "switchMarginMs": 120000,
+  "maxSwitchAheadMs": 86400000,
+  "freshMs": 90000,
+  "approvalMs": 120000,
+  "commandTtlMs": 120000,
+  "actionGapMs": 60000,
+  "durationsH": [1, 2, 3, 4],
+  "uiEndMarginMs": 300000,
+  "uiSwitchGuardMs": 600000
+}

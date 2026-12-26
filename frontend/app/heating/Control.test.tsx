@@ -1,11 +1,15 @@
 // Full operator flow for a manual setpoint, against an in-memory stand-in for /api/heating.
 // No request leaves the test; nothing reaches a backend, Loki or a thermostat.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useControl } from './Control';
 import { summary } from './TargetDialog';
 import { clock } from './format';
 
+// The binding limits, exactly as the backend sends them (shared/constants/heatingRules.json).
+const RULES = JSON.parse(readFileSync(resolve(__dirname, '../../../shared/constants/heatingRules.json'), 'utf8'));
 const T0 = Date.parse('2026-12-25T18:50:40Z'); // 19:50:40 Berlin, 20 s before a minute change
 const NEXT = '2026-12-25T22:00:00.000Z'; // programme switch 23:00 Berlin
 type Status = 'queued' | 'offered' | 'pending' | 'confirmed' | 'rejected';
@@ -16,10 +20,13 @@ let server: {
   key: number;
   latest: { action: Record<string, unknown>; status: Status; reason: string | null } | null;
   blocked: string | null;
+  canPlan: boolean;
+  rules: boolean;
+  device: Record<string, unknown>;
   reply: { status: number; body?: unknown } | null;
   hold: Promise<void> | null;
 };
-let posts: { headers: Record<string, string>; body: { action: Record<string, unknown>; pin: string } }[];
+let posts: { headers: Record<string, string>; body: { action: Record<string, unknown>; pin?: string } }[];
 let warn: ReturnType<typeof vi.spyOn>;
 
 function control() {
@@ -28,6 +35,8 @@ function control() {
     receivedAt: new Date(server.now - 4000).toISOString(),
     approval: { key: 'key-' + server.key, proof: 'proof-' + server.key, until: server.now + 120000 },
     blocked: server.blocked,
+    canPlan: server.canPlan,
+    ...(server.rules ? { rules: RULES } : {}),
     availableAt: null,
     snapshot: {
       sentAt: new Date(server.now - 4000).toISOString(),
@@ -47,6 +56,7 @@ function control() {
           lastAt: null,
           lastKind: null,
           ownedUntil: null,
+          ...server.device,
         },
       ],
     },
@@ -74,6 +84,9 @@ beforeEach(() => {
     key: 1,
     latest: null,
     blocked: null,
+    canPlan: true,
+    rules: true,
+    device: {},
     reply: null,
     hold: null,
   };
@@ -108,6 +121,7 @@ function Harness({ now }: { now: number }) {
     <>
       {c.banner}
       {c.device('thermostat_buero')}
+      <div data-testid="details">{c.details('thermostat_buero')}</div>
       {c.dialog}
     </>
   );
@@ -115,7 +129,7 @@ function Harness({ now }: { now: number }) {
 async function mount() {
   confirmed = 0;
   const view = render(<Harness now={server.now} />);
-  await screen.findByRole('button', { name: 'Temperatur ändern' });
+  await screen.findByRole('button', { name: 'Ändern' });
   return view;
 }
 // A background refresh: the clock moves, the server issues a new approval key, the page re-polls.
@@ -138,15 +152,14 @@ const press = async (name: string | RegExp) => {
 };
 async function choose215OneHour() {
   await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Temperatur ändern' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ändern' }));
   });
   expect(shown()).toBe('21 °C');
   expect(radio(/^1 Stunde/).getAttribute('aria-checked')).toBe('true');
   await press('0,5 Grad wärmer');
   expect(shown()).toBe('21,5 °C');
 }
-const pin = (v: string) =>
-  fireEvent.change(within(dialog()).getByLabelText('Persönliche Eltern-PIN'), { target: { value: v } });
+const pin = (v: string) => fireEvent.change(screen.getByLabelText('Persönliche Eltern-PIN'), { target: { value: v } });
 
 it('sets 21.5 °C for one hour and sends exactly the summary that was confirmed', async () => {
   const view = await mount();
@@ -154,11 +167,10 @@ it('sets 21.5 °C for one hour and sends exactly the summary that was confirmed'
   await press('Weiter');
   const box = within(dialog()).getByTestId('order-summary');
   const end = clock(Math.floor((T0 + 3600000) / 60000) * 60000);
-  expect(box.textContent).toContain('Büro');
+  expect(within(dialog()).getByRole('heading').textContent).toBe('Büro');
   expect(box.textContent).toContain('21,5 °C');
-  expect(box.textContent).toContain('für 1 Stunde · bis ' + end + ' Uhr');
-  pin('4387');
-  await press('Verbindlich bestätigen');
+  expect(box.textContent).toContain('bis ' + end + ' Uhr');
+  await press('Bestätigen');
   expect(posts).toHaveLength(1);
   const sent = posts[0].body.action;
   expect(sent).toEqual({
@@ -174,9 +186,10 @@ it('sets 21.5 °C for one hour and sends exactly the summary that was confirmed'
   // The text the parent confirmed is derived from the very object that was sent.
   const s = summary(sent as never, 1);
   expect(box.textContent).toContain(s.target);
-  expect(box.textContent).toContain(s.period);
+  expect(box.textContent).toContain(s.until);
   expect(posts[0].headers['Idempotency-Key']).toBe('key-1');
-  expect(within(dialog()).getByRole('status').textContent).toContain('Angenommen');
+  expect(posts[0].body).toEqual({ action: sent }); // no PIN for a room change
+  expect(within(dialog()).getByRole('status').textContent).toBe('Wird eingestellt …');
   view.unmount();
 });
 
@@ -192,11 +205,10 @@ it('keeps the chosen values and the frozen order through background refreshes an
   await press('Weiter');
   const frozenText = within(dialog()).getByTestId('order-summary').textContent;
   // The order was frozen at 19:51:40 → ends 21:51.
-  expect(frozenText).toContain('für 2 Stunden · bis 21:51 Uhr');
+  expect(frozenText).toContain('bis 21:51 Uhr');
   for (let i = 0; i < 3; i++) await tick(view, 15000); // 45 s more inside the PIN step
   expect(within(dialog()).getByTestId('order-summary').textContent).toBe(frozenText);
-  pin('4387');
-  await press('Verbindlich bestätigen');
+  await press('Bestätigen');
   expect(posts).toHaveLength(1);
   expect(posts[0].body.action).toMatchObject({ targetC: 21.5, untilAt: '2026-12-25T20:51:00.000Z' });
   // The approval captured with the order was still valid (120 s), so it was used as-is.
@@ -209,8 +221,7 @@ it('uses a fresh approval when the frozen one has run out, without changing the 
   await choose215OneHour();
   await press('Weiter');
   for (let i = 0; i < 9; i++) await tick(view, 15000); // 135 s in the PIN step
-  pin('4387');
-  await press('Verbindlich bestätigen');
+  await press('Bestätigen');
   expect(posts).toHaveLength(1);
   expect(posts[0].headers['Idempotency-Key']).toBe('key-10');
   expect(posts[0].body.action).toMatchObject({ targetC: 21.5, untilAt: '2026-12-25T19:50:00.000Z' });
@@ -221,16 +232,13 @@ it('sends once however often the confirm button is pressed', async () => {
   const view = await mount();
   await choose215OneHour();
   await press('Weiter');
-  pin('4387');
   let release!: () => void;
   server.hold = new Promise((r) => (release = r));
-  const button = within(dialog()).getByRole('button', { name: 'Verbindlich bestätigen' });
-  // Double tap with the PIN still present (e.g. re-filled by the browser) before React re-renders.
+  const button = within(dialog()).getByRole('button', { name: 'Bestätigen' });
+  // Double tap and Enter before React re-renders.
   await act(async () => {
     fireEvent.click(button);
-    pin('4387');
     fireEvent.click(button);
-    pin('4387');
     fireEvent.submit(button.closest('form')!);
   });
   expect(within(dialog()).getByRole('button', { name: 'Wird gesendet …' })).toHaveProperty('disabled', true);
@@ -241,54 +249,118 @@ it('sends once however often the confirm button is pressed', async () => {
   await act(async () => {});
   expect(posts).toHaveLength(1);
   // After acceptance there is nothing left to send again.
-  expect(within(dialog()).queryByRole('button', { name: /bestätigen/ })).toBeNull();
+  expect(within(dialog()).queryByRole('button', { name: /Bestätigen/ })).toBeNull();
   view.unmount();
 });
 
-it('shows each stage until read back, then the new setpoint, and refreshes the telemetry', async () => {
+it('shows one short status line, the steps only behind the info symbol, and refreshes the telemetry', async () => {
   const view = await mount();
   await choose215OneHour();
   await press('Weiter');
-  pin('4387');
-  await press('Verbindlich bestätigen');
+  await press('Bestätigen');
   const status = () => within(dialog()).getByRole('status');
+  await press('Technische Details');
+  const steps = () => dialog().querySelector('[data-details] [aria-current="step"]')!.textContent;
   for (const [s, label] of [
-    ['offered', 'Wird an die Heizung übertragen'],
-    ['pending', 'Das Thermostat stellt um'],
+    ['offered', 'An die Heizungssteuerung übergeben'],
+    ['pending', 'An die FRITZ!Box gesendet'],
   ] as const) {
     server.latest!.status = s;
     await tick(view, 3000);
-    expect(status().querySelector('[aria-current="step"]')!.textContent).toContain(label);
+    expect(status().textContent).toBe('Wird eingestellt …');
+    expect(steps()).toContain(label);
   }
   expect(confirmed).toBe(0);
   server.latest!.status = 'confirmed';
   server.targetC = 21.5;
   await tick(view, 3000);
-  expect(status().textContent).toContain('Vom Thermostat bestätigt');
-  expect(status().textContent).toContain('Büro steht jetzt auf 21,5 °C bis 19:50 Uhr'.replace('19:50', clock('2026-12-25T19:50:00Z')));
+  // Confirmed means: the FRITZ!Box read the new value back. Nothing claims the thermostat did.
+  expect(status().textContent).toBe('Eingestellt. Das Thermostat übernimmt den Wert in den nächsten Minuten.');
+  expect(steps()).toContain('Von der FRITZ!Box bestätigt');
+  expect(document.body.textContent).not.toMatch(/Vom Thermostat bestätigt/);
+  expect(within(dialog()).getByTestId('order-summary').textContent).toContain('bis ' + clock('2026-12-25T19:50:00Z') + ' Uhr');
   expect(confirmed).toBe(1);
   await tick(view, 3000);
   expect(confirmed).toBe(1);
-  expect(screen.getByText(/Soll 21,5 °C/)).toBeTruthy();
   view.unmount();
 });
 
-it('keeps the order on a wrong PIN, explains it, and never logs the PIN', async () => {
+it('asks no PIN for a room change, but keeps the parent PIN for vacation plans', async () => {
   const view = await mount();
   await choose215OneHour();
   await press('Weiter');
+  expect(within(dialog()).queryByLabelText('Persönliche Eltern-PIN')).toBeNull();
+  await press('Abbrechen');
+  // Vacation plan: preview, then the parent PIN; a wrong PIN is explained and never logged.
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Ferien planen' }));
+  });
+  const plan = () => screen.getAllByRole('dialog').at(-1)!;
+  const [start, end] = within(plan()).getAllByDisplayValue('') as HTMLInputElement[];
+  fireEvent.change(start, { target: { value: '2027-01-04' } });
+  fireEvent.change(end, { target: { value: '2027-01-08' } });
+  await act(async () => {
+    fireEvent.click(within(plan()).getByRole('button', { name: 'Vorschau prüfen' }));
+  });
   server.reply = { status: 403, body: { error: 'parent' } };
   pin('1111');
-  await press('Verbindlich bestätigen');
-  expect(within(dialog()).getByRole('alert').textContent).toContain('PIN nicht korrekt');
-  expect(within(dialog()).getByTestId('order-summary').textContent).toContain('21,5 °C');
-  expect(warn).toHaveBeenCalledWith('[heating] Auftrag abgelehnt', { status: 403, reason: 'parent', type: 'setTarget' });
+  await act(async () => {
+    fireEvent.click(within(plan()).getByRole('button', { name: 'Verbindlich bestätigen' }));
+  });
+  expect(posts.at(-1)!.body).toMatchObject({ pin: '1111', action: { type: 'setVacation' } });
+  expect(screen.getByText('PIN nicht korrekt oder keine Elternberechtigung')).toBeTruthy();
+  expect(warn).toHaveBeenCalledWith('[heating] Auftrag abgelehnt', { status: 403, reason: 'parent', type: 'setVacation' });
   expect(JSON.stringify(warn.mock.calls)).not.toContain('1111');
-  server.reply = null;
-  pin('4387');
-  await press('Verbindlich bestätigen');
-  expect(posts.map((p) => p.body.action.targetC)).toEqual([21.5, 21.5]);
-  expect(within(dialog()).getByRole('status').textContent).toContain('Angenommen');
+  view.unmount();
+});
+
+it('offers vacation planning only where the server allows it (parent or kitchen display)', async () => {
+  server.canPlan = false;
+  const view = await mount();
+  expect(screen.queryByRole('button', { name: 'Ferien planen' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Ändern' })).toBeTruthy();
+  view.unmount();
+});
+
+it('returns to the programme after one conscious confirmation, without PIN', async () => {
+  server.device = { last: 'confirmed', lastKind: 'manual', ownedUntil: '2026-12-25T19:50:00.000Z', targetC: 21.5 };
+  server.targetC = 21.5;
+  const view = await mount();
+  expect(screen.getByText(/Eigene Einstellung bis .* Uhr, danach Programm/)).toBeTruthy();
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Zurück zum Programm' }));
+  });
+  const d = screen.getByRole('dialog');
+  expect(within(d).queryByLabelText('Persönliche Eltern-PIN')).toBeNull();
+  await act(async () => {
+    fireEvent.click(within(d).getByRole('button', { name: 'Zurück zum Programm' }));
+  });
+  expect(posts).toHaveLength(1);
+  expect(posts[0].body).toEqual({
+    action: { type: 'restoreProgram', deviceId: 'thermostat_buero', expectedRevision: 0, expectedTargetC: 21.5, expectedNextC: 17.5, expectedNextAt: NEXT },
+  });
+  view.unmount();
+});
+
+it('tells why a room cannot be changed, and does not call a fresh restart a fault', async () => {
+  server.device = { blocked: 'fault_or_unknown', observedAt: null, targetC: null };
+  let view = await render(<Harness now={server.now} />);
+  await screen.findByText('Wird gerade abgefragt …');
+  expect(screen.queryByText(/Störung/)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Ändern' })).toBeNull();
+  view.unmount();
+  server.device = {};
+  server.blocked = 'disabled';
+  view = render(<Harness now={server.now} />);
+  expect((await screen.findAllByText('Die Heizungssteuerung ist ausgeschaltet')).length).toBeGreaterThan(1);
+  expect(screen.queryByRole('button', { name: 'Ändern' })).toBeNull();
+  view.unmount();
+  // An older backend without the shared rules: nothing is offered.
+  server.blocked = null;
+  server.rules = false;
+  view = render(<Harness now={server.now} />);
+  expect((await screen.findAllByText('Die Heizungssteuerung wird gerade aktualisiert')).length).toBeGreaterThan(0);
+  expect(screen.queryByRole('button', { name: 'Ändern' })).toBeNull();
   view.unmount();
 });
 
@@ -299,12 +371,11 @@ it('blocks the confirmation when the setpoint changed underneath, and explains a
   server.targetC = 20;
   await tick(view, 15000);
   expect(within(dialog()).getByRole('alert').textContent).toContain('Ausgangslage hat sich geändert (jetzt 20 °C)');
-  expect(within(dialog()).getByRole('button', { name: 'Verbindlich bestätigen' })).toHaveProperty('disabled', true);
+  expect(within(dialog()).getByRole('button', { name: 'Bestätigen' })).toHaveProperty('disabled', true);
   await press('Zurück');
   await press('Weiter');
   server.reply = { status: 409, body: { error: 'state_conflict' } };
-  pin('4387');
-  await press('Verbindlich bestätigen');
+  await press('Bestätigen');
   expect(within(dialog()).getByRole('alert').textContent).toContain('Die Einstellung hat sich inzwischen geändert');
   expect(within(dialog()).getByRole('button', { name: 'Weiter' })).toBeTruthy();
   view.unmount();
@@ -315,10 +386,9 @@ it('reports a missing answer without inviting a second order', async () => {
   await choose215OneHour();
   await press('Weiter');
   server.reply = { status: 502 };
-  pin('4387');
-  await press('Verbindlich bestätigen');
+  await press('Bestätigen');
   expect(within(dialog()).getByRole('status').textContent).toContain('bitte nicht erneut senden');
-  expect(within(dialog()).queryByRole('button', { name: /bestätigen/ })).toBeNull();
+  expect(within(dialog()).queryByRole('button', { name: /Bestätigen/ })).toBeNull();
   view.unmount();
 });
 
@@ -327,7 +397,7 @@ it('limits the range, focuses no value control, and offers only durations before
   server.now = Date.parse('2026-12-25T20:20:00Z'); // 21:20, switch at 23:00
   const view = await mount();
   await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Temperatur ändern' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ändern' }));
   });
   expect(document.activeElement?.tagName).toBe('H2');
   await press('0,5 Grad wärmer');
@@ -335,8 +405,8 @@ it('limits the range, focuses no value control, and offers only durations before
   expect(within(dialog()).getByRole('button', { name: '0,5 Grad wärmer' })).toHaveProperty('disabled', true);
   const names = within(dialog())
     .getAllByRole('radio')
-    .map((r) => r.textContent!.replace(/\u00ad/g, ''));
-  expect(names).toEqual(['1 Stundebis 22:20 Uhr', 'Bis Programmwechselbis 23:00 Uhr']);
+    .map((r) => r.getAttribute('aria-label'));
+  expect(names).toEqual(['1 Stunde bis 22:20 Uhr', 'Bis Programmwechsel bis 23:00 Uhr']);
   for (let i = 0; i < 10; i++) await press('0,5 Grad kälter');
   expect(shown()).toBe('18 °C');
   expect(within(dialog()).getByRole('button', { name: '0,5 Grad kälter' })).toHaveProperty('disabled', true);
@@ -347,7 +417,7 @@ it('limits the range, focuses no value control, and offers only durations before
 const jargon = /Loki|Gateway|Rücklesung|rückgelesen|Journal|Revision|setTarget|thermostat_|queued|pending|offered/i;
 function visibleText(root: HTMLElement) {
   const copy = root.cloneNode(true) as HTMLElement;
-  copy.querySelectorAll('details').forEach((d) => d.remove());
+  copy.querySelectorAll('details, [data-details], [data-testid="details"]').forEach((d) => d.remove());
   return copy.textContent ?? '';
 }
 it('speaks plain language in every step and keeps codes in the detail view', async () => {
@@ -357,15 +427,15 @@ it('speaks plain language in every step and keeps codes in the detail view', asy
   seen.push(visibleText(document.body));
   await press('Weiter');
   seen.push(visibleText(document.body));
-  pin('4387');
-  await press('Verbindlich bestätigen');
+  await press('Bestätigen');
   for (const s of ['queued', 'offered', 'pending', 'confirmed'] as const) {
     server.latest!.status = s;
     await tick(view, 3000);
     seen.push(visibleText(document.body));
   }
   for (const text of seen) expect(text).not.toMatch(jargon);
-  const details = within(dialog()).getByText('Technische Details').closest('details')!;
+  await press('Technische Details');
+  const details = dialog().querySelector('[data-details]')!;
   expect(details.textContent).toContain('confirmed');
   expect(details.textContent).toContain('thermostat_buero');
   view.unmount();
@@ -382,12 +452,11 @@ it('explains refusals in plain language', async () => {
     [409, 'some_new_code'],
   ] as const) {
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Temperatur ändern' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Ändern' }));
     });
     await press('Weiter');
     server.reply = { status, body: { error } };
-    pin('4387');
-    await press('Verbindlich bestätigen');
+    await press('Bestätigen');
     const text = within(dialog()).getByRole('alert').textContent!;
     expect(text).not.toMatch(jargon);
     expect(text).not.toContain(error);
@@ -400,7 +469,7 @@ it('stops offering a change shortly before a regular programme switch', async ()
   server.now = Date.parse(NEXT) - 9 * 60000; // 22:51 Berlin
   const view = render(<Harness now={server.now} />);
   await screen.findByText(/Das Heizprogramm wechselt um 23:00 Uhr auf 17,5 °C/);
-  expect(screen.queryByRole('button', { name: 'Temperatur ändern' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Ändern' })).toBeNull();
   view.unmount();
 });
 
@@ -408,21 +477,20 @@ it('offers only "until the switch" close to it, and holds a frozen order when th
   server.now = Date.parse(NEXT) - 13 * 60000; // 22:47 Berlin
   const view = await mount();
   await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Temperatur ändern' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ändern' }));
   });
   const names = within(dialog())
     .getAllByRole('radio')
-    .map((r) => r.textContent!.replace(/\u00ad/g, ''));
-  expect(names).toEqual(['Bis Programmwechselbis 23:00 Uhr']);
+    .map((r) => r.getAttribute('aria-label'));
+  expect(names).toEqual(['Bis Programmwechsel bis 23:00 Uhr']);
   expect(radio(/Bis Programm/).getAttribute('aria-checked')).toBe('true');
   await press('0,5 Grad wärmer');
   await press('Weiter');
-  expect(within(dialog()).getByTestId('order-summary').textContent).toContain('bis zum Programmwechsel um 23:00 Uhr');
+  expect(within(dialog()).getByTestId('order-summary').textContent).toContain('bis 23:00 Uhr');
   await tick(view, 4 * 60000); // 22:51
   expect(within(dialog()).getByRole('alert').textContent).toContain('wechselt um 23:00 Uhr');
-  expect(within(dialog()).getByRole('button', { name: 'Verbindlich bestätigen' })).toHaveProperty('disabled', true);
-  pin('4387');
-  fireEvent.submit(within(dialog()).getByRole('button', { name: 'Verbindlich bestätigen' }).closest('form')!);
+  expect(within(dialog()).getByRole('button', { name: 'Bestätigen' })).toHaveProperty('disabled', true);
+  fireEvent.submit(within(dialog()).getByRole('button', { name: 'Bestätigen' }).closest('form')!);
   await act(async () => {});
   expect(posts).toHaveLength(0);
   view.unmount();
@@ -451,8 +519,8 @@ it('after a reload while an order is under way it shows the progress and offers 
   };
   server.blocked = 'busy';
   const view = render(<Harness now={server.now} />);
-  await screen.findByText(/Änderung auf 21,5 °C · Wird an die Heizung übertragen/);
-  expect(screen.queryByRole('button', { name: 'Temperatur ändern' })).toBeNull();
+  await screen.findByText('21,5 °C · Wird eingestellt …');
+  expect(screen.queryByRole('button', { name: 'Ändern' })).toBeNull();
   expect(screen.getAllByText(/Eine Änderung läuft noch/).length).toBeGreaterThan(0);
   view.unmount();
 });
