@@ -157,7 +157,8 @@ it('meals: next meal is highlighted with image, earlier ones fade, link to the f
   expect(next.querySelector('img')?.getAttribute('src')).toBe('/api/widgets/meals/image?url=x');
   // Only the highlighted meal loads an image.
   expect(container.querySelectorAll('img')).toHaveLength(1);
-  expect(screen.getByText('Flammkuchen, Salat')).toBeTruthy();
+  expect(screen.getByText('Flammkuchen')).toBeTruthy();
+  expect(screen.getByText('Salat')).toBeTruthy();
   expect(screen.getByText('Porridge')).toBeTruthy();
   expect([...container.querySelectorAll('a')].every((a) => a.getAttribute('href') === '/meals')).toBe(true);
 });
@@ -252,5 +253,5 @@ it('meals: recipe and notes of one meal are listed equally in Norish order', () 
   // Before dinner, the same entries appear in the compact row, unchanged.
   render(<MealsWidget byDate={{ [today]: { Lunch: [recipe('Lunch', 'Linsensuppe')], Dinner: dinner } }}
     fetched_at={new Date().toISOString()} now={at('11:00')} />);
-  expect(screen.getByText('Piroggen mit Sauerkraut-Pilz-Füllung, Pommes, Fischstäbchen')).toBeTruthy();
+  for (const name of ['Piroggen mit Sauerkraut-Pilz-Füllung', 'Pommes', 'Fischstäbchen']) expect(screen.getByText(name)).toBeTruthy();
 });

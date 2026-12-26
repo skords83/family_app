@@ -1,6 +1,6 @@
 'use client';
 import { TaskList, type DailyRow } from '@/components/DashboardTaskList';
-import { memberCardBackground, MEMBER_STRIP_WIDTH } from '@/components/memberCard';
+import { coinsByAge, Coins } from '@/components/ShopPoints';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
@@ -28,6 +28,7 @@ interface User {
   color: string;
   points: number;
   role: string;
+  birthdate?: string | null;
   tasks_total?: number;
   tasks_done?: number;
 }
@@ -86,7 +87,7 @@ function AvatarRing({ user, pct, size = 56 }: { user: User; pct: number; size?: 
           cy={size / 2}
           r={r}
           fill="none"
-          stroke="rgba(0,0,0,0.08)"
+          stroke="var(--family-border-ui)"
           strokeWidth={stroke}
         />
         {pct > 0 && (
@@ -252,11 +253,9 @@ export default function HomePage() {
   });
 
   const source: DailyRow[] = board.legacyTasks ? tasks : board.tasks;
-  const compact = users.filter((u) => u.role === 'parent' && !source.some((t) => t.assigned_to === u.id));
-  const cards = users.filter((u) => !compact.includes(u));
-  const columns = cards.length > 4 ? 3 : cards.length === 1 ? 1 : 2;
+  const cards = users.filter((u) => u.role !== 'parent');
   return (
-    <div style={{ height: '100dvh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+    <div className="family-dashboard">
       <ApplianceToastContainer notifications={applianceToasts} onDismiss={dismissApplianceToast} />
       <PageHeader variant="home" schoolHint={board.schoolHint} />
       {board.error && <div role="alert" className="rounded-xl bg-amber-100 text-amber-950 px-4 py-2 font-semibold">{board.error}</div>}
@@ -265,24 +264,9 @@ export default function HomePage() {
           Geschirrspüler ausräumen · Heute bitte die Eltern übernehmen
         </div>
       )}
-      {board.cinema && <CinemaStrip cinema={board.cinema} />}
 
-      <div
-        style={{
-          flex: 1,
-          minHeight: 0,
-          display: 'grid',
-          gridTemplateColumns: 'clamp(290px, 28vw, 440px) minmax(0, 1fr)',
-          gap: 16,
-          padding: '0 24px 24px',
-          overflow: 'hidden',
-        }}
-      >
-        {/* ── LINKS: HEUTE (Hinweise, Termine, Essen, Müll) ──
-            Every block takes the height of its content. Only the calendar may
-            shrink and scroll inside, so a long day never pushes meals or the
-            waste hint out of view, and an empty day takes a single line. */}
-        <div style={{ minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div className="dashboard-layout">
+        <div className="dashboard-family">
           {/* Renders nothing without birthdays – no empty gap. Flex items keep their content height. */}
           <BirthdayWidget data={birthdays} loading={loading} />
           <CalendarWidget
@@ -297,15 +281,9 @@ export default function HomePage() {
           </div>
         </div>
 
-        <div className="min-h-0 flex flex-col gap-3">
+        <div className="dashboard-children">
           {!loading && cards.length > 0 && (
-            <div
-              className="grid flex-1 min-h-0 gap-3"
-              style={{
-                gridTemplateColumns: 'repeat(' + columns + ',minmax(0,1fr))',
-                gridAutoRows: 'minmax(0,1fr)',
-              }}
-            >
+            <div className="dashboard-child-grid" style={{ gridTemplateColumns: cards.length === 1 ? '1fr' : undefined }}>
               {cards.map((user) => {
                 const own = source.filter((t) => t.assigned_to === user.id);
                 const done = own.filter((t) => t.completed_at).length;
@@ -314,23 +292,15 @@ export default function HomePage() {
                 );
                 const count = done + open.length;
                 const pct = count ? Math.round((done / count) * 100) : 0;
+                const pictograms = coinsByAge(user.birthdate);
                 return (
                   <Link
                     key={user.id}
                     href={'/user?id=' + user.id}
-                    className="relative rounded-2xl flex flex-col min-h-0 overflow-hidden border border-black/5 active:opacity-75"
-                    style={{
-                      padding: 'clamp(10px,1vw,20px)',
-                      background: memberCardBackground(user.color),
-                    }}
+                    className="dashboard-child-card"
+                    style={{ '--member-color': user.color } as React.CSSProperties}
                   >
-                    {/* Solid colour strip; overflow-hidden clips it to the rounded corners. */}
-                    <span
-                      aria-hidden
-                      data-testid="member-strip"
-                      className="absolute inset-y-0 left-0 pointer-events-none"
-                      style={{ width: MEMBER_STRIP_WIDTH, background: user.color }}
-                    />
+                    <span aria-hidden data-testid="member-strip" className="dashboard-member-strip" />
                     <div className="flex items-center gap-3 mb-2">
                       <AvatarRing user={user} pct={pct} size={48} />
                       <div className="flex-1 min-w-0">
@@ -340,17 +310,16 @@ export default function HomePage() {
                         >
                           {user.name}
                         </div>
-                        <div className="text-sm text-stone-700">
-                          {count > 0 && done + ' von ' + count + ' erledigt'}
-                          {board.enabled !== undefined &&
-                            !board.shop &&
-                            (count ? ' · ' : '') + user.points + ' Pkt.'}
+                        <div className="dashboard-progress">
+                          {count > 0 && (pictograms ? (
+                            <span className="dashboard-dots" aria-label={done + ' von ' + count + ' erledigt'}>
+                              {Array.from({ length: Math.min(count, 20) }, (_, i) => <span key={i} data-done={i < Math.round(pct * Math.min(count, 20) / 100)} />)}
+                            </span>
+                          ) : done + ' von ' + count + ' erledigt')}
+                          {board.enabled !== undefined && !board.shop && (pictograms ? <Coins amount={user.points} /> : <span>{user.points} Pkt.</span>)}
                         </div>
                       </div>
-                      {/* The whole card is the link; narrow cards keep only the arrow. */}
-                      <span className="text-sm font-semibold text-stone-700 shrink-0">
-                        <span className="hidden min-[1200px]:inline">{open.length ? 'Aufgaben öffnen ' : 'Profil '}</span>›
-                      </span>
+                      <span aria-hidden className="dashboard-chevron">›</span>
                     </div>
                     {open.length ? (
                       <TaskList
@@ -360,12 +329,12 @@ export default function HomePage() {
                         remote={!!board.enabled}
                       />
                     ) : (
-                      <p className="m-auto text-stone-700">
+                      <p className="dashboard-empty m-auto">
                         {board.error ||
                           (board.enabled === undefined
                             ? 'Aufgaben werden geladen …'
                             : done
-                              ? '✓ Alles erledigt!'
+                              ? '✓ Alles geschafft!'
                               : 'Keine Aufgaben heute')}
                       </p>
                     )}
@@ -374,28 +343,13 @@ export default function HomePage() {
               })}
             </div>
           )}
-          {!loading && compact.length > 0 && (
-            <div className="flex gap-3 shrink-0">
-              {compact.map((user) => (
-                <Link
-                  className="flex flex-1 items-center gap-3 rounded-xl px-3 py-1.5 bg-white border border-black/5"
-                  key={user.id}
-                  href={'/user?id=' + user.id}
-                >
-                  <AvatarRing user={user} pct={0} size={36} />
-                  <strong className="flex-1 truncate">{user.name}</strong>
-                  <span className="text-sm text-stone-700">Profil ›</span>
-                </Link>
-              ))}
-            </div>
-          )}
-
+          {board.cinema && <CinemaStrip cinema={board.cinema} compact />}
           {loading && (
             <div
               className="grid gap-3.5 flex-1"
-              style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gridAutoRows: '1fr' }}
+              style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gridAutoRows: '1fr' }}
             >
-              {[0, 1, 2, 3, 4, 5].map((i) => (
+              {[0, 1, 2, 3].map((i) => (
                 <div key={i} className="rounded-2xl animate-pulse" style={{ background: '#e8e4de' }} />
               ))}
             </div>

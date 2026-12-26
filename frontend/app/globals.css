@@ -105,3 +105,101 @@ body {
   .cinema-strip { flex-direction: column; margin: 0 12px 10px; }
   .cinema-heading { width: 100%; }
 }
+
+/* Kitchen dashboard – scoped palette, existing routes and task semantics. */
+.family-dashboard {
+  --family-bg: #f0ede6;
+  --family-surface: #fdfbf7;
+  --family-surface2: #eee9df;
+  --family-border: #ded8cb;
+  --family-border-ui: #d7d0c3;
+  --family-text: #373a34;
+  --family-text2: #645e54;
+  min-height: 100%; display: flex; flex-direction: column;
+  background: var(--family-bg); color: var(--family-text);
+}
+.dashboard-header { gap: 16px; }
+.dashboard-header-right { min-width: 0; }
+.dashboard-header h1 { font-size: 30px !important; color: var(--family-text) !important; }
+.dashboard-header p { color: var(--family-text2) !important; }
+.dashboard-header .tabular-nums { color: var(--family-text) !important; }
+.dashboard-weather { display: flex; gap: 10px; align-items: center; color: var(--family-text); }
+.dashboard-temperature { font-size: 29px; white-space: nowrap; font-family: Georgia, serif; }
+.dashboard-weather-copy { display: grid; gap: 2px; font-size: 14px; max-width: 320px; }
+.dashboard-weather-copy small { color: var(--family-text2); font-size: 12px; }
+.dashboard-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 14px; padding: 0 18px 16px; flex: 1; min-height: 0; }
+.dashboard-family, .dashboard-children { display: flex; flex-direction: column; min-width: 0; gap: 12px; }
+.dashboard-family > section { flex-shrink: 0 !important; }
+.dashboard-family section:not([aria-label="Müllabfuhr"]) { background: var(--family-surface) !important; }
+.dashboard-family section[aria-label="Termine heute"] { flex: 1 1 auto !important; min-height: 100px !important; max-height: 100%; }
+.dashboard-family section > div:first-child > a { font-size: 15px; color: var(--family-text) !important; font-weight: 650; text-transform: none; letter-spacing: 0; }
+.dashboard-child-grid { display: grid; flex: 1; grid-template-columns: repeat(2,minmax(0,1fr)); grid-auto-rows: minmax(206px,1fr); gap: 12px; }
+.dashboard-child-card { display: flex; position: relative; flex-direction: column; background: var(--family-surface); border: 1px solid var(--family-border); border-radius: 17px; padding: 12px 14px 10px 16px; min-width: 0; min-height: 0; overflow: hidden; color: var(--family-text); }
+.dashboard-child-card:focus-visible, .dashboard-parent-link:focus-visible { outline: 3px solid #799e96; outline-offset: -3px; }
+.dashboard-member-strip { position: absolute; left: 0; top: 10px; bottom: 10px; width: 4px; background: var(--member-color); border-radius: 4px; }
+.dashboard-chevron { font-size: 25px; color: var(--family-text2); }
+.dashboard-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 12px; color: var(--family-text2); }
+.dashboard-dots { display: inline-flex; gap: 3px; flex-wrap: wrap; }
+.dashboard-dots > span { width: 8px; height: 8px; border-radius: 50%; border: 1px solid var(--member-color); }
+.dashboard-dots > span[data-done="true"] { background: var(--member-color); }
+.dashboard-task-board { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 5px; }
+.dashboard-current { flex: 1; min-height: 90px; display: flex; flex-direction: column; gap: 4px; }
+.dashboard-task-label { font-size: 11px; font-weight: 600; color: var(--family-text2); }
+.dashboard-task-tiles { display: grid; gap: 7px; flex: 1; min-height: 0; }
+.dashboard-task-tiles .dashboard-task { display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; border-radius: 10px; padding: 4px; background: color-mix(in srgb, var(--member-color) 12%, var(--family-surface)); gap: 3px; min-width: 0; }
+.dashboard-task-name { font-size: 14px; font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; }
+.dashboard-task small { font-size: 11px; color: var(--family-text2); }
+.dashboard-task-list .dashboard-task { display: flex; align-items: center; gap: 7px; min-height: 29px; }
+.dashboard-task-list .dashboard-task-name { flex: 1; }
+.dashboard-task-more { font-size: 12px; font-weight: 600; }
+.dashboard-task-summary { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px 8px; border-top: 1px solid var(--family-border); padding-top: 5px; font-size: 12px; color: var(--family-text2); }
+.dashboard-empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: var(--family-text2); gap: 3px; }
+.dashboard-empty > span { font-size: 25px; color: var(--member-color); }
+.dashboard-meal { display: flex; gap: 9px; align-items: center; padding: 5px 8px; border-radius: 9px; }
+.dashboard-meal[data-next] { background: var(--family-surface2); }
+.dashboard-meal-label { color: var(--family-text2); font-size: 12px; }
+.dashboard-meal-name { font-size: 15px; line-height: 1.25; color: var(--family-text); overflow-wrap: anywhere; }
+.dashboard-meal[data-next] .dashboard-meal-name { font-weight: 650; }
+.dashboard-sidebar { background: #393d36 !important; overflow-y: auto; }
+.dashboard-sidebar > a { flex-shrink: 0; }
+.dashboard-parent-link { display: grid; place-items: center; flex-shrink: 0; width: 40px; height: 40px; border-radius: 50%; overflow: hidden; color: #fff; font-size: 20px; }
+.dashboard-parent-link img { width: 100%; height: 100%; object-fit: cover; }
+.dashboard-cinema { background: var(--family-surface); border: 1px solid var(--family-border); border-radius: 15px; flex: none; }
+.dashboard-cinema-button { display: flex; align-items: center; gap: 12px; padding: 9px 13px; width: 100%; text-align: left; }
+.dashboard-cinema-icon { font-size: 30px; }
+.dashboard-cinema-title { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 15px; }
+.dashboard-cinema-title span, .dashboard-cinema-subtitle { font-size: 12px; color: var(--family-text2); }
+.dashboard-cinema-track { margin-top: 5px; background: var(--family-surface2); height: 7px; border-radius: 8px; overflow: hidden; }
+.dashboard-cinema-track span { display: block; height: 100%; background: #a98d54; border-radius: inherit; }
+@media (min-width: 950px) and (min-height: 700px) {
+  .family-dashboard { min-height: 100%; }
+  .dashboard-layout { flex: 1 1 auto; }
+  .dashboard-child-grid { grid-auto-rows: minmax(240px,1fr); }
+}
+@media (max-width: 950px) {
+  .dashboard-layout { grid-template-columns: minmax(0, 1fr); }
+  .dashboard-header { flex-wrap: wrap; }
+}
+@media (max-width: 540px) {
+  .dashboard-child-grid { grid-template-columns: minmax(0,1fr); }
+  .dashboard-layout { padding: 0 8px 12px; }
+  .dashboard-header { padding: 12px 8px; }
+  .dashboard-weather-copy { max-width: 160px; }
+  .dashboard-header-right { flex-wrap: wrap; }
+}
+@media (prefers-color-scheme: dark) {
+  .family-dashboard { --family-bg:#2b3029; --family-surface:#383e35; --family-surface2:#464c40; --family-border:#51584c; --family-border-ui:#596251; --family-text:#f2efe7; --family-text2:#c9cbbf; }
+  .dashboard-family section :is(p,span,a,div)[style*="color:"] { color: var(--family-text) !important; }
+  .dashboard-family section[aria-label="Müllabfuhr"] { background: var(--family-surface) !important; border-color: #9f8957 !important; }
+  .dashboard-cinema dialog { color:#373a34; background:#fdfbf7; }
+}
+/* A normal kiosk day fits the viewport. Long calendars scroll within their
+   own card; narrow displays and exceptionally tall content may scroll main. */
+@media (min-width: 951px) and (min-height: 700px) {
+  .family-dashboard { height: 100%; }
+  .dashboard-family, .dashboard-children { min-height: 0; }
+  .dashboard-family section[aria-label="Termine heute"] { flex: 1 1 0 !important; min-height: 112px !important; }
+  .dashboard-child-grid { min-height: 0; grid-auto-rows: minmax(220px,1fr); }
+}
+.dashboard-progress svg { width: 15px; height: 15px; }
+.dashboard-progress > span { gap: 2px; }

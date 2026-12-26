@@ -63,6 +63,8 @@ export default function WeatherWidget({ data, degraded, fetched_at, loading, var
   const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
     setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
   }, []);
 
   const stale = degraded || isStale(fetched_at, 15 * 60_000);
@@ -71,7 +73,7 @@ export default function WeatherWidget({ data, degraded, fetched_at, loading, var
   // Works across midnight because backend provides forecast_days=2
   const hourlyItems = now !== null && data
     ? (data.hourly ?? [])
-        .filter(h => new Date(h.time).getTime() >= now - 30 * 60 * 1000)
+        .filter(h => { const at = new Date(h.time).getTime(); return at >= now - 30 * 60 * 1000 && at <= now + 6 * 60 * 60 * 1000; })
         .slice(0, 6)
     : [];
 
@@ -84,96 +86,30 @@ export default function WeatherWidget({ data, degraded, fetched_at, loading, var
   // HEADER-VARIANTE — horizontal, kompakt, alle Infos erhalten
   // ─────────────────────────────────────────────────────────
   if (variant === 'header') {
-    if (loading) {
-      return (
-        <div className="flex items-center gap-3 animate-pulse">
-          <div style={{ background: '#e8e4de', borderRadius: 8, width: 92, height: 40 }} />
-          <div style={{ background: '#e8e4de', borderRadius: 8, width: 220, height: 40 }} />
-        </div>
-      );
-    }
-    if (!data) {
-      return (
-        <span className="font-sans" style={{ fontSize: 12, color: '#a09d99' }}>
-          Wetterdaten nicht verfügbar
-        </span>
-      );
-    }
-
+    if (loading) return <span className="dashboard-weather">Wetter wird geladen …</span>;
+    if (!data) return <span className="dashboard-weather">Wetterdaten nicht verfügbar</span>;
+    const feels = Number.isFinite(data.apparentTemperature) ? data.apparentTemperature : data.temperature;
+    const evening = now !== null && Number(new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', hourCycle: 'h23' }).format(now)) >= 18;
+    const tomorrowMorning = evening && now !== null ? (data.hourly ?? []).filter(h => {
+      const hour = Number(new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', hourCycle: 'h23' }).format(new Date(h.time)));
+      return new Date(h.time).getTime() > now && hour >= 6 && hour <= 9;
+    }).slice(0, 4) : [];
+    const forecast = tomorrowMorning.length ? tomorrowMorning : hourlyItems;
+    const temps = [...(tomorrowMorning.length ? [] : [feels]), ...forecast.map(h => h.apparentTemperature).filter(Number.isFinite)];
+    const rain = Math.max(...(tomorrowMorning.length ? [0] : [data.precipitationProbability || 0]), ...forecast.map(h => h.precipitationProbability || 0));
+    const low = temps.length ? Math.min(...temps) : feels;
+    const clothing = low <= 3 ? 'Warme Jacke und Mütze' : low <= 12 ? 'Warme Jacke' : low <= 18 ? 'Leichte Jacke' : 'Leichte Kleidung';
+    const rainCodes = [51,53,55,56,57,61,63,65,66,67,80,81,82,95,96,99];
+    const wet = rain >= 50 || (tomorrowMorning.length ? tomorrowMorning.some(h => rainCodes.includes(h.weathercode)) : rainCodes.includes(data.weathercode));
     return (
-      <div className="flex items-center" style={{ gap: 18 }}>
-        {/* Aktuell: Symbol + Temperatur + Zustand */}
-        <div className="flex items-center gap-2 flex-shrink-0">
-          <i className={`ti ${getWeatherIcon(data.weathercode).icon}`} aria-hidden="true" style={{ fontSize: 32, lineHeight: 1, color: getWeatherIcon(data.weathercode).color }} />
-          <div>
-            <p style={{ fontSize: 26, fontWeight: 700, color: '#1a1814', fontFamily: 'Georgia, serif', lineHeight: 1 }}>
-              {Math.round(data.temperature)}°
-            </p>
-            <p className="font-sans" style={{ fontSize: 11, color: '#6b6760', lineHeight: 1.3 }}>
-              {getWeatherDesc(data.weathercode)}
-            </p>
-          </div>
+      <div className="dashboard-weather">
+        <i className={`ti ${getWeatherIcon(data.weathercode).icon}`} aria-hidden="true" style={{ fontSize: 32, color: getWeatherIcon(data.weathercode).color }} />
+        <strong className="dashboard-temperature">{Math.round(data.temperature)}°</strong>
+        <div className="dashboard-weather-copy">
+          <strong>{stale ? 'Wetterdaten prüfen' : (tomorrowMorning.length ? 'Morgen: ' : '') + clothing + (wet ? ' · Regenschutz' : '')}</strong>
+          <small>{getWeatherDesc(data.weathercode)}{showFeelsLike ? ' · gefühlt ' + Math.round(feels) + '°' : ''}{rain > 0 ? ' · ' + (tomorrowMorning.length ? 'morgen ' : '') + 'Regen ' + Math.round(rain) + '%' : ''}{data.windspeed >= 40 ? ' · starker Wind' : ''}</small>
+          {stale && <small role="status">Wetter möglicherweise veraltet</small>}
         </div>
-
-        {/* Details + Aktualitäts-Status (2 Spalten, kompakt) */}
-        <div
-          className="flex-shrink-0"
-          style={{ display: 'grid', gridTemplateColumns: 'auto auto', columnGap: 12, rowGap: 3 }}
-        >
-          {showFeelsLike && (
-            <span className="flex items-center gap-1 font-sans" style={{ fontSize: 11, color: '#6b6760' }}>
-              <i className="ti ti-temperature" style={{ fontSize: 12, color: '#a09d99' }} aria-hidden="true" />
-              Gefühlt <span style={{ fontWeight: 600, color: '#1a1814' }}>{Math.round(data.apparentTemperature)}°</span>
-            </span>
-          )}
-          <span className="flex items-center gap-1 font-sans" style={{ fontSize: 11, color: '#6b6760' }}>
-            <i className="ti ti-droplet" style={{ fontSize: 12, color: '#a09d99' }} aria-hidden="true" />
-            Regen <span style={{ fontWeight: 600, color: '#1a1814' }}>{Math.round(data.precipitationProbability)}%</span>
-          </span>
-          <span className="flex items-center gap-1 font-sans" style={{ fontSize: 11, color: '#6b6760' }}>
-            <i className="ti ti-wind" style={{ fontSize: 12, color: '#a09d99' }} aria-hidden="true" />
-            <span style={{ fontWeight: 600, color: '#1a1814' }}>{data.windspeed}</span> km/h
-          </span>
-          {(fetched_at || degraded) && (
-            <span className="flex items-center gap-1 font-sans" style={{ fontSize: 11, color: '#a09d99' }}>
-              <span
-                style={{
-                  width: 6, height: 6, borderRadius: '50%',
-                  background: stale ? '#e0a020' : '#3a9a6e', display: 'inline-block',
-                }}
-              />
-              {degraded ? (fetched_at ? 'Abruf gestört' : 'nicht verfügbar') : stale ? 'veraltet' : 'aktuell'}
-            </span>
-          )}
-        </div>
-
-        {/* Stundenvorschau — überquert Mitternacht dank forecast_days=2 */}
-        {hourlyItems.length > 0 && (
-          <div className="flex flex-shrink-0" style={{ gap: 6 }}>
-            {hourlyItems.map((h, idx) => (
-              <div
-                key={idx}
-                className="flex flex-col items-center rounded-lg"
-                style={{ background: 'var(--family-surface2)', padding: '4px 7px', minWidth: 40 }}
-              >
-                <span className="font-sans" style={{ fontSize: 10, color: '#a09d99', lineHeight: 1.3 }}>
-                  {formatTime(h.time)}
-                </span>
-                <span className="font-sans font-semibold" style={{ fontSize: 13, color: '#1a1814', lineHeight: 1.3 }}>
-                  {Math.round(h.temperature)}°
-                </span>
-                {h.precipitationProbability > 0 ? (
-                  <span className="flex items-center gap-0.5 font-sans" style={{ fontSize: 9, color: '#378ADD', lineHeight: 1.3 }}>
-                    <i className="ti ti-droplet" style={{ fontSize: 9, color: '#378ADD' }} aria-hidden="true" />
-                    {Math.round(h.precipitationProbability)}%
-                  </span>
-                ) : (
-                  <span style={{ fontSize: 9, lineHeight: 1.3 }}>&nbsp;</span>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
       </div>
     );
   }

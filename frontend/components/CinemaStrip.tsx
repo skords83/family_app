@@ -48,7 +48,7 @@ function Item({ item, full = false }: { item: CinemaItem; full?: boolean }) {
     </div>
   );
 }
-export function CinemaStrip({ cinema: c }: { cinema: Cinema }) {
+export function CinemaStrip({ cinema: c, compact = false }: { cinema: Cinema; compact?: boolean }) {
   const modal = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const close = () => modal.current?.close();
@@ -68,7 +68,17 @@ export function CinemaStrip({ cinema: c }: { cinema: Cinema }) {
     modal.current?.showModal();
   }
   return (
-    <section aria-label="Familienkino" className="cinema-strip">
+    <section aria-label="Familienkino" className={compact ? 'dashboard-cinema' : 'cinema-strip'}>
+      {compact ? (
+        <button type="button" className="dashboard-cinema-button" onClick={() => open('')} aria-label="Kinodetails öffnen">
+          <span className="dashboard-cinema-icon" aria-hidden="true">🍿</span>
+          <div className="flex-1 min-w-0">
+            <div className="dashboard-cinema-title"><strong>Unser Familienkino</strong><span>{c.goal > 0 ? c.saved + ' / ' + c.goal : 'Filmabend'} ›</span></div>
+            <div className="dashboard-cinema-subtitle">{c.title || mode} · {date}</div>
+            {c.goal > 0 && <div className="dashboard-cinema-track"><span style={{ width: Math.min(100, Math.max(0, 100 * c.saved / c.goal)) + '%' }} /></div>}
+          </div>
+        </button>
+      ) : <><div className="contents">
       <button
         type="button"
         className="cinema-heading"
@@ -102,6 +112,7 @@ export function CinemaStrip({ cinema: c }: { cinema: Cinema }) {
           {c.goal > 0 ? c.saved + ' von ' + c.goal + ' Punkten' : 'Gemeinsamer Filmabend · kostenlos'}
         </div>
       )}
+      </div></>}
       <dialog
         ref={modal}
         aria-label="Kinodetails"
