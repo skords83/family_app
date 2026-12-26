@@ -22,6 +22,7 @@ function liveFlows() {
     { id: 'fa18dec26a000002', type: 'link in', z: flow.PHASE_2A_TAB, links: [], wires: [[flow.PHASE_2A_GETDEVICE]] },
     { id: flow.PHASE_2A_GETDEVICE, type: 'function', z: flow.PHASE_2A_TAB, name: 'FRITZ! getDevice × 9', func: "return {kind:'fritz',payload:msg.payload,ain:msg.ain}", outputs: 1, wires: [['fa18dec26a000008']] },
     { id: 'fa18dec26a000008', type: 'function', z: flow.PHASE_2A_TAB, name: 'Heizwerte prüfen und puffern', func: 'return null', wires: [[]] },
+    { id: flow.PHASE_2A_REPLY, type: 'function', z: flow.PHASE_2A_TAB, name: 'Antwort und Wartezeit', func: flow.PHASE_2A_REPLY_OLD, outputs: 1, wires: [[]] },
   ];
 }
 
@@ -45,16 +46,49 @@ test('generated nodes: unique ids, valid wiring, no actuator unless asked', () =
 test('install plan: adds, updates and removes only our nodes and one wire', () => {
   const live = liveFlows();
   const added = plan(live, { remove: false, actuator: false });
-  const foreign = (l) => l.filter((n) => !ours(n) && n.id !== flow.PHASE_2A_GETDEVICE);
+  const foreign = (l) => l.filter((n) => !ours(n) && n.id !== flow.PHASE_2A_GETDEVICE && n.id !== flow.PHASE_2A_REPLY);
   assert.deepEqual(foreign(added), foreign(live));
   assert.deepEqual(added.find((n) => n.id === flow.PHASE_2A_GETDEVICE).wires, [['fa18dec26a000008', flow.LINK_OUT]]);
+  const reply = (l) => l.find((n) => n.id === flow.PHASE_2A_REPLY);
+  assert.deepEqual(reply(added), { ...reply(live), func: flow.PHASE_2A_REPLY_FUNC }, 'only the reply code changes');
   // Re-running is idempotent; switching variants only changes our tab.
   assert.deepEqual(plan(added, { remove: false, actuator: false }), added);
   const withActuator = plan(added, { remove: false, actuator: true });
   assert.deepEqual(foreign(withActuator), foreign(live));
   const removed = plan(withActuator, { remove: true });
   const sort = (l) => [...l].sort((a, b) => a.id.localeCompare(b.id));
-  assert.deepEqual(sort(removed), sort(live), 'removal restores the original flows exactly');
+  const fixed = live.map((n) => (n.id === flow.PHASE_2A_REPLY ? { ...n, func: flow.PHASE_2A_REPLY_FUNC } : n));
+  assert.deepEqual(sort(removed), sort(fixed), 'removal restores the original flows, keeping the telemetry fix');
+});
+
+test('install plan: the telemetry reply node is patched only from a known version', () => {
+  const withFunc = (func) => liveFlows().map((n) => (n.id === flow.PHASE_2A_REPLY ? { ...n, func } : n));
+  assert.throws(() => plan(withFunc(flow.PHASE_2A_REPLY_OLD + ' '), { remove: false, actuator: false }), /Antwort und Wartezeit/);
+  assert.throws(() => plan(liveFlows().filter((n) => n.id !== flow.PHASE_2A_REPLY), { remove: false, actuator: false }), /Antwort und Wartezeit/);
+  const moved = liveFlows().map((n) => (n.id === flow.PHASE_2A_REPLY ? { ...n, z: 'f6f2187d.f17ca8' } : n));
+  assert.throws(() => plan(moved, { remove: false, actuator: false }), /Antwort und Wartezeit/);
+  const once = plan(withFunc(flow.PHASE_2A_REPLY_FUNC), { remove: false, actuator: false });
+  assert.equal(once.find((n) => n.id === flow.PHASE_2A_REPLY).func, flow.PHASE_2A_REPLY_FUNC);
+});
+
+// The telemetry reply code as Node-RED runs it: a single 4xx (forward-auth during a backend
+// restart, 26.12. 15:09) must not pause the telemetry for five minutes.
+test('telemetry reply: quick retries after a 4xx, long pause only when it persists', () => {
+  const store = new Map();
+  const flowApi = { get: (k) => store.get(k), set: (k, v) => store.set(k, v) };
+  const node = { status: () => {} };
+  const run = new Function('msg', 'node', 'flow', flow.PHASE_2A_REPLY_FUNC);
+  const delay = (statusCode) => {
+    const before = Date.now();
+    run({ statusCode }, node, flowApi);
+    return Math.round((store.get('faNext') - before) / 1000);
+  };
+  assert.deepEqual([401, 401, 204].map(delay), [30, 60, 0], 'restart gap heals with the next tries');
+  assert.deepEqual([401, 401, 401, 401, 401].map(delay), [30, 60, 120, 300, 300], 'a lasting rejection pauses');
+  delay(204);
+  assert.deepEqual([502, 502, 502, 502, 502].map(delay), [30, 60, 120, 240, 300], 'server errors unchanged');
+  assert.equal(delay(204), 0);
+  assert.equal(store.get('faErrors'), 0);
 });
 
 // Run the function node code the way Node-RED does: libs and API objects as arguments.

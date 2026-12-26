@@ -510,3 +510,37 @@ test('limits come from the shared rules file, also inside the generated Node-RED
     offer(gw, clock, { type: 'setTarget', deviceId: 'thermostat_samu', targetC, expectedTargetC: 21, expectedNextAt: nextIso(next), expectedNextC: 17, expectedRevision: 0 }, {}, targetC >= rules.minC && targetC <= rules.maxC).c;
   assert.equal(result(gw, ask(rules.maxC + 0.5).commandId).reason, 'invalid');
 });
+
+// 26.12. 15:09: while the backend restarts, Traefik drops its sync router and the request lands
+// on the login-protected frontend router, whose forward-auth answers 401. One such answer must not
+// stop the sync for five minutes; only a rejection that persists earns the long pause.
+test('sync: a single 4xx during a backend restart is retried quickly, a persistent one pauses', () => {
+  const { gw, clock } = setup();
+  observeAll(gw, 21, null, null);
+  const due = () => gw.syncDue(clock.t);
+  const fail = (code) => {
+    assert.ok(gw.tick().sync, 'sync expected at ' + new Date(clock.t).toISOString());
+    gw.response(code, '{"error":"Authentifizierung erforderlich"}');
+  };
+  const waitUntilDue = () => {
+    const start = clock.t;
+    while (!due()) clock.t += 1000;
+    return (clock.t - start) / 1000;
+  };
+  fail(401);
+  assert.ok(waitUntilDue() <= 15, 'first 401 retried within 15 s');
+  fail(401);
+  assert.ok(waitUntilDue() <= 30, 'second 401 retried within 30 s');
+  assert.ok(gw.tick().sync);
+  gw.response(200, JSON.stringify({ schemaVersion: 1, gatewayId: 'loki', command: null }));
+  assert.ok(waitUntilDue() <= 30, 'regular cadence after recovery');
+  // A token that is really wrong: three quick attempts, then the long pause.
+  fail(401);
+  waitUntilDue();
+  fail(401);
+  waitUntilDue();
+  fail(401);
+  assert.ok(waitUntilDue() <= 60, 'third 401 still retried within 60 s');
+  fail(401);
+  assert.equal(waitUntilDue(), 300, 'fourth consecutive 401 pauses 300 s');
+});
