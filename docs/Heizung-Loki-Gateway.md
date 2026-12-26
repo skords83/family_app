@@ -31,6 +31,7 @@ Die App baut keine Verbindung zu Loki auf. Loki braucht nur ausgehend HTTPS zu `
 | Doppelausführung | Auftrags-ID wird vor der Ausgabe dauerhaft gespeichert (Write-ahead). Erneut angebotene IDs werden ignoriert. Aufträge, die vor dem Start des Prozesses ausgestellt wurden, werden abgelehnt |
 | Neustart Loki | Offene Schreibvorgänge werden als `uncertain` gemeldet, nie wiederholt. Plan, Revision, Journal, Übernahmen und NOTAUS überstehen den Neustart. Beschädigte Zustandsdatei: kein Sync mehr (Revision 0 würde sonst die Historie überschreiben) |
 | Verbindungsabbruch | Loki wiederholt nach 15, 30, 60 s. Ein zugestellter, aber unbestätigter Auftrag wird in der App „ungeklärt“ und sperrt, bis der Beleg nachkommt |
+| Neustart des Backends auf Sleipnir | Während der Container neu erstellt wird und noch nicht `healthy` ist, entfernt Traefik die Sync-Router. Lokis POST landet dann beim Frontend-Router, dessen Forward-Auth für `/api/*` mit 401 antwortet (Access-Log: `RouterName family-frontend@docker`, `OriginStatus 0`). Deshalb gilt ein 4xx (außer 429) erst ab dem vierten Mal in Folge als dauerhafter Vertrags- oder Tokenfehler und führt dann zu 300 s Pause. Davor wiederholt die Steuerung nach 15, 30, 60 s und die Telemetrie (Phase-2A-Knoten „Antwort und Wartezeit“, vom Installer mitgepflegt) nach 30, 60, 120 s. Bis 26.12. reichte ein einziger 401, um Telemetrie und Steuerung fünf Minuten anzuhalten. Die App zeigte dann alle Thermostate als „Veraltet“ und „Die Heizungssteuerung ist gerade nicht erreichbar“ |
 | Nicht erreichbare Geräte | `no_data` (nach einem Neustart noch keine Beobachtung, in der App „Wird gerade abgefragt …“), `offline`, `fault_or_unknown`, `protected_or_unknown` (Fenster, Boost, Urlaub, Sommer, Ein/Aus), `stale` (> 90 s) sperren das Gerät in App und Loki |
 | Berechtigungen | Raumänderungen und „Zurück zum Programm“ für angemeldete Familienmitglieder ohne PIN; Ferien nur mit Eltern-Sitzung oder Wanddisplay und persönlicher Eltern-PIN. Immer Origin, CSRF, Idempotenz, eine Minute zwischen Aufträgen (Einzelheiten `docs/Heizung-Phase-2B.md`) |
 
@@ -104,6 +105,12 @@ family-heating observe   # zurück nach P0, nur ohne Auftragshistorie
 ### Deployment und Rollback
 
 `deploy.sh` liest die Betreiberdatei einmal unter der Deploy-Sperre und bricht ab, wenn die gerenderte Konfiguration nicht exakt zur Betriebsart passt, die Datei nicht root gehört, für andere schreibbar, ein Symlink ist oder einen unbekannten Inhalt hat. Außerhalb von P0 akzeptiert es nur Backends mit Heizungsvertrag ≥ 2, auch beim Rollback. Es ändert weder Datei noch Flags. Ein Rollback (`deploy.sh rollback <sicherung>`) setzt nur die Image-Digests der Sicherung und durchläuft alle Prüfungen eines Deployments. Heizungswerte und Tokens aus der Sicherung werden nie übernommen. Datenbankmigrationen sind für die Heizungsintegration nicht nötig (Schema 3 bleibt). Aufträge liegen als JSONB vor, die neuen Aktionsarten brauchen keine Spalte.
+
+### Mögliche spätere Infrastrukturverbesserung: 401 bei nicht verfügbarem Backend
+
+Ist das Backend nicht `healthy` (Neustart, Deploy, Absturz), fallen die Router `family-control` und `family-heating` weg, weil Traefik den Dienst ohne gesunde Instanz nicht mehr anbietet. Die Anfrage passt dann nur noch auf den Catch-all `family-frontend` (`Host(family.skords.de)`). Dessen Forward-Auth ist ebenfalls das Backend (Alias `family-rc4-auth`) und antwortet für `/api/*` ohne Sitzung mit 401. Ein „Backend nicht erreichbar“ sieht für Loki deshalb wie „Token abgelehnt“ aus.
+
+Der Gateway fängt das seit 26.12. ab: Die lange Pause kommt erst ab dem vierten 4xx in Folge (siehe Tabelle oben). Die saubere Lösung läge in Traefik: Ein gesunder Router sollte auf diesen beiden Pfaden 503 liefern, statt sie an den Frontend-Router durchfallen zu lassen. Möglich wäre etwa ein eigener Fallback-Dienst mit gleicher Regel und niedrigerer Priorität oder ein Errors-Middleware. Das ist bewusst nicht umgesetzt, weil die Auswirkung mit dem Gateway-Fix nur noch kurz ist. Es bleibt ein Kandidat für eine spätere Überarbeitung der Traefik-Konfiguration.
 
 ## Notabschaltung
 

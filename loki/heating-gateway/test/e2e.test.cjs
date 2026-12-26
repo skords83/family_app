@@ -322,11 +322,16 @@ test('end-to-end command chain with simulated actuator', { skip: !embedded }, as
   await run(15000);
   assert.ok((await view()).approval, 'released again');
 
-  // 13. A wrong token is refused; Loki backs off instead of hammering.
+  // 13. A wrong token is refused; Loki backs off instead of hammering. The first answers are
+  //     retried quickly (a single 401 can come from forward-auth during a backend restart);
+  //     from the fourth 401 in a row Loki pauses 300 s.
   env.FAMILY_HEATING_CONTROL_TOKEN = secret();
   boot();
   const n = syncs.length;
-  await run(120000);
+  await run(180000);
   assert.ok(syncs.slice(n).every((s) => s === 401));
-  assert.ok(syncs.length - n <= 2, 'back-off after 401');
+  assert.ok(syncs.length - n >= 3 && syncs.length - n <= 4, 'quick retries, then back-off after 401: ' + (syncs.length - n));
+  const m = syncs.length;
+  await run(200000);
+  assert.equal(syncs.length, m, 'long pause after a persistent 401');
 });

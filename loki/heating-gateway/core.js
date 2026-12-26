@@ -49,6 +49,9 @@ const COMFORT_MIN = 21;
 const ENDPOINT = 'https://family.skords.de/api/smarthome/v2/heating/sync';
 const SYNC_EVERY = 15000,
   SYNC_MIN_GAP = 7000; // at most ~8.6 requests per minute, the app allows 10
+// Consecutive 4xx answers before the long pause; the quick retries before it span 15 + 30 + 60 s,
+// longer than a backend restart takes to become healthy behind Traefik.
+const PERSISTENT_4XX = 4;
 const READBACK_TIMEOUT = 150000; // backend treats pending > 210 s as unresolved
 const FRESH = RULES.freshMs; // observation age accepted for a decision
 const MARGIN = RULES.switchMarginMs,
@@ -718,9 +721,14 @@ function createGateway({ env, now = Date.now, bootAt = now() }) {
         return out;
       }
       errors = Math.min(5, errors + 1);
-      // Contract or authentication errors do not heal by retrying quickly; transport and server
-      // errors usually do, and an open receipt should reach the app soon after a reconnect.
-      const delay = code >= 400 && code < 500 && code !== 429 ? 300 : Math.min(60, 15 * 2 ** (errors - 1));
+      // Transport and server errors usually heal, and an open receipt should reach the app soon
+      // after a reconnect. A 4xx is only treated as a lasting contract or authentication error
+      // once it persists: while Sleipnir recreates the backend, Traefik drops the sync router and
+      // the request lands on the login-protected frontend router, whose forward-auth answers 401
+      // for a few seconds (26.12. 15:09). Pausing 300 s on that single answer hid all heating
+      // data and the controls for five minutes.
+      const lasting = code >= 400 && code < 500 && code !== 429 && errors >= PERSISTENT_4XX;
+      const delay = lasting ? 300 : Math.min(60, 15 * 2 ** (errors - 1));
       nextSync = t + delay * 1000;
       lastStatus = Number.isInteger(code) && code > 0 ? 'HTTP ' + code : 'Transportfehler';
       return out;

@@ -8,7 +8,9 @@
 //   node loki/heating-gateway/install.cjs --build <file>      (write the nodes as JSON, offline)
 //
 // Without --apply nothing is deployed: the script backs up the live flows, shows what would
-// change and verifies that every node outside this integration stays byte-identical.
+// change and verifies that every node outside this integration stays byte-identical. Two Phase
+// 2A nodes are touched on purpose: one extra wire on "FRITZ! getDevice × 9", and the code of
+// "Antwort und Wartezeit" (only from a known version; see PHASE_2A_REPLY in flow.cjs).
 // With --apply it deploys with "Node-RED-Deployment-Type: nodes" (only the changed nodes
 // restart), using the revision it read (a concurrent edit in the editor makes it fail) and
 // reads the flows back to verify the result.
@@ -16,7 +18,17 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { isDeepStrictEqual } = require('node:util');
-const { nodes, TAB, PHASE_2A_TAB, PHASE_2A_GETDEVICE, FRITZ_API, LINK_OUT } = require('./flow.cjs');
+const {
+  nodes,
+  TAB,
+  PHASE_2A_TAB,
+  PHASE_2A_GETDEVICE,
+  PHASE_2A_REPLY,
+  PHASE_2A_REPLY_OLD,
+  PHASE_2A_REPLY_FUNC,
+  FRITZ_API,
+  LINK_OUT,
+} = require('./flow.cjs');
 
 const args = process.argv.slice(2);
 const opt = (k) => args.includes(k);
@@ -49,17 +61,22 @@ function plan(flows, { remove, actuator }) {
   if (actuator && !remove && !(typeof fritzUrl === 'string' && /^https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?$/.test(fritzUrl)))
     fail('Adresse der FRITZ!-Verbindung ' + FRITZ_API + ' unbrauchbar (erwartet http(s)://host[:port]).');
   if (!Array.isArray(src.wires) || src.wires.length !== 1) fail('Unerwartete Ausgänge an ' + PHASE_2A_GETDEVICE);
-  const foreign = flows.filter((n) => !ours(n) && n.id !== PHASE_2A_GETDEVICE);
+  // Telemetry reply node of Phase 2A: only its code is replaced, and only from a known version.
+  const reply = byId.get(PHASE_2A_REPLY);
+  if (!reply || reply.z !== PHASE_2A_TAB || reply.type !== 'function' || ![PHASE_2A_REPLY_OLD, PHASE_2A_REPLY_FUNC].includes(reply.func))
+    fail('Phase-2A-Knoten "Antwort und Wartezeit" (' + PHASE_2A_REPLY + ') nicht in einer bekannten Fassung vorhanden.');
+  const touched = (n) => n.id === PHASE_2A_GETDEVICE || n.id === PHASE_2A_REPLY;
+  const foreign = flows.filter((n) => !ours(n) && !touched(n));
   const wire = src.wires[0].filter((w) => w !== LINK_OUT);
   const next = foreign.map((n) => n);
   const tap = { ...src, wires: [remove ? wire : [...wire, LINK_OUT]] };
-  next.push(tap);
+  next.push(tap, { ...reply, func: PHASE_2A_REPLY_FUNC });
   if (!remove) {
     const { tab, link } = nodes({ actuator, fritzUrl: actuator ? fritzUrl : '' });
     next.push(link, ...tab);
   }
   // Invariant: nothing else changes.
-  const before = new Map(flows.filter((n) => !ours(n) && n.id !== PHASE_2A_GETDEVICE).map((n) => [n.id, n]));
+  const before = new Map(flows.filter((n) => !ours(n) && !touched(n)).map((n) => [n.id, n]));
   for (const n of next) if (before.has(n.id) && !isDeepStrictEqual(before.get(n.id), n)) fail('Fremder Knoten verändert: ' + n.id);
   if (next.filter((n) => before.has(n.id)).length !== before.size) fail('Fremde Knoten fehlen.');
   const { wires, ...rest } = src;
@@ -118,11 +135,15 @@ async function main() {
     live.flows.find((n) => n.id === PHASE_2A_GETDEVICE).wires,
     next.find((n) => n.id === PHASE_2A_GETDEVICE).wires,
   );
+  const replyChanged = live.flows.find((n) => n.id === PHASE_2A_REPLY).func !== PHASE_2A_REPLY_FUNC;
   console.log(`Variante: ${opt('--remove') ? 'ENTFERNEN' : opt('--actuator') ? 'MIT FRITZ!-Aktor' : 'ohne Aktor'}`);
-  console.log(`Neu/geändert: ${changed.length} · entfernt: ${removed.length} · Phase-2A-Abzweig geändert: ${tapChanged}`);
-  console.log(`Alle ${live.flows.length - oldOurs.length - 1} übrigen Knoten unverändert (geprüft).`);
+  console.log(
+    `Neu/geändert: ${changed.length} · entfernt: ${removed.length} · Phase-2A-Abzweig geändert: ${tapChanged}` +
+      ` · Telemetrie-Wartezeit aktualisiert: ${replyChanged}`,
+  );
+  console.log(`Alle ${live.flows.length - oldOurs.length - 2} übrigen Knoten unverändert (geprüft).`);
   if (creds) console.log('FRITZ!-Zugang: wird verschlüsselt im Node-RED-Zugangsdatenspeicher dieses Tabs hinterlegt.');
-  if (!changed.length && !removed.length && !tapChanged && !creds) return console.log('Nichts zu tun.');
+  if (!changed.length && !removed.length && !tapChanged && !replyChanged && !creds) return console.log('Nichts zu tun.');
   if (!opt('--apply')) return console.log('Probelauf: nichts geändert. Anwenden mit --apply.');
 
   const d = await fetch(base + '/flows', {

@@ -18,6 +18,11 @@ const PHASE_2A_TAB = 'fa18dec26a000000';
 const PHASE_2A_GETDEVICE = 'fa18dec26a000005'; // function "FRITZ! getDevice × 9"
 const FRITZ_API = 'b5157899df933f64'; // existing fritz-api config node "Fritzbox"
 const LINK_OUT = 'fa18dec26b000100'; // lives in the Phase 2A tab
+// Phase 2A telemetry reply node "Antwort und Wartezeit". It lives outside our tab; the installer
+// replaces its code, and only that, when it still has exactly one of the two known versions.
+const PHASE_2A_REPLY = 'fa18dec26a000013';
+const PHASE_2A_REPLY_OLD = "\n const code=Number(msg.statusCode)\n const ok=code===204\n const tries=ok?0:Math.min(5,(flow.get('faErrors')||0)+1)\n const delay=ok?0:code>=400&&code<500&&code!==429?300:Math.min(300,30*2**(tries-1))\n flow.set('faErrors',tries);flow.set('faNext',Date.now()+delay*1000)\n node.status({fill:ok?'green':'red',shape:ok?'dot':'ring',text:ok?'204 · empfangen':(Number.isInteger(code)?'HTTP '+code:'Transportfehler')+' · '+delay+' s'})\n return null\n";
+const PHASE_2A_REPLY_FUNC = "\n const code=Number(msg.statusCode)\n const ok=code===204\n const tries=ok?0:Math.min(5,(flow.get('faErrors')||0)+1)\n // One 4xx while Sleipnir recreates the backend comes from forward-auth, not from the app\n // (26.12. 15:09): pause 300 s only when it persists.\n const lasting=code>=400&&code<500&&code!==429&&tries>=4\n const delay=ok?0:lasting?300:Math.min(300,30*2**(tries-1))\n flow.set('faErrors',tries);flow.set('faNext',Date.now()+delay*1000)\n node.status({fill:ok?'green':'red',shape:ok?'dot':'ring',text:ok?'204 · empfangen':(Number.isInteger(code)?'HTTP '+code:'Transportfehler')+' · '+delay+' s'})\n return null\n";
 const STATE_DIR = '/data/family-heating-2b';
 const id = (n) => 'fa18dec26b0000' + n.toString(16).padStart(2, '0');
 
@@ -365,4 +370,16 @@ function nodes({ actuator = false, stateDir = STATE_DIR, fritzUrl = '' } = {}) {
   return { tab: list, link };
 }
 
-module.exports = { nodes, TAB, PHASE_2A_TAB, PHASE_2A_GETDEVICE, FRITZ_API, LINK_OUT, STATE_DIR, RULES_FILE };
+module.exports = {
+  nodes,
+  TAB,
+  PHASE_2A_TAB,
+  PHASE_2A_GETDEVICE,
+  PHASE_2A_REPLY,
+  PHASE_2A_REPLY_OLD,
+  PHASE_2A_REPLY_FUNC,
+  FRITZ_API,
+  LINK_OUT,
+  STATE_DIR,
+  RULES_FILE,
+};
