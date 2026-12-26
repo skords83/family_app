@@ -87,7 +87,7 @@ export default function PageHeader({ navigationUsers, schoolHint, title, variant
     ? now.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
     : '\u00a0';
   return (
-    <div className="flex items-center justify-between px-6 pt-4 pb-3 flex-shrink-0">
+    <div className={"flex items-center justify-between px-6 pt-4 pb-3 flex-shrink-0" + (variant === "home" ? " dashboard-header" : "")}>
       <div>
         {variant === 'home' ? (
           <>
@@ -104,7 +104,7 @@ export default function PageHeader({ navigationUsers, schoolHint, title, variant
           </h1>
         )}
       </div>
-      <div className="flex items-center" style={{ gap: 48 }}>
+      <div className="flex items-center dashboard-header-right" style={{ gap: variant === "home" ? 24 : 48 }}>
         {variant === 'home' ? (
           <>
             <Link href="/weather" style={{ textDecoration: 'none' }}>

@@ -16,7 +16,7 @@ interface CalendarWidgetProps {
 }
 
 const MAX_TOMORROW = 3;
-const card = { background: '#fff', border: '0.5px solid rgba(0,0,0,0.07)' };
+const card = { background: 'var(--family-surface)', border: '0.5px solid var(--family-border)' };
 
 function isStale(fetchedAt?: string, maxAgeMs = 10 * 60 * 1000): boolean {
   if (!fetchedAt) return false;
@@ -26,7 +26,7 @@ function isStale(fetchedAt?: string, maxAgeMs = 10 * 60 * 1000): boolean {
 const time = (iso: string) => new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 
 export function Freshness({ fetched_at, degraded, stale }: { fetched_at?: string; degraded?: boolean; stale: boolean }) {
-  if (!fetched_at && !degraded) return null;
+  if (!stale && !degraded) return null;
   return (
     <span className="flex items-center gap-1.5 text-[10px] font-sans" style={{ color: '#a09d99' }}>
       <span
@@ -71,7 +71,7 @@ export default function CalendarWidget({ events = [], degraded, fetched_at, load
     >
       <div className="flex items-center justify-between mb-1.5 flex-shrink-0">
         <Link href="/calendar" className="text-[10px] font-sans font-semibold uppercase tracking-wider" style={{ color: '#a09d99' }}>
-          Termine heute
+          Unser Tag
           {day.past > 0 && <span className="normal-case tracking-normal font-normal"> · {day.past} vorbei</span>}
         </Link>
         <Freshness fetched_at={fetched_at} degraded={degraded} stale={stale} />

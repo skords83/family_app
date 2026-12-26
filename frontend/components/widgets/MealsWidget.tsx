@@ -96,7 +96,7 @@ export default function MealsWidget({ byDate = {}, degraded, fetched_at, loading
     <section aria-label="Essen heute" className="rounded-2xl flex-shrink-0" style={{ ...card, padding: '12px 16px' }}>
       <div className="flex items-center justify-between mb-1.5">
         <Link href="/meals" className="text-[10px] font-sans font-semibold uppercase tracking-wider" style={{ color: '#a09d99' }}>
-          Essen heute ›
+          Heute gibt es ›
         </Link>
         <Freshness fetched_at={fetched_at} degraded={degraded} stale={stale} />
       </div>
@@ -108,44 +108,13 @@ export default function MealsWidget({ byDate = {}, degraded, fetched_at, loading
       ) : (
         <Link href="/meals" className="block space-y-1">
           {meals.map(({ slot, items, next, past }) => {
-            const names = items.map(mealName).join(', ');
-            return next ? (
-              <div
-                key={slot}
-                data-next
-                className="flex items-center gap-2.5 rounded-xl px-2.5 py-1.5"
-                style={{ background: 'var(--family-surface2)', borderLeft: `3px solid ${SLOT_ICONS[slot].color}` }}
-              >
-                <Thumb
-                  url={items.find((r) => !isNote(r) && r.imageUrl)?.imageUrl}
-                  slot={slot}
-                  note={items.every(isNote)}
-                />
+            return (
+              <div key={slot} data-next={next || undefined} className="dashboard-meal" style={{ opacity: past ? 0.72 : 1 }}>
+                <Thumb url={next ? items.find(r => !isNote(r) && r.imageUrl)?.imageUrl : undefined} slot={slot} note={items.every(isNote)} />
                 <div className="min-w-0 flex-1">
-                  <p className="text-[10px] font-sans font-semibold uppercase tracking-wide" style={{ color: '#6b6760' }}>
-                    {SLOT_LABELS[slot]}
-                  </p>
-                  {/* One line per entry: recipes and notes stay equally visible. */}
-                  {items.map((r) => (
-                    <p key={r.id} className="font-sans font-semibold leading-tight truncate" style={{ color: '#1a1814', fontSize: 16 }} title={mealName(r)}>
-                      {mealName(r)}
-                    </p>
-                  ))}
+                  <p className="dashboard-meal-label">{SLOT_LABELS[slot]}</p>
+                  {items.map(r => <p key={r.id} className="dashboard-meal-name" title={mealName(r)}>{mealName(r)}</p>)}
                 </div>
-              </div>
-            ) : (
-              <div key={slot} className="flex items-center gap-2 px-2.5 py-0.5" style={{ opacity: past ? 0.5 : 1 }}>
-                <i
-                  className={`ti ${SLOT_ICONS[slot].icon} flex-shrink-0`}
-                  aria-hidden="true"
-                  style={{ fontSize: 15, color: SLOT_ICONS[slot].color }}
-                />
-                <span className="text-[12px] font-sans flex-shrink-0" style={{ color: '#6b6760', minWidth: 58 }}>
-                  {SLOT_LABELS[slot]}
-                </span>
-                <span className="text-[13px] font-sans line-clamp-2" style={{ color: '#1a1814' }} title={names}>
-                  {names}
-                </span>
               </div>
             );
           })}
