@@ -21,8 +21,8 @@ export function mealName(item: MealEntry): string {
 }
 
 /** Neutral background and colour for a note's cutlery symbol. */
-export const NOTE_ICON_BG = '#f0ede8';
-export const NOTE_ICON_COLOR = '#8a8680';
+export const NOTE_ICON_BG = 'var(--family-surface2)';
+export const NOTE_ICON_COLOR = 'var(--family-text3)';
 
 /** Neutral knife-and-fork symbol shown in place of a recipe image. */
 export function NoteIcon({ size }: { size: number }) {

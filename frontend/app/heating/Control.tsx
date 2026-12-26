@@ -52,7 +52,7 @@ type Data = {
   latest: Latest | null;
 };
 const button = 'min-h-11 rounded-xl bg-teal-900 px-4 py-2 font-semibold text-white disabled:opacity-50';
-const input = 'min-h-11 min-w-0 max-w-full rounded-xl border border-stone-300 bg-white p-2';
+const input = 'min-h-11 min-w-0 max-w-full rounded-xl border border-family-border-ui bg-family-surface p-2';
 export const POLL_MS = 15000;
 export const TRACK_MS = 3000;
 
@@ -247,7 +247,7 @@ export function useControl(now: number, onConfirmed?: () => void) {
   // change is not possible, and the two everyday buttons. Everything technical is in details().
   function device(id: string) {
     const d = snap?.devices.find((x) => x.deviceId === id);
-    if (!d || !snap || !rules) return block ? <p className="mt-2 text-sm text-stone-600">{block}</p> : null;
+    if (!d || !snap || !rules) return block ? <p className="mt-2 text-sm text-family-text2">{block}</p> : null;
     const stop = why(d, now, rules);
     const mine =
       latest && (latest.action.type === 'setTarget' || latest.action.type === 'restoreProgram') && latest.action.deviceId === id
@@ -260,21 +260,21 @@ export function useControl(now: number, onConfirmed?: () => void) {
     return (
       <div className="mt-2 space-y-2">
         {running ? (
-          <p className="text-sm font-semibold text-teal-900" role="status">
+          <p className="text-sm font-semibold text-family-success" role="status">
             {mine.action.type === 'setTarget'
               ? temp((mine.action as { targetC: number }).targetC) + ' · Wird eingestellt …'
               : 'Zurück zum Programm · Wird eingestellt …'}
           </p>
         ) : owned ? (
-          <p className="text-sm font-semibold text-teal-900">
+          <p className="text-sm font-semibold text-family-success">
             {d.lastKind === 'vacation' ? 'Ferien' : 'Eigene Einstellung'} bis {clock(d.ownedUntil!)} Uhr
             {offline ? ' (zuletzt gemeldet)' : ', danach Programm'}
           </p>
         ) : d.last === 'overridden' || d.last === 'uncertain' ? (
-          <p className="text-sm text-amber-900">{msg(d.last)}</p>
+          <p className="text-sm text-family-warning">{msg(d.last)}</p>
         ) : null}
         {reason && !running && (
-          <p className={'text-sm ' + (!block && alarming(d.blocked ?? (stop === msg('stale') ? 'stale' : '')) ? 'text-amber-900' : 'text-stone-600')}>
+          <p className={'text-sm ' + (!block && alarming(d.blocked ?? (stop === msg('stale') ? 'stale' : '')) ? 'text-family-warning' : 'text-family-text2')}>
             {reason}
           </p>
         )}
@@ -291,7 +291,7 @@ export function useControl(now: number, onConfirmed?: () => void) {
             </button>
             {d.lastKind === 'manual' && d.last === 'confirmed' && (
               <button
-                className="min-h-12 flex-1 rounded-xl border border-stone-300 bg-white px-4 font-semibold text-teal-900"
+                className="min-h-12 flex-1 rounded-xl border border-family-border-ui bg-family-surface px-4 font-semibold text-family-success"
                 onClick={() =>
                   preview({
                     type: 'restoreProgram',
@@ -355,12 +355,12 @@ export function useControl(now: number, onConfirmed?: () => void) {
     />
   ) : null;
   const banner = data ? (
-    <section className="rounded-2xl bg-white border border-stone-200 p-4 space-y-2 mb-4 text-sm">
+    <section className="rounded-2xl bg-family-surface border border-family-border p-4 space-y-2 mb-4 text-sm">
       <div className="flex flex-wrap justify-between items-center gap-2">
         <h2 className="font-bold text-lg">Ferien zu Hause</h2>
         <span>{snap ? 'Heizungssteuerung · Stand ' + stamp(snap.sentAt) : 'Warte auf die Heizungssteuerung'}</span>
       </div>
-      {block && <p className="font-semibold text-amber-900">{block}</p>}
+      {block && <p className="font-semibold text-family-warning">{block}</p>}
       {snap && (
         <p>
           {plan
@@ -378,7 +378,7 @@ export function useControl(now: number, onConfirmed?: () => void) {
       )}
       <p>Nur Mo–Fr · Start zwischen 08:00 und vor 08:15 Uhr. Keine Nachholung. Abendverlängerung gesperrt.</p>
       {latest && (
-        <p className="rounded-xl bg-stone-100 p-2">
+        <p className="rounded-xl bg-family-surface2 p-2">
           Letzte Änderung · {describe(latest.action)} ·{' '}
           <b>
             {latest.action.type === 'cancelVacation' && latest.status === 'stored'
@@ -514,7 +514,7 @@ function Review({
         ) : a.type === 'setTarget' ? null : (
           <>
             {old && old.endDate >= today && (
-              <p className="bg-amber-50 p-3 rounded-xl">
+              <p className="bg-family-warm p-3 rounded-xl">
                 Bisheriger Zeitraum · {period(old)}.{' '}
                 {a.type === 'setVacation' ? (
                   <>

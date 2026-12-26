@@ -60,9 +60,9 @@ type Props = {
   focusWish?: string;
   authFetch?: (url: string, init?: RequestInit) => Promise<Response>;
 };
-const box = 'rounded-2xl bg-white border border-stone-200 p-4 space-y-3';
-const input = 'min-w-0 max-w-full border border-stone-300 bg-white rounded-xl p-2';
-const btn = 'rounded-xl bg-stone-100 border px-3 py-2 font-semibold disabled:opacity-40';
+const box = 'rounded-2xl bg-family-surface border border-family-border p-4 space-y-3';
+const input = 'min-w-0 max-w-full border border-family-border-ui bg-family-surface rounded-xl p-2';
+const btn = 'rounded-xl bg-family-surface2 border px-3 py-2 font-semibold disabled:opacity-40';
 const primary = 'rounded-xl bg-emerald-800 text-white px-4 py-3 font-semibold disabled:opacity-40';
 const labels: Record<string, string> = {
   persoenlich: 'Für mich',
@@ -93,7 +93,7 @@ function Selection({ v, send }: { v: View; send: Send }) {
   const chosen = x.mode === 'children' || x.mode === 'rotation';
   const edit = !v.me && !chosen && x.mode !== 'legacy';
   return (
-    <div className="space-y-2 bg-amber-50 rounded-xl p-3">
+    <div className="space-y-2 bg-family-warm rounded-xl p-3">
       <strong>
         {modes[x.mode]} · {date(v.cinema)}
       </strong>
@@ -186,7 +186,7 @@ function Contribution({
   return (
     <details className="group border-t py-2">
       <summary className="flex items-center gap-2 min-h-[56px] cursor-pointer list-none [&::-webkit-details-marker]:hidden">
-        <span className="grid place-items-center shrink-0 rounded-xl bg-amber-50 w-12 h-12">
+        <span className="grid place-items-center shrink-0 rounded-xl bg-family-warm w-12 h-12">
           <RewardIcon id={offer.id} />
         </span>
         <span className="min-w-0 flex-1 font-semibold leading-tight [overflow-wrap:anywhere]">
@@ -195,7 +195,7 @@ function Contribution({
         <span
           className={
             'shrink-0 rounded-lg px-1.5 py-1 text-sm font-bold ' +
-            (affordable ? 'bg-emerald-100 text-emerald-900' : 'text-stone-700')
+            (affordable ? 'bg-family-good text-family-success' : 'text-family-text2')
           }
         >
           {affordable && (
@@ -481,7 +481,7 @@ export function FamilyShop({ authFetch, focusWish, profile, scan, points, birthd
               <strong className="text-2xl">{v.me.free} Punkte frei</strong>
               <button
                 type="button"
-                className="text-sm underline text-stone-600 py-2"
+                className="text-sm underline text-family-text2 py-2"
                 onClick={() => setManualCoins(!coins)}
               >
                 {coins ? 'Zahlenansicht' : 'Münzansicht'}
@@ -673,7 +673,7 @@ export function FamilyShop({ authFetch, focusWish, profile, scan, points, birthd
                     key={key}
                     className={
                       'rounded-xl border p-3 cursor-pointer ' +
-                      (mode === key ? 'bg-amber-50 border-amber-400' : '')
+                      (mode === key ? 'bg-family-warm border-amber-400' : '')
                     }
                   >
                     <input type="radio" name="mode" checked={mode === key} onChange={() => setMode(key)} />{' '}

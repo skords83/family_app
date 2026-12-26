@@ -21,7 +21,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.x/dist/tabler-icons.min.css"
         />
         <link rel="manifest" href="/manifest.json" />
-        <meta name="theme-color" content="#f5f2ee" />
+        <meta name="theme-color" content="#f0ede6" media="(prefers-color-scheme: light)" />
+        <meta name="theme-color" content="#2b3029" media="(prefers-color-scheme: dark)" />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -29,8 +30,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body
         className={inter.className}
         style={{
-          background: '#f5f2ee',
-          color: '#1a1814',
           height: '100dvh',
           display: 'flex',
           overflow: 'hidden',

@@ -49,7 +49,7 @@ export default function BirthdayWidget({ data, loading }: BirthdayWidgetProps) {
   if (loading) {
     return (
       <div style={{ ...card, height: 64 }} className="animate-pulse">
-        <div style={{ background: '#e8e4de', borderRadius: 4, height: 14, width: '60%' }} />
+        <div style={{ background: 'var(--family-surface3)', borderRadius: 4, height: 14, width: '60%' }} />
       </div>
     );
   }
@@ -77,7 +77,7 @@ export default function BirthdayWidget({ data, loading }: BirthdayWidgetProps) {
       {data.today && (
         <div className="flex items-center gap-2">
           <i className="ti ti-gift" style={{ fontSize: 20, color: '#ec4899' }} aria-hidden="true" />
-          <p className="font-sans font-medium" style={{ fontSize: 16, color: '#1a1814', margin: 0 }}>
+          <p className="font-sans font-medium" style={{ fontSize: 16, color: 'var(--family-text)', margin: 0 }}>
             Heute: {ageLabel(data.today.name, data.today.age)}
           </p>
         </div>
@@ -85,7 +85,7 @@ export default function BirthdayWidget({ data, loading }: BirthdayWidgetProps) {
       {data.upcoming.length > 0 && (
         <p
           className="text-[12px] font-sans truncate"
-          style={{ color: '#a09d99', margin: data.today ? '4px 0 0' : 0 }}
+          style={{ color: 'var(--family-text3)', margin: data.today ? '4px 0 0' : 0 }}
         >
           {upcomingLine}
           {extraCount > 0 ? ` · +${extraCount} weitere` : ''}

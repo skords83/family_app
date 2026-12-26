@@ -1,4 +1,5 @@
 'use client';
+import ParentOverview from '@/components/ParentOverview';
 import { Practice } from '@/components/Practice';
 import { BonusTasks } from '@/components/BonusTasks';
 import { FamilyShop } from '@/components/FamilyShop';
@@ -128,12 +129,12 @@ function WeekStreak({
                   (isToday && allDone) || pastAllDone ? color
                   : isToday ? `${color}30`
                   : pastPartial ? `${color}60`
-                  : isPast ? '#e8e4de'
-                  : '#f0ede8',
+                  : isPast ? 'var(--family-surface3)'
+                  : 'var(--family-surface2)',
                 color:
                   (isToday && allDone) || pastAllDone || pastPartial ? '#fff'
                   : isToday ? color
-                  : '#a09d99',
+                  : 'var(--family-text3)',
                 border: isToday ? `1.5px solid ${color}` : 'none',
               }}
             >
@@ -182,6 +183,7 @@ function User({userId}: {userId:string}) {
   const [tasks, setTasks] = useState<TaskInstance[]>([]);
   const [weekData, setWeekData] = useState<Record<string, { done: number; total: number }>>({});
   const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [calendarAvailable, setCalendarAvailable] = useState(false);
   const [rewards, setRewards] = useState<Reward[]>([]);
   const [claims, setClaims] = useState<UserClaim[]>([]);
   const [loading, setLoading] = useState(true);
@@ -236,9 +238,10 @@ function User({userId}: {userId:string}) {
     const update = async () => {
       await Promise.allSettled([
         fetchUser(),
-        fetch(`${API_BASE}/api/widgets/calendar`).then(r => r.json()).then(data => {
-          if (data.events) setEvents(data.events);
-        }),
+        fetch(`${API_BASE}/api/widgets/calendar`).then(r => { if (!r.ok) throw Error(); return r.json(); }).then(data => {
+          if (Array.isArray(data.events)) { setEvents(data.events); setCalendarAvailable(!data.stale && !data.degraded); }
+          else setCalendarAvailable(false);
+        }).catch(() => setCalendarAvailable(false)),
       ]);
       setLoading(false);
     };
@@ -336,14 +339,14 @@ function User({userId}: {userId:string}) {
 
   if (loading) return (
     <div className="p-8 flex items-center justify-center" style={{ minHeight: '60vh' }}>
-      <div className="text-sm font-sans" style={{ color: '#a09d99' }}>Lade...</div>
+      <div className="text-sm font-sans" style={{ color: 'var(--family-text3)' }}>Lade...</div>
     </div>
   );
 
   if (!user) return (
     <div className="p-8 flex flex-col items-center justify-center gap-4" style={{ minHeight: '60vh' }}>
-      <p className="font-sans" style={{ color: '#a09d99' }}>Nutzer nicht gefunden</p>
-      <button onClick={() => router.back()} className="text-sm font-sans px-4 py-2 rounded-xl" style={{ background: '#f0ede8', color: '#6b6760' }}>Zurück</button>
+      <p className="font-sans" style={{ color: 'var(--family-text3)' }}>Nutzer nicht gefunden</p>
+      <button onClick={() => router.back()} className="text-sm font-sans px-4 py-2 rounded-xl" style={{ background: 'var(--family-surface2)', color: 'var(--family-text2)' }}>Zurück</button>
     </div>
   );
 
@@ -391,7 +394,7 @@ function User({userId}: {userId:string}) {
     .filter(e => {
       const cal = e.calendarName?.toLowerCase() ?? '';
       const name = user.name.toLowerCase();
-      const isOwn = cal.includes(name) || name.includes(cal);
+      const isOwn = (user.role !== 'parent' || !!cal) && (cal.includes(name) || name.includes(cal));
       const isShared = SHARED_CALENDARS.some(s => cal.includes(s));
       return isOwn || isShared;
     })
@@ -420,12 +423,12 @@ function User({userId}: {userId:string}) {
     (t.date < board.today || (t.date === board.today && !isTaskLocked(t) && !isTaskExpired(t))));
 
   return (
-    <div className="p-4" style={{ minHeight: '100vh', background: '#f5f2ee' }}>
+    <div className="p-4" style={{ minHeight: '100vh', background: 'var(--family-bg)' }}>
 
       {/* Notification */}
       {notification && (
         <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 rounded-2xl px-6 py-3 text-sm font-sans font-semibold text-white shadow-xl"
-          style={{ background: notification.ok ? '#5cb85c' : '#e85d3a' }}>
+          style={{ background: notification.ok ? '#326344' : '#a44032' }}>
           {notification.text}
         </div>
       )}
@@ -445,12 +448,12 @@ function User({userId}: {userId:string}) {
       )}
 
       {/* Back */}
-      <button onClick={() => { sessionStorage.removeItem('nfc_unlocked_for'); router.back(); }} className="flex items-center gap-2 text-sm font-sans mb-3 transition-opacity hover:opacity-70" style={{ color: '#a09d99' }}>
+      <button onClick={() => { sessionStorage.removeItem('nfc_unlocked_for'); router.back(); }} className="flex items-center gap-2 text-sm font-sans mb-3 transition-opacity hover:opacity-70" style={{ color: 'var(--family-text3)' }}>
         <i className="ti ti-arrow-left" style={{ fontSize: 16 }} /> Zurück
       </button>
 
       {/* Profile hero */}
-      <div className="rounded-2xl p-5 mb-4 flex items-center gap-5" style={{ background: '#fff', border: '0.5px solid rgba(0,0,0,0.07)' }}>
+      <div className="rounded-2xl p-5 mb-4 flex items-center gap-5" style={{ background: 'var(--family-surface)', border: '0.5px solid var(--family-line)' }}>
         <div className="relative flex-shrink-0">
           {user.photo ? (
             <img src={user.photo} alt={user.name} className="rounded-full object-cover block" style={{ width: 72, height: 72, border: `3px solid ${user.color}` }} />
@@ -460,33 +463,35 @@ function User({userId}: {userId:string}) {
             </div>
           )}
           {/* SVG progress ring */}
-          <svg width="84" height="84" viewBox="0 0 84 84" className="absolute" style={{ top: -6, left: -6, pointerEvents: 'none', transform: 'rotate(-90deg)' }}>
+          {user.role !== 'parent' && <svg width="84" height="84" viewBox="0 0 84 84" className="absolute" style={{ top: -6, left: -6, pointerEvents: 'none', transform: 'rotate(-90deg)' }}>
             <circle cx="42" cy="42" r="39" fill="none" stroke="rgba(0,0,0,0.06)" strokeWidth="3" />
             <circle cx="42" cy="42" r="39" fill="none" stroke={user.color} strokeWidth="3"
               strokeDasharray={`${(pct / 100) * 2 * Math.PI * 39} ${2 * Math.PI * 39}`}
               strokeLinecap="round" />
-          </svg>
+          </svg>}
         </div>
         <div className="flex-1">
-          <h1 className="text-2xl font-[Georgia] tracking-tight" style={{ color: '#1a1814' }}>{user.name}</h1>
-          <span className="inline-block text-xs font-sans font-medium rounded-full px-2.5 py-0.5 mt-1" style={{ background: 'rgba(0,0,0,0.05)', color: '#6b6760' }}>
+          <h1 className="text-2xl font-[Georgia] tracking-tight" style={{ color: 'var(--family-text)' }}>{user.name}</h1>
+          <span className="inline-block text-xs font-sans font-medium rounded-full px-2.5 py-0.5 mt-1" style={{ background: 'rgba(0,0,0,0.05)', color: 'var(--family-text2)' }}>
             {user.role === 'parent' ? 'Elternteil' : 'Kind'}
           </span>
           <div className="flex items-center gap-3 mt-3">
             {board.legacyRewards && <div className="rounded-xl px-3 py-1.5 text-sm font-sans font-semibold flex items-center gap-1.5" style={{ background: `${user.color}18`, color: user.color }}>
               <i className="ti ti-star" style={{ fontSize: 12, color: '#c9a020' }} aria-hidden="true" /> {user.points} Punkte
             </div>}
-            <div className="text-sm font-sans" style={{ color: '#a09d99' }}>
+            <div className="text-sm font-sans" style={{ color: 'var(--family-text3)' }}>
               {!board.error && total > 0 && <>{completed}/{total} erledigt · {pct}%</>}
             </div>
           </div>
           {total > 0 && (
-            <div className="mt-3 h-1.5 rounded-full overflow-hidden" style={{ background: '#f0ede8' }}>
+            <div className="mt-3 h-1.5 rounded-full overflow-hidden" style={{ background: 'var(--family-surface2)' }}>
               <div className="h-full rounded-full transition-all duration-700" style={{ width: `${pct}%`, background: user.color }} />
             </div>
           )}
         </div>
       </div>
+
+      {user.role === 'parent' && <ParentOverview events={userEvents} calendarAvailable={calendarAvailable} board={board} />}
 
       {/* Two columns only where the task list keeps ~800px (1280 kitchen display and up).
           Below, tasks use the full width and points/rewards follow underneath. */}
@@ -508,15 +513,15 @@ function User({userId}: {userId:string}) {
           {board.legacyTasks && <>
           {isNfcUnlocked && !isParentNfcUnlocked && <DonetickPilot key={userId} profile={userId} scanRevision={scanRevision} />}
           {/* Aufgaben */}
-          <div className="rounded-2xl p-5" style={{ background: '#fff', border: '0.5px solid rgba(0,0,0,0.07)' }}>
-            <p className="text-[10px] font-sans font-semibold uppercase tracking-wider mb-3" style={{ color: '#a09d99' }}>
+          <div className="rounded-2xl p-5" style={{ background: 'var(--family-surface)', border: '0.5px solid var(--family-line)' }}>
+            <p className="text-[10px] font-sans font-semibold uppercase tracking-wider mb-3" style={{ color: 'var(--family-text3)' }}>
               <i className="ti ti-checks" style={{ fontSize: 13, verticalAlign: -1, marginRight: 4 }} />
               Aufgaben heute ({tasks.length})
             </p>
 
             {tasks.length === 0 && (
-              <div className="text-center py-8 rounded-xl" style={{ background: '#f7f4f0' }}>
-                <p className="text-sm font-sans" style={{ color: '#a09d99' }}>Keine Aufgaben heute 🎉</p>
+              <div className="text-center py-8 rounded-xl" style={{ background: 'var(--family-surface2)' }}>
+                <p className="text-sm font-sans" style={{ color: 'var(--family-text3)' }}>Keine Aufgaben heute 🎉</p>
               </div>
             )}
 
@@ -533,15 +538,15 @@ function User({userId}: {userId:string}) {
                     return (
                       <button key={t.id} onClick={() => handleComplete(t.id)}
                         className="w-full flex items-center gap-3 rounded-xl px-4 py-3 text-left transition-all active:scale-[0.98]"
-                        style={{ background: '#fff7ed', border: '0.5px solid #fb923c40' }}>
+                        style={{ background: 'var(--family-warm)', border: '0.5px solid #fb923c40' }}>
                         <div className="w-6 h-6 rounded-full border-2 flex-shrink-0 flex items-center justify-center" style={{ borderColor: '#f97316' }}>
-                          <i className="ti ti-clock-off" style={{ fontSize: 11, color: '#f97316' }} />
+                          <i className="ti ti-clock-off" style={{ fontSize: 11, color: 'var(--family-warning-text)' }} />
                         </div>
                         <div className="flex-1 min-w-0">
-                          <p className="text-sm font-sans font-medium line-clamp-2" style={{ color: '#1a1814' }}>{t.title}</p>
-                          <p className="text-[10px] font-sans" style={{ color: '#f97316' }}>Abgelaufen · bis {t.due_time} Uhr · als Elternteil bestätigen</p>
+                          <p className="text-sm font-sans font-medium line-clamp-2" style={{ color: 'var(--family-text)' }}>{t.title}</p>
+                          <p className="text-[10px] font-sans" style={{ color: 'var(--family-warning-text)' }}>Abgelaufen · bis {t.due_time} Uhr · als Elternteil bestätigen</p>
                         </div>
-                        <span className="text-xs font-sans font-semibold flex items-center gap-1 flex-shrink-0" style={{ color: '#f97316' }}>
+                        <span className="text-xs font-sans font-semibold flex items-center gap-1 flex-shrink-0" style={{ color: 'var(--family-warning-text)' }}>
                           <i className="ti ti-star" style={{ fontSize: 9, color: '#c9a020' }} /> +{t.points}
                         </span>
                       </button>
@@ -550,15 +555,15 @@ function User({userId}: {userId:string}) {
                   return (
                     <div key={t.id}
                       className="flex items-center gap-3 rounded-xl px-4 py-3"
-                      style={{ background: '#f7f4f0', border: '0.5px solid rgba(0,0,0,0.07)', opacity: 0.4 }}>
+                      style={{ background: 'var(--family-surface2)', border: '0.5px solid var(--family-line)', opacity: 0.4 }}>
                       <div className="w-6 h-6 rounded-full border-2 flex-shrink-0 flex items-center justify-center" style={{ borderColor: 'rgba(0,0,0,0.2)' }}>
-                        <i className="ti ti-clock-off" style={{ fontSize: 11, color: '#6b6760' }} />
+                        <i className="ti ti-clock-off" style={{ fontSize: 11, color: 'var(--family-text2)' }} />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-sans font-medium line-clamp-2" style={{ color: '#6b6760' }}>{t.title}</p>
-                        <p className="text-[10px] font-sans" style={{ color: '#a09d99' }}>Abgelaufen · bis {t.due_time} Uhr</p>
+                        <p className="text-sm font-sans font-medium line-clamp-2" style={{ color: 'var(--family-text2)' }}>{t.title}</p>
+                        <p className="text-[10px] font-sans" style={{ color: 'var(--family-text3)' }}>Abgelaufen · bis {t.due_time} Uhr</p>
                       </div>
-                      <span className="text-xs font-sans font-semibold flex items-center gap-1 flex-shrink-0" style={{ color: '#a09d99' }}>
+                      <span className="text-xs font-sans font-semibold flex items-center gap-1 flex-shrink-0" style={{ color: 'var(--family-text3)' }}>
                         <i className="ti ti-star" style={{ fontSize: 9, color: '#c9a020' }} /> +{t.points}
                       </span>
                     </div>
@@ -569,16 +574,16 @@ function User({userId}: {userId:string}) {
                   return (
                     <div key={t.id}
                       className="flex items-center gap-3 rounded-xl px-4 py-3"
-                      style={{ background: '#f7f4f0', border: '0.5px solid rgba(0,0,0,0.07)', opacity: 0.5 }}>
+                      style={{ background: 'var(--family-surface2)', border: '0.5px solid var(--family-line)', opacity: 0.5 }}>
                       <div className="w-6 h-6 rounded-full border-2 flex-shrink-0 flex items-center justify-center" style={{ borderColor: `${user.color}60` }}>
                         <i className="ti ti-lock" style={{ fontSize: 11, color: `${user.color}80` }} />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-sans font-medium line-clamp-2" style={{ color: '#6b6760' }}>{t.title}</p>
-                        <p className="text-[10px] font-sans flex items-center gap-1.5" style={{ color: '#a09d99' }}>
+                        <p className="text-sm font-sans font-medium line-clamp-2" style={{ color: 'var(--family-text2)' }}>{t.title}</p>
+                        <p className="text-[10px] font-sans flex items-center gap-1.5" style={{ color: 'var(--family-text3)' }}>
                           ab {t.available_from} Uhr
                           {deadlineLabel && (
-                            <span className="inline-flex items-center gap-0.5" style={{ color: '#c2410c' }}>
+                            <span className="inline-flex items-center gap-0.5" style={{ color: 'var(--family-warning-text)' }}>
                               <i className="ti ti-clock-exclamation" style={{ fontSize: 10 }} />{deadlineLabel}
                             </span>
                           )}
@@ -595,20 +600,20 @@ function User({userId}: {userId:string}) {
                   <button key={t.id} onClick={() => handleComplete(t.id)}
                     disabled={!isNfcUnlocked}
                     className="w-full flex items-center gap-3 rounded-xl px-4 py-3 text-left transition-all active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed"
-                    style={{ background: '#f7f4f0', border: '0.5px solid rgba(0,0,0,0.07)' }}>
+                    style={{ background: 'var(--family-surface2)', border: '0.5px solid var(--family-line)' }}>
                     <div className="w-6 h-6 rounded-full border-2 flex-shrink-0" style={{ borderColor: user.color }} />
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-1.5">
-                        <p className="text-sm font-sans font-medium line-clamp-2" style={{ color: '#1a1814' }}>{t.title}</p>
+                        <p className="text-sm font-sans font-medium line-clamp-2" style={{ color: 'var(--family-text)' }}>{t.title}</p>
                         {t.requires_approval && (
-                          <i className="ti ti-eye" style={{ fontSize: 13, color: '#a09d99', flexShrink: 0 }} title="Wird geprüft" />
+                          <i className="ti ti-eye" style={{ fontSize: 13, color: 'var(--family-text3)', flexShrink: 0 }} title="Wird geprüft" />
                         )}
                       </div>
                       {(timeLabel || deadlineLabel) && (
-                        <p className="text-[10px] font-sans flex items-center gap-1.5 mt-0.5" style={{ color: '#a09d99' }}>
+                        <p className="text-[10px] font-sans flex items-center gap-1.5 mt-0.5" style={{ color: 'var(--family-text3)' }}>
                           {timeLabel}
                           {deadlineLabel && (
-                            <span className="inline-flex items-center gap-0.5" style={{ color: '#c2410c' }}>
+                            <span className="inline-flex items-center gap-0.5" style={{ color: 'var(--family-warning-text)' }}>
                               <i className="ti ti-clock-exclamation" style={{ fontSize: 10 }} />{deadlineLabel}
                             </span>
                           )}
@@ -626,16 +631,16 @@ function User({userId}: {userId:string}) {
               {pendingApproval.map(t => (
                 <div key={t.id}
                   className="flex items-center gap-3 rounded-xl px-4 py-3"
-                  style={{ background: '#fffbeb', border: '0.5px solid #fbbf2440' }}>
+                  style={{ background: 'var(--family-warm)', border: '0.5px solid #fbbf2440' }}>
                   <div className="w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0"
-                    style={{ background: '#fef3c7', border: '2px solid #f59e0b' }}>
-                    <i className="ti ti-clock" style={{ fontSize: 12, color: '#f59e0b' }} />
+                    style={{ background: 'var(--family-warm-strong)', border: '2px solid #f59e0b' }}>
+                    <i className="ti ti-clock" style={{ fontSize: 12, color: 'var(--family-warning-text)' }} />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-sans font-medium line-clamp-2" style={{ color: '#1a1814' }}>{t.title}</p>
-                    <p className="text-xs font-sans mt-0.5" style={{ color: '#f59e0b' }}>Wartet auf Bestätigung</p>
+                    <p className="text-sm font-sans font-medium line-clamp-2" style={{ color: 'var(--family-text)' }}>{t.title}</p>
+                    <p className="text-xs font-sans mt-0.5" style={{ color: 'var(--family-warning-text)' }}>Wartet auf Bestätigung</p>
                   </div>
-                  <span className="text-xs font-sans font-semibold flex items-center gap-1 flex-shrink-0" style={{ color: '#f59e0b' }}>
+                  <span className="text-xs font-sans font-semibold flex items-center gap-1 flex-shrink-0" style={{ color: 'var(--family-warning-text)' }}>
                     <i className="ti ti-star" style={{ fontSize: 9, color: '#c9a020' }} /> +{t.points}
                   </span>
                 </div>
@@ -645,12 +650,12 @@ function User({userId}: {userId:string}) {
               {doneTasks.map(t => (
                 <div key={t.id}
                   className="flex items-center gap-3 rounded-xl px-4 py-3 opacity-60"
-                  style={{ background: '#f0fdf4', border: '0.5px solid #86efac40' }}>
-                  <div className="w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0" style={{ background: '#dcfce7' }}>
-                    <i className="ti ti-check" style={{ fontSize: 14, color: '#16a34a' }} />
+                  style={{ background: 'var(--family-good)', border: '0.5px solid #86efac40' }}>
+                  <div className="w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0" style={{ background: 'var(--family-good-strong)' }}>
+                    <i className="ti ti-check" style={{ fontSize: 14, color: 'var(--family-success-text)' }} />
                   </div>
-                  <p className="flex-1 text-sm font-sans line-clamp-1 line-through" style={{ color: '#6b6760' }}>{t.title}</p>
-                  <span className="text-xs font-sans font-semibold flex items-center gap-1 flex-shrink-0" style={{ color: '#16a34a' }}>
+                  <p className="flex-1 text-sm font-sans line-clamp-1 line-through" style={{ color: 'var(--family-text2)' }}>{t.title}</p>
+                  <span className="text-xs font-sans font-semibold flex items-center gap-1 flex-shrink-0" style={{ color: 'var(--family-success-text)' }}>
                     <i className="ti ti-star" style={{ fontSize: 9, color: '#c9a020' }} /> +{t.points}
                   </span>
                 </div>
@@ -660,16 +665,16 @@ function User({userId}: {userId:string}) {
 
           </>}
           {/* Kalender */}
-          {Object.keys(eventsByDate).length > 0 && (
-            <div className="rounded-2xl p-5" style={{ background: '#fff', border: '0.5px solid rgba(0,0,0,0.07)' }}>
-              <p className="text-[10px] font-sans font-semibold uppercase tracking-wider mb-3" style={{ color: '#a09d99' }}>
+          {user.role !== 'parent' && Object.keys(eventsByDate).length > 0 && (
+            <div className="rounded-2xl p-5" style={{ background: 'var(--family-surface)', border: '0.5px solid var(--family-line)' }}>
+              <p className="text-[10px] font-sans font-semibold uppercase tracking-wider mb-3" style={{ color: 'var(--family-text3)' }}>
                 <i className="ti ti-calendar" style={{ fontSize: 13, verticalAlign: -1, marginRight: 4 }} />
                 Termine
               </p>
               <div className="space-y-4">
                 {Object.entries(eventsByDate).sort(([a], [b]) => a.localeCompare(b)).map(([date, evs]) => (
                   <div key={date}>
-                    <p className="text-[10px] font-sans font-semibold uppercase tracking-wider mb-2" style={{ color: '#c09d99' }}>
+                    <p className="text-[10px] font-sans font-semibold uppercase tracking-wider mb-2" style={{ color: 'var(--family-text3)' }}>
                       {formatDateLabel(date)}
                     </p>
                     <div className="space-y-1.5">
@@ -679,7 +684,7 @@ function User({userId}: {userId:string}) {
                           <span className="text-xs font-sans font-medium flex-shrink-0" style={{ color: ev.color ?? '#6366f1', minWidth: 48 }}>
                             {formatEventTime(ev)}
                           </span>
-                          <p className="text-sm font-sans font-medium line-clamp-1" style={{ color: '#1a1814' }}>{ev.title}</p>
+                          <p className="text-sm font-sans font-medium line-clamp-1" style={{ color: 'var(--family-text)' }}>{ev.title}</p>
                         </div>
                       ))}
                     </div>
@@ -699,14 +704,14 @@ function User({userId}: {userId:string}) {
               shows the points; the card only stays when it adds the "still possible" note. */}
           <div
             className={'rounded-2xl p-5' + (board.enabled !== false || !tasks.length ? ' hidden min-[1200px]:block' : '')}
-            style={{ background: '#fff', border: '0.5px solid rgba(0,0,0,0.07)' }}
+            style={{ background: 'var(--family-surface)', border: '0.5px solid var(--family-line)' }}
           >
-            <p className="text-[10px] font-sans font-semibold uppercase tracking-wider mb-2" style={{ color: '#a09d99' }}>
+            <p className="text-[10px] font-sans font-semibold uppercase tracking-wider mb-2" style={{ color: 'var(--family-text3)' }}>
               <i className="ti ti-star" style={{ fontSize: 13, color: '#c9a020', verticalAlign: -1, marginRight: 4 }} />
               Punkte
             </p>
             <p className="text-4xl font-[Georgia]" style={{ color: user.color }}>{user.points}</p>
-            <p className="text-xs font-sans mt-1" style={{ color: '#a09d99' }}>
+            <p className="text-xs font-sans mt-1" style={{ color: 'var(--family-text3)' }}>
               {board.enabled !== false ? null : openTasks.length > 0 ? (
                 <>Noch {openTasks.reduce((s, t) => s + t.points, 0)} Punkte heute möglich</>
               ) : tasks.length > 0 ? (
@@ -717,8 +722,8 @@ function User({userId}: {userId:string}) {
 
           {board.legacyTasks && <>
           {/* Streak */}
-          <div className="rounded-2xl p-5" style={{ background: '#fff', border: '0.5px solid rgba(0,0,0,0.07)' }}>
-            <p className="text-[10px] font-sans font-semibold uppercase tracking-wider mb-3" style={{ color: '#a09d99' }}>
+          <div className="rounded-2xl p-5" style={{ background: 'var(--family-surface)', border: '0.5px solid var(--family-line)' }}>
+            <p className="text-[10px] font-sans font-semibold uppercase tracking-wider mb-3" style={{ color: 'var(--family-text3)' }}>
               <i className="ti ti-flame" style={{ fontSize: 13, verticalAlign: -1, marginRight: 4 }} />
               Diese Woche
             </p>
@@ -727,15 +732,15 @@ function User({userId}: {userId:string}) {
 
           </>}
           {/* Belohnungen */}
-          <div className="rounded-2xl p-5" style={{ background: '#fff', border: '0.5px solid rgba(0,0,0,0.07)' }}>
-            <p className="text-[10px] font-sans font-semibold uppercase tracking-wider mb-3" style={{ color: '#a09d99' }}>
+          <div className="rounded-2xl p-5" style={{ background: 'var(--family-surface)', border: '0.5px solid var(--family-line)' }}>
+            <p className="text-[10px] font-sans font-semibold uppercase tracking-wider mb-3" style={{ color: 'var(--family-text3)' }}>
               <i className="ti ti-gift" style={{ fontSize: 13, verticalAlign: -1, marginRight: 4 }} />
               Belohnungen
             </p>
 
             {rewards.length === 0 && pendingClaims.length === 0 && (
-              <div className="text-center py-8 rounded-xl" style={{ background: '#f7f4f0' }}>
-                <p className="text-sm font-sans" style={{ color: '#a09d99' }}>Keine Belohnungen verfügbar</p>
+              <div className="text-center py-8 rounded-xl" style={{ background: 'var(--family-surface2)' }}>
+                <p className="text-sm font-sans" style={{ color: 'var(--family-text3)' }}>Keine Belohnungen verfügbar</p>
               </div>
             )}
 
@@ -744,13 +749,13 @@ function User({userId}: {userId:string}) {
               {/* Rejected today — show briefly so child knows */}
               {rejectedToday.map(c => (
                 <div key={c.id} className="flex items-center gap-3 rounded-xl px-4 py-3"
-                  style={{ background: '#fff1f1', border: '0.5px solid #fca5a540' }}>
-                  <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: '#fee2e2' }}>
-                    <i className="ti ti-x" style={{ fontSize: 18, color: '#dc2626' }} />
+                  style={{ background: 'var(--family-bad)', border: '0.5px solid #fca5a540' }}>
+                  <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'var(--family-bad-strong)' }}>
+                    <i className="ti ti-x" style={{ fontSize: 18, color: 'var(--family-danger)' }} />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-sans font-medium line-clamp-1" style={{ color: '#7f1d1d' }}>{c.reward_title}</p>
-                    <p className="text-xs font-sans mt-0.5" style={{ color: '#ef4444' }}>
+                    <p className="text-sm font-sans font-medium line-clamp-1" style={{ color: 'var(--family-danger)' }}>{c.reward_title}</p>
+                    <p className="text-xs font-sans mt-0.5" style={{ color: 'var(--family-danger)' }}>
                       Abgelehnt · {c.points_cost} Pkt. zurückgebucht
                     </p>
                   </div>
@@ -760,13 +765,13 @@ function User({userId}: {userId:string}) {
               {/* Pending claims — waiting for parent */}
               {pendingClaims.map(c => (
                 <div key={c.id} className="flex items-center gap-3 rounded-xl px-4 py-3"
-                  style={{ background: '#fffbeb', border: '0.5px solid #fbbf2440' }}>
-                  <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: '#fef3c7' }}>
-                    <i className="ti ti-clock" style={{ fontSize: 18, color: '#f59e0b' }} />
+                  style={{ background: 'var(--family-warm)', border: '0.5px solid #fbbf2440' }}>
+                  <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'var(--family-warm-strong)' }}>
+                    <i className="ti ti-clock" style={{ fontSize: 18, color: 'var(--family-warning-text)' }} />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-sans font-medium line-clamp-1" style={{ color: '#1a1814' }}>{c.reward_title}</p>
-                    <p className="text-xs font-sans mt-0.5" style={{ color: '#f59e0b' }}>Wartet auf Eltern · {c.points_cost} Pkt.</p>
+                    <p className="text-sm font-sans font-medium line-clamp-1" style={{ color: 'var(--family-text)' }}>{c.reward_title}</p>
+                    <p className="text-xs font-sans mt-0.5" style={{ color: 'var(--family-warning-text)' }}>Wartet auf Eltern · {c.points_cost} Pkt.</p>
                   </div>
                 </div>
               ))}
@@ -776,34 +781,34 @@ function User({userId}: {userId:string}) {
                 <button key={r.id} onClick={() => handleClaim(r.id)}
                   disabled={!isNfcUnlocked}
                   className="w-full flex items-center gap-3 rounded-xl px-4 py-3 text-left transition-all active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed"
-                  style={{ background: '#f2fbf2', border: '0.5px solid #5cb85c30' }}>
-                  <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: '#dcfce7' }}>
-                    <i className="ti ti-gift" style={{ fontSize: 20, color: '#16a34a' }} />
+                  style={{ background: 'var(--family-good)', border: '0.5px solid #5cb85c30' }}>
+                  <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'var(--family-good-strong)' }}>
+                    <i className="ti ti-gift" style={{ fontSize: 20, color: 'var(--family-success-text)' }} />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-sans font-medium truncate" style={{ color: '#1a1814' }}>{r.title}</p>
+                    <p className="text-sm font-sans font-medium truncate" style={{ color: 'var(--family-text)' }}>{r.title}</p>
                     <p className="text-xs font-sans mt-0.5 flex items-center gap-1" style={{ color: '#5cb85c' }}>
                       <i className="ti ti-star" style={{ fontSize: 9, color: '#c9a020' }} aria-hidden="true" /> {r.effective_cost ?? r.points_cost} Punkte · du hast genug!
                     </p>
                   </div>
-                  <span className="text-xs font-sans rounded-full px-3 py-1 font-medium flex-shrink-0" style={{ background: '#bbf7d0', color: '#15803d' }}>Einlösen</span>
+                  <span className="text-xs font-sans rounded-full px-3 py-1 font-medium flex-shrink-0" style={{ background: 'var(--family-good-strong)', color: 'var(--family-success-text)' }}>Einlösen</span>
                 </button>
               ))}
 
               {/* Unaffordable rewards */}
               {unaffordable.map(r => (
                 <div key={r.id} className="flex items-center gap-3 rounded-xl px-4 py-3"
-                  style={{ background: '#f7f4f0', border: '0.5px solid rgba(0,0,0,0.07)', opacity: 0.6 }}>
-                  <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: '#f0ede8' }}>
-                    <i className="ti ti-lock" style={{ fontSize: 18, color: '#a09d99' }} />
+                  style={{ background: 'var(--family-surface2)', border: '0.5px solid var(--family-line)', opacity: 0.6 }}>
+                  <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'var(--family-surface2)' }}>
+                    <i className="ti ti-lock" style={{ fontSize: 18, color: 'var(--family-text3)' }} />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-sans font-medium truncate" style={{ color: '#1a1814' }}>{r.title}</p>
-                    <p className="text-xs font-sans mt-0.5" style={{ color: '#a09d99' }}>
+                    <p className="text-sm font-sans font-medium truncate" style={{ color: 'var(--family-text)' }}>{r.title}</p>
+                    <p className="text-xs font-sans mt-0.5" style={{ color: 'var(--family-text3)' }}>
                       Noch {(r.effective_cost ?? r.points_cost) - user.points} Punkte fehlen
                     </p>
                   </div>
-                  <span className="text-xs font-sans font-semibold flex-shrink-0 flex items-center gap-1" style={{ color: '#a09d99' }}>
+                  <span className="text-xs font-sans font-semibold flex-shrink-0 flex items-center gap-1" style={{ color: 'var(--family-text3)' }}>
                     <i className="ti ti-star" style={{ fontSize: 9, color: '#c9a020' }} /> {r.effective_cost ?? r.points_cost}
                   </span>
                 </div>

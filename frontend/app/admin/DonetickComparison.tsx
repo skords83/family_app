@@ -38,7 +38,7 @@ type Report = {
   unlinked: number;
 };
 type Props = { daily?: boolean; authFetch: (url: string, init?: RequestInit) => Promise<Response> };
-const card = 'rounded-2xl border border-stone-200 p-4 space-y-3';
+const card = 'rounded-2xl border border-family-border p-4 space-y-3';
 const dayLabel = (day: string) => day.split('-').reverse().join('.');
 
 export default function DonetickComparison({ authFetch, daily }: Props) {
@@ -107,7 +107,7 @@ export default function DonetickComparison({ authFetch, daily }: Props) {
         {report && (
           <>
             {report.error && (
-              <p role="alert" className="rounded-lg p-2 bg-amber-100 text-amber-950">
+              <p role="alert" className="rounded-lg p-2 bg-family-warm text-family-warning">
                 Letzter Abruf fehlgeschlagen. Die Daten sind veraltet. {report.error}
               </p>
             )}
@@ -171,7 +171,7 @@ export default function DonetickComparison({ authFetch, daily }: Props) {
                 rows={4}
                 value={mapping || ''}
                 onFocus={(e) => e.target.select()}
-                className="w-full font-mono p-2 text-xs bg-white text-stone-900 rounded border"
+                className="w-full font-mono p-2 text-xs bg-family-surface text-stone-900 rounded border"
               />
               {report.children.map((c) => (
                 <p className="break-all" key={c.id}>
@@ -185,7 +185,7 @@ export default function DonetickComparison({ authFetch, daily }: Props) {
             <label className="flex items-center justify-between flex-wrap gap-2">
               <strong>Aktive Aufgaben ({tasks.length})</strong>
               <select
-                className="rounded-lg border p-2 max-w-full bg-white text-stone-900"
+                className="rounded-lg border p-2 max-w-full bg-family-surface text-stone-900"
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
               >
@@ -290,7 +290,7 @@ function HistoryPreview({ authFetch }: Props) {
               </div>
             ))}
             {state.review > 0 && (
-              <p role="alert" className="bg-amber-100 text-amber-950 p-2 rounded-lg">
+              <p role="alert" className="bg-family-warm text-family-warning p-2 rounded-lg">
                 Unklare Einträge im abgerufenen Verlauf ohne Punktewertung: {state.review}
               </p>
             )}

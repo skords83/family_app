@@ -86,7 +86,7 @@ export default function HeatingPage() {
       </div>
       <main className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 pb-6">
         {message && (
-          <p role="alert" className="mb-3 rounded-xl px-4 py-3 bg-amber-100 text-amber-950">
+          <p role="alert" className="mb-3 rounded-xl px-4 py-3 bg-family-warm text-family-warning">
             {message}
           </p>
         )}

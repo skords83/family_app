@@ -37,7 +37,7 @@ export function Coins({ amount, goal = amount }: { amount: number; goal?: number
   return (
     <span aria-hidden="true" className="flex flex-wrap items-center gap-1">
       {compact && amount >= 10 && (
-        <span className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-2 py-1 text-sm font-bold text-amber-900">
+        <span className="inline-flex items-center gap-1 rounded-lg bg-family-warm px-2 py-1 text-sm font-bold text-family-warning">
           {Math.floor(amount / 10)} × 10 <Coin />
         </span>
       )}
@@ -62,9 +62,9 @@ export function CoinPicker({
   onChange: (n: number) => void;
 }) {
   const button =
-    'w-12 h-12 shrink-0 rounded-xl bg-emerald-800 text-white text-3xl font-semibold disabled:bg-stone-200 disabled:text-stone-500';
+    'w-12 h-12 shrink-0 rounded-xl bg-emerald-800 text-white text-3xl font-semibold disabled:bg-family-surface3 disabled:text-family-text3';
   return (
-    <div className="space-y-2 bg-amber-50 rounded-xl p-3">
+    <div className="space-y-2 bg-family-warm rounded-xl p-3">
       <div className="flex justify-between items-center gap-2">
         <button
           type="button"

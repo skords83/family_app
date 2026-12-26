@@ -44,13 +44,13 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? '';
 
 function getWeatherIcon(code: number): { icon: string; color: string } {
   if (code === 0) return { icon: 'ti-sun', color: '#e0a020' };
-  if (code <= 3) return { icon: 'ti-cloud', color: '#6b6760' };
-  if (code <= 48) return { icon: 'ti-cloud-fog', color: '#a09d99' };
+  if (code <= 3) return { icon: 'ti-cloud', color: 'var(--family-text2)' };
+  if (code <= 48) return { icon: 'ti-cloud-fog', color: 'var(--family-text3)' };
   if (code <= 67) return { icon: 'ti-cloud-rain', color: '#378ADD' };
   if (code <= 77) return { icon: 'ti-snowflake', color: '#93c5fd' };
   if (code <= 82) return { icon: 'ti-cloud-rain', color: '#378ADD' };
   if (code <= 99) return { icon: 'ti-cloud-storm', color: '#378ADD' };
-  return { icon: 'ti-temperature', color: '#a09d99' };
+  return { icon: 'ti-temperature', color: 'var(--family-text3)' };
 }
 
 function getWeatherDesc(code: number): string {
@@ -119,8 +119,8 @@ function tempBarColor(max: number): string {
 }
 
 const card: CSSProperties = {
-  background: '#fff',
-  border: '0.5px solid rgba(0,0,0,0.07)',
+  background: 'var(--family-surface)',
+  border: '0.5px solid var(--family-line)',
   borderRadius: 16,
   padding: 20,
 };
@@ -129,12 +129,12 @@ function StatCell({ icon, label, value, valueColor }: { icon: string; label: str
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-        <i className={`ti ${icon}`} style={{ fontSize: 13, color: '#a09d99' }} aria-hidden="true" />
-        <span className="font-sans" style={{ fontSize: 10, color: '#a09d99', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+        <i className={`ti ${icon}`} style={{ fontSize: 13, color: 'var(--family-text3)' }} aria-hidden="true" />
+        <span className="font-sans" style={{ fontSize: 10, color: 'var(--family-text3)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
           {label}
         </span>
       </div>
-      <span className="font-sans" style={{ fontSize: 17, fontWeight: 600, color: valueColor ?? '#1a1814' }}>
+      <span className="font-sans" style={{ fontSize: 17, fontWeight: 600, color: valueColor ?? 'var(--family-text)' }}>
         {value}
       </span>
     </div>
@@ -160,16 +160,16 @@ function TodayBlock({ data, todayDaily }: { data: WeatherData; todayDaily?: Weat
 
       {/* Temperatur + Beschreibung */}
       <div style={{ marginBottom: 6 }}>
-        <span style={{ fontSize: 60, fontWeight: 700, color: '#1a1814', fontFamily: 'Georgia, serif', lineHeight: 1 }}>
+        <span style={{ fontSize: 60, fontWeight: 700, color: 'var(--family-text)', fontFamily: 'Georgia, serif', lineHeight: 1 }}>
           {Math.round(data.temperature)}°
         </span>
       </div>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, marginBottom: 20 }}>
-        <span className="font-sans" style={{ fontSize: 18, color: '#6b6760' }}>
+        <span className="font-sans" style={{ fontSize: 18, color: 'var(--family-text2)' }}>
           {getWeatherDesc(data.weathercode)}
         </span>
         {todayDaily && (
-          <span className="font-sans" style={{ fontSize: 14, color: '#a09d99' }}>
+          <span className="font-sans" style={{ fontSize: 14, color: 'var(--family-text3)' }}>
             {Math.round(todayDaily.temperatureMax)}° / {Math.round(todayDaily.temperatureMin)}° heute
           </span>
         )}
@@ -178,7 +178,7 @@ function TodayBlock({ data, todayDaily }: { data: WeatherData; todayDaily?: Weat
       {/* Stats – 2 Zeilen à 3 Werte */}
       <div style={{
         display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '14px 0',
-        paddingTop: 18, borderTop: '0.5px solid rgba(0,0,0,0.09)',
+        paddingTop: 18, borderTop: '0.5px solid var(--family-line)',
       }}>
         <StatCell icon="ti-temperature" label="Gefühlt" value={`${Math.round(data.apparentTemperature)}°`} />
         <StatCell icon="ti-droplet" label="Regen" value={`${Math.round(data.precipitationProbability)}%`} />
@@ -211,7 +211,7 @@ function HourlyTimeline({ hourly }: { hourly: WeatherHourly[] }) {
 
   return (
     <div style={{ ...card, flexShrink: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-      <h2 className="font-sans" style={{ fontSize: 10, fontWeight: 600, color: '#a09d99', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 10, flexShrink: 0 }}>
+      <h2 className="font-sans" style={{ fontSize: 10, fontWeight: 600, color: 'var(--family-text3)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 10, flexShrink: 0 }}>
         Nächste 12 Stunden
       </h2>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: 5 }}>
@@ -232,9 +232,9 @@ function HourlyTimeline({ hourly }: { hourly: WeatherHourly[] }) {
                 border: isNewDay ? '0.5px solid rgba(55,138,221,0.2)' : 'none',
                 borderRadius: 10, padding: '8px 4px', width: '100%',
               }}>
-                <span className="font-sans" style={{ fontSize: 10, color: '#a09d99' }}>{h.time.slice(11, 16)}</span>
+                <span className="font-sans" style={{ fontSize: 10, color: 'var(--family-text3)' }}>{h.time.slice(11, 16)}</span>
                 <i className={`ti ${getWeatherIcon(h.weathercode).icon}`} aria-hidden="true" style={{ fontSize: 22, lineHeight: 1, color: getWeatherIcon(h.weathercode).color }} />
-                <span className="font-sans" style={{ fontSize: 14, fontWeight: 600, color: '#1a1814' }}>{Math.round(h.temperature)}°</span>
+                <span className="font-sans" style={{ fontSize: 14, fontWeight: 600, color: 'var(--family-text)' }}>{Math.round(h.temperature)}°</span>
                 {h.precipitationProbability > 0
                   ? <span className="font-sans" style={{ fontSize: 10, color: '#378ADD' }}>
                       <i className="ti ti-droplet" style={{ fontSize: 8 }} aria-hidden="true" /> {Math.round(h.precipitationProbability)}%
@@ -258,7 +258,7 @@ function TempBar({ min, max, globalMin, globalMax }: { min: number; max: number;
 
   return (
     <div style={{ flex: 1, display: 'flex', alignItems: 'center', padding: '0 10px' }}>
-      <div style={{ width: '100%', height: 7, background: 'rgba(0,0,0,0.07)', borderRadius: 4, position: 'relative' }}>
+      <div style={{ width: '100%', height: 7, background: 'var(--family-line)', borderRadius: 4, position: 'relative' }}>
         <div style={{
           position: 'absolute',
           left: `${leftPct}%`,
@@ -279,7 +279,7 @@ function WeekForecast({ daily }: { daily: WeatherDaily[] }) {
 
   return (
     <div style={{ ...card, display: 'flex', flexDirection: 'column', height: '100%', boxSizing: 'border-box' }}>
-      <h2 className="font-sans" style={{ fontSize: 10, fontWeight: 600, color: '#a09d99', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 6, flexShrink: 0 }}>
+      <h2 className="font-sans" style={{ fontSize: 10, fontWeight: 600, color: 'var(--family-text3)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 6, flexShrink: 0 }}>
         7-Tage-Vorschau
       </h2>
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
@@ -300,28 +300,28 @@ function WeekForecast({ daily }: { daily: WeatherDaily[] }) {
               }}
             >
               <div>
-                <div className="font-sans" style={{ fontSize: isToday ? 14 : 13, fontWeight: isToday ? 700 : 400, color: '#1a1814' }}>
+                <div className="font-sans" style={{ fontSize: isToday ? 14 : 13, fontWeight: isToday ? 700 : 400, color: 'var(--family-text)' }}>
                   {isToday ? 'Heute' : formatDayName(day.date).slice(0, 2)}
                 </div>
-                <div className="font-sans" style={{ fontSize: 10, color: '#a09d99' }}>{formatShortDate(day.date)}</div>
+                <div className="font-sans" style={{ fontSize: 10, color: 'var(--family-text3)' }}>{formatShortDate(day.date)}</div>
               </div>
 
               <i className={`ti ${getWeatherIcon(day.weathercode).icon}`} aria-hidden="true" style={{ fontSize: 26, textAlign: 'center', lineHeight: 1, color: getWeatherIcon(day.weathercode).color }} />
 
-              <div className="font-sans" style={{ fontSize: 12, color: '#6b6760', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              <div className="font-sans" style={{ fontSize: 12, color: 'var(--family-text2)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 {getWeatherDesc(day.weathercode)}
               </div>
 
               <TempBar min={day.temperatureMin} max={day.temperatureMax} globalMin={globalMin} globalMax={globalMax} />
 
               <div className="font-sans" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                <span style={{ fontSize: 15, fontWeight: 700, color: '#1a1814' }}>{Math.round(day.temperatureMax)}°</span>
-                <span style={{ fontSize: 12, color: '#a09d99', marginLeft: 3 }}>{Math.round(day.temperatureMin)}°</span>
+                <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--family-text)' }}>{Math.round(day.temperatureMax)}°</span>
+                <span style={{ fontSize: 12, color: 'var(--family-text3)', marginLeft: 3 }}>{Math.round(day.temperatureMin)}°</span>
               </div>
 
               <div className="font-sans" style={{ display: 'flex', alignItems: 'center', gap: 2, justifyContent: 'flex-end' }}>
-                <i className="ti ti-droplet" style={{ fontSize: 11, color: rainHigh ? '#378ADD' : '#c0bcb8' }} aria-hidden="true" />
-                <span style={{ fontSize: 12, fontWeight: rainHigh ? 600 : 400, color: rainHigh ? '#378ADD' : '#a09d99' }}>
+                <i className="ti ti-droplet" style={{ fontSize: 11, color: rainHigh ? '#378ADD' : 'var(--family-text3)' }} aria-hidden="true" />
+                <span style={{ fontSize: 12, fontWeight: rainHigh ? 600 : 400, color: rainHigh ? '#378ADD' : 'var(--family-text3)' }}>
                   {Math.round(day.precipitationProbabilityMax)}%
                 </span>
               </div>
@@ -375,7 +375,7 @@ export default function WeatherPage() {
         </div>
         <div className="flex items-center gap-2">
           {fetchedAt && (
-            <span className="font-sans" style={{ fontSize: 11, color: '#a09d99' }}>
+            <span className="font-sans" style={{ fontSize: 11, color: 'var(--family-text3)' }}>
               {new Date(fetchedAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr
             </span>
           )}
@@ -385,7 +385,7 @@ export default function WeatherPage() {
             style={{ width: 36, height: 36, background: 'var(--family-surface)', border: '0.5px solid var(--family-border)' }}
             aria-label="Aktualisieren"
           >
-            <i className="ti ti-refresh" style={{ fontSize: 16, color: '#6b6760' }} aria-hidden="true" />
+            <i className="ti ti-refresh" style={{ fontSize: 16, color: 'var(--family-text2)' }} aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -401,14 +401,14 @@ export default function WeatherPage() {
         {loading ? (
           <>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div className="animate-pulse" style={{ ...card, height: 180, background: '#e8e4de' }} />
-              <div className="animate-pulse" style={{ ...card, flex: 1, background: '#e8e4de' }} />
+              <div className="animate-pulse" style={{ ...card, height: 180, background: 'var(--family-surface3)' }} />
+              <div className="animate-pulse" style={{ ...card, flex: 1, background: 'var(--family-surface3)' }} />
             </div>
-            <div className="animate-pulse" style={{ ...card, background: '#e8e4de' }} />
+            <div className="animate-pulse" style={{ ...card, background: 'var(--family-surface3)' }} />
           </>
         ) : !data ? (
           <div style={{ gridColumn: '1 / -1', ...card, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <p className="font-sans" style={{ color: '#a09d99' }}>Wetterdaten nicht verfügbar</p>
+            <p className="font-sans" style={{ color: 'var(--family-text3)' }}>Wetterdaten nicht verfügbar</p>
           </div>
         ) : (
           <>

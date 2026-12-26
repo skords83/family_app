@@ -270,7 +270,7 @@ export default function ShoppingPage() {
       <div className="px-6 pb-6 max-w-3xl">
       {/* Aktionsleiste */}
       <div className="flex items-center justify-between mb-4">
-        <p className="text-sm font-sans" style={{ color: '#a09d99' }}>
+        <p className="text-sm font-sans" style={{ color: 'var(--family-text3)' }}>
           {pending.length} Artikel offen
           {done.length > 0 && ` · ${done.length} erledigt`}
         </p>
@@ -279,7 +279,7 @@ export default function ShoppingPage() {
             onClick={refreshNoriish}
             title="Norish-Liste neu laden"
             className="w-8 h-8 rounded-lg flex items-center justify-center transition-all hover:bg-black/5"
-            style={{ color: noriishError ? '#e85d3a' : '#a09d99', border: '0.5px solid rgba(0,0,0,0.1)' }}
+            style={{ color: noriishError ? 'var(--family-danger)' : 'var(--family-text3)', border: '0.5px solid var(--family-line)' }}
           >
             <i className="ti ti-refresh" style={{ fontSize: 15 }} />
           </button>
@@ -287,7 +287,7 @@ export default function ShoppingPage() {
             <button
               onClick={clearDone}
               className="text-xs font-sans px-3 py-1.5 rounded-lg transition-all hover:bg-black/5"
-              style={{ color: '#a09d99', border: '0.5px solid rgba(0,0,0,0.1)' }}
+              style={{ color: 'var(--family-text3)', border: '0.5px solid var(--family-line)' }}
             >
               Erledigte löschen
             </button>
@@ -299,10 +299,10 @@ export default function ShoppingPage() {
       {noriishError && (
         <div
           className="mb-4 rounded-xl px-4 py-3 flex items-center gap-3"
-          style={{ background: '#fff5f3', border: '0.5px solid #e85d3a30' }}
+          style={{ background: 'var(--family-bad)', border: '0.5px solid var(--family-danger)' }}
         >
-          <i className="ti ti-alert-circle" style={{ fontSize: 15, color: '#e85d3a' }} />
-          <span className="text-xs font-sans" style={{ color: '#e85d3a' }}>
+          <i className="ti ti-alert-circle" style={{ fontSize: 15, color: 'var(--family-danger)' }} />
+          <span className="text-xs font-sans" style={{ color: 'var(--family-danger)' }}>
             Norish konnte nicht erreicht werden. Manuelle Items sind weiterhin verfügbar.
           </span>
         </div>
@@ -311,7 +311,7 @@ export default function ShoppingPage() {
       {/* Add item */}
       <div
         className="rounded-2xl p-4 mb-6"
-        style={{ background: '#fff', border: '0.5px solid rgba(0,0,0,0.07)' }}
+        style={{ background: 'var(--family-surface)', border: '0.5px solid var(--family-line)' }}
       >
         <div className="flex gap-3">
           <input
@@ -321,14 +321,14 @@ export default function ShoppingPage() {
             onKeyDown={e => e.key === 'Enter' && addItem()}
             placeholder="Produkt hinzufügen..."
             className="flex-1 text-sm font-sans outline-none bg-transparent"
-            style={{ color: '#1a1814' }}
+            style={{ color: 'var(--family-text)' }}
           />
           {!sendToNoriish && (
             <select
               value={category}
               onChange={e => setCategory(e.target.value)}
               className="text-xs font-sans outline-none rounded-lg px-2 py-1"
-              style={{ background: '#f0ede8', color: '#6b6760', border: 'none' }}
+              style={{ background: 'var(--family-surface2)', color: 'var(--family-text2)', border: 'none' }}
             >
               {CATEGORIES.map(c => (
                 <option key={c} value={c}>{c}</option>
@@ -339,7 +339,7 @@ export default function ShoppingPage() {
             onClick={addItem}
             disabled={addingToNoriish}
             className="px-4 py-2 rounded-xl text-sm font-sans font-medium text-white transition-all active:scale-95 disabled:opacity-60"
-            style={{ background: '#e85d3a' }}
+            style={{ background: 'var(--family-accent)' }}
           >
             {addingToNoriish ? '…' : '+ Hinzufügen'}
           </button>
@@ -350,14 +350,14 @@ export default function ShoppingPage() {
           <button
             onClick={() => setSendToNoriish(v => !v)}
             className="w-8 h-4 rounded-full relative transition-all flex-shrink-0"
-            style={{ background: sendToNoriish ? '#e85d3a' : 'rgba(0,0,0,0.12)' }}
+            style={{ background: sendToNoriish ? 'var(--family-accent)' : 'rgba(0,0,0,0.12)' }}
           >
             <span
-              className="absolute top-0.5 w-3 h-3 rounded-full bg-white transition-all"
+              className="absolute top-0.5 w-3 h-3 rounded-full bg-family-surface transition-all"
               style={{ left: sendToNoriish ? '18px' : '2px' }}
             />
           </button>
-          <span className="text-xs font-sans" style={{ color: '#6b6760' }}>
+          <span className="text-xs font-sans" style={{ color: 'var(--family-text2)' }}>
             Direkt zu Norish hinzufügen
           </span>
         </div>
@@ -367,16 +367,16 @@ export default function ShoppingPage() {
       {loading ? (
         <div className="space-y-2">
           {[0, 1, 2].map(i => (
-            <div key={i} className="h-12 rounded-xl animate-pulse" style={{ background: '#e8e4de' }} />
+            <div key={i} className="h-12 rounded-xl animate-pulse" style={{ background: 'var(--family-surface3)' }} />
           ))}
         </div>
       ) : items.length === 0 ? (
         <div
           className="rounded-2xl p-10 text-center"
-          style={{ background: '#fff', border: '0.5px solid rgba(0,0,0,0.07)' }}
+          style={{ background: 'var(--family-surface)', border: '0.5px solid var(--family-line)' }}
         >
           <div className="text-4xl mb-3">🛒</div>
-          <p className="text-sm font-sans" style={{ color: '#a09d99' }}>Liste ist leer</p>
+          <p className="text-sm font-sans" style={{ color: 'var(--family-text3)' }}>Liste ist leer</p>
         </div>
       ) : (
         <div className="space-y-4">
@@ -388,22 +388,22 @@ export default function ShoppingPage() {
               <div
                 key={cat}
                 className="rounded-2xl overflow-hidden"
-                style={{ background: '#fff', border: '0.5px solid rgba(0,0,0,0.07)' }}
+                style={{ background: 'var(--family-surface)', border: '0.5px solid var(--family-line)' }}
               >
                 {/* Kategorie-Header */}
                 <div
                   className="px-5 py-2.5 flex items-center gap-2"
                   style={{
-                    borderBottom: '0.5px solid rgba(0,0,0,0.07)',
-                    background: isNorish ? '#fff5f3' : '#fafaf9',
+                    borderBottom: '0.5px solid var(--family-line)',
+                    background: 'var(--family-surface2)',
                   }}
                 >
                   {isNorish && (
-                    <i className="ti ti-plug" style={{ fontSize: 12, color: '#e85d3a' }} />
+                    <i className="ti ti-plug" style={{ fontSize: 12, color: 'var(--family-danger)' }} />
                   )}
                   <span
                     className="text-xs font-sans font-semibold uppercase tracking-wider"
-                    style={{ color: isNorish ? '#e85d3a' : '#a09d99' }}
+                    style={{ color: isNorish ? 'var(--family-accent-text)' : 'var(--family-text3)' }}
                   >
                     {cat}
                   </span>
@@ -426,8 +426,8 @@ export default function ShoppingPage() {
                         disabled={isPending}
                         className="w-5 h-5 rounded flex items-center justify-center flex-shrink-0 transition-all"
                         style={{
-                          border: item.done ? 'none' : '1.5px solid rgba(0,0,0,0.2)',
-                          background: item.done ? '#e85d3a' : 'transparent',
+                          border: item.done ? 'none' : '1.5px solid var(--family-control)',
+                          background: item.done ? 'var(--family-accent)' : 'transparent',
                           opacity: isPending ? 0.4 : 1,
                         }}
                       >
@@ -439,7 +439,7 @@ export default function ShoppingPage() {
                       <span
                         className="flex-1 text-sm font-sans"
                         style={{
-                          color: '#1a1814',
+                          color: 'var(--family-text)',
                           textDecoration: item.done ? 'line-through' : 'none',
                         }}
                       >
@@ -450,7 +450,7 @@ export default function ShoppingPage() {
                         onClick={() => remove(item.id)}
                         disabled={isPending}
                         className="w-7 h-7 rounded-lg flex items-center justify-center opacity-0 hover:opacity-100 transition-all"
-                        style={{ color: '#a09d99' }}
+                        style={{ color: 'var(--family-text3)' }}
                       >
                         <i className="ti ti-x" style={{ fontSize: 14 }} />
                       </button>

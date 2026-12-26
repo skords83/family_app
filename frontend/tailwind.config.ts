@@ -10,20 +10,28 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        // Family light theme
-        'family-bg':       '#f5f2ee',
-        'family-surface':  '#ffffff',
-        'family-surface2': '#f0ede8',
-        'family-surface3': '#e8e4de',
-        'family-text':     '#1a1814',
-        'family-text2':    '#6b6760',
-        'family-text3':    '#a09d99',
-        'family-accent':   '#e85d3a',
-        'family-sidebar':  '#1e1b18',
+        // Shared natural palette (light and dark)
+        'family-bg':       'var(--family-bg)',
+        'family-surface':  'var(--family-surface)',
+        'family-surface2': 'var(--family-surface2)',
+        'family-surface3': 'var(--family-surface3)',
+        'family-text':     'var(--family-text)',
+        'family-text2':    'var(--family-text2)',
+        'family-text3':    'var(--family-text3)',
+        'family-accent':   'var(--family-accent)',
+        'family-sidebar':  'var(--family-sidebar)',
+        'family-border': 'var(--family-border)',
+        'family-border-ui': 'var(--family-border-ui)',
+        'family-success': 'var(--family-success-text)',
+        'family-warning': 'var(--family-warning-text)',
+        'family-danger': 'var(--family-danger)',
+        'family-warm': 'var(--family-warm)',
+        'family-good': 'var(--family-good)',
+        'family-bad': 'var(--family-bad)',
         // Legacy
-        background: '#f5f2ee',
-        surface: '#ffffff',
-        'surface-2': '#f0ede8',
+        background: 'var(--family-bg)',
+        surface: 'var(--family-surface)',
+        'surface-2': 'var(--family-surface2)',
       },
       animation: {
         'bounce-once': 'bounce 0.5s ease-in-out 1',

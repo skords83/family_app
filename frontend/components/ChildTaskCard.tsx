@@ -127,15 +127,15 @@ export function ChildTaskCard({
                 .join(' · ');
   const tone =
     state === 'check'
-      ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+      ? 'bg-family-good border-emerald-200 text-family-success'
       : state === 'wait' || state === 'help'
-        ? 'bg-amber-50 border-amber-200 text-amber-900'
+        ? 'bg-family-warm border-amber-200 text-family-warning'
         : state === 'scan'
           ? 'bg-sky-50 border-sky-200 text-sky-900'
-          : 'bg-stone-50 border-stone-200 text-stone-600';
+          : 'bg-family-surface2 border-family-border text-family-text2';
   return (
     <div className={'flex items-center gap-2 sm:gap-3 rounded-2xl border p-2 sm:p-3 ' + tone}>
-      <span className="grid place-items-center shrink-0 rounded-xl bg-white w-12 h-12 sm:w-14 sm:h-14">
+      <span className="grid place-items-center shrink-0 rounded-xl bg-family-surface w-12 h-12 sm:w-14 sm:h-14">
         <TaskIcon title={task.title} size={40} />
       </span>
       <div className="flex-1 min-w-0 [overflow-wrap:anywhere]">

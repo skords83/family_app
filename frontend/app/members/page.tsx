@@ -124,11 +124,11 @@ export default function MembersPage() {
       <div className="px-6 pb-6">
       {/* Aktionsleiste */}
       <div className="flex items-center justify-between mb-4">
-        <p className="text-sm font-sans" style={{ color: '#a09d99' }}>{users.length} Mitglieder</p>
+        <p className="text-sm font-sans" style={{ color: 'var(--family-text3)' }}>{users.length} Mitglieder</p>
         <button
           onClick={openAdd}
           className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-sans font-medium text-white transition-all active:scale-95"
-          style={{ background: '#e85d3a' }}
+          style={{ background: 'var(--family-accent)' }}
         >
           <i className="ti ti-plus" style={{ fontSize: 14 }} /> Hinzufügen
         </button>
@@ -136,48 +136,48 @@ export default function MembersPage() {
 
       {loading ? (
         <div className="grid grid-cols-3 gap-4">
-          {[0,1,2].map(i => <div key={i} className="h-48 rounded-2xl animate-pulse" style={{ background: '#e8e4de' }} />)}
+          {[0,1,2].map(i => <div key={i} className="h-48 rounded-2xl animate-pulse" style={{ background: 'var(--family-surface3)' }} />)}
         </div>
       ) : (
         <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}>
           {users.map(u => {
             const pct = u.tasks_total ? Math.round((u.tasks_done ?? 0) / u.tasks_total * 100) : 0;
             return (
-              <div key={u.id} className="rounded-2xl p-5 flex flex-col gap-4" style={{ background: '#fff', border: '0.5px solid rgba(0,0,0,0.07)' }}>
+              <div key={u.id} className="rounded-2xl p-5 flex flex-col gap-4" style={{ background: 'var(--family-surface)', border: '0.5px solid var(--family-line)' }}>
                 {/* Top */}
                 <div className="flex items-center gap-3">
                   <AvatarButton user={u} size="sm" onClick={() => openEdit(u)} />
                   <div className="flex-1 min-w-0">
                     <div className="font-semibold font-sans text-sm" style={{ color: u.color }}>{u.name}</div>
-                    <div className="text-xs font-sans" style={{ color: '#a09d99' }}>
+                    <div className="text-xs font-sans" style={{ color: 'var(--family-text3)' }}>
                       {u.role === 'parent' ? 'Elternteil' : 'Kind'}
                     </div>
                   </div>
-                  <button onClick={() => openEdit(u)} className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-black/5 transition-all" style={{ color: '#a09d99' }}>
+                  <button onClick={() => openEdit(u)} className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-black/5 transition-all" style={{ color: 'var(--family-text3)' }}>
                     <i className="ti ti-edit" style={{ fontSize: 14 }} />
                   </button>
                 </div>
 
                 {/* Stats */}
                 <div className="grid grid-cols-2 gap-2">
-                  <div className="rounded-xl px-3 py-2.5 text-center" style={{ background: '#f5f2ee' }}>
+                  <div className="rounded-xl px-3 py-2.5 text-center" style={{ background: 'var(--family-bg)' }}>
                     <div className="text-lg font-sans font-semibold flex items-center justify-center gap-1" style={{ color: u.color }}>
                       <i className="ti ti-star" style={{ fontSize: 13, color: '#c9a020' }} aria-hidden="true" /> {u.points}
                     </div>
-                    <div className="text-[10px] font-sans" style={{ color: '#a09d99' }}>Punkte</div>
+                    <div className="text-[10px] font-sans" style={{ color: 'var(--family-text3)' }}>Punkte</div>
                   </div>
-                  <div className="rounded-xl px-3 py-2.5 text-center" style={{ background: '#f5f2ee' }}>
-                    <div className="text-lg font-sans font-semibold" style={{ color: '#1a1814' }}>{u.tasks_done ?? 0}/{u.tasks_total ?? 0}</div>
-                    <div className="text-[10px] font-sans" style={{ color: '#a09d99' }}>Aufgaben</div>
+                  <div className="rounded-xl px-3 py-2.5 text-center" style={{ background: 'var(--family-bg)' }}>
+                    <div className="text-lg font-sans font-semibold" style={{ color: 'var(--family-text)' }}>{u.tasks_done ?? 0}/{u.tasks_total ?? 0}</div>
+                    <div className="text-[10px] font-sans" style={{ color: 'var(--family-text3)' }}>Aufgaben</div>
                   </div>
                 </div>
 
                 {/* Progress */}
                 <div>
-                  <div className="flex justify-between text-[11px] font-sans mb-1" style={{ color: '#a09d99' }}>
+                  <div className="flex justify-between text-[11px] font-sans mb-1" style={{ color: 'var(--family-text3)' }}>
                     <span>Fortschritt heute</span><span>{pct}%</span>
                   </div>
-                  <div className="h-2 rounded-full overflow-hidden" style={{ background: '#f0ede8' }}>
+                  <div className="h-2 rounded-full overflow-hidden" style={{ background: 'var(--family-surface2)' }}>
                     <div className="h-full rounded-full transition-all duration-500" style={{ width: `${pct}%`, background: u.color }} />
                   </div>
                 </div>
@@ -202,8 +202,8 @@ export default function MembersPage() {
           style={{ background: 'rgba(0,0,0,0.35)' }}
           onClick={e => { if (e.target === e.currentTarget) setShowAdd(false); }}
         >
-          <div className="rounded-2xl p-6 w-96 max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto shadow-xl" style={{ background: '#fff' }}>
-            <div className="text-base font-sans font-medium mb-5" style={{ color: '#1a1814' }}>
+          <div className="rounded-2xl p-6 w-96 max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto shadow-xl" style={{ background: 'var(--family-surface)' }}>
+            <div className="text-base font-sans font-medium mb-5" style={{ color: 'var(--family-text)' }}>
               {editUser ? 'Mitglied bearbeiten' : 'Mitglied hinzufügen'}
             </div>
 
@@ -224,12 +224,12 @@ export default function MembersPage() {
                 <button
                   onClick={() => fileRef.current?.click()}
                   className="text-sm font-sans px-3 py-1.5 rounded-lg transition-all hover:bg-black/5"
-                  style={{ border: '0.5px solid rgba(0,0,0,0.1)', color: '#6b6760' }}
+                  style={{ border: '0.5px solid var(--family-line)', color: 'var(--family-text2)' }}
                 >
                   Foto auswählen
                 </button>
                 {formPhoto && (
-                  <button onClick={() => setFormPhoto(null)} className="ml-2 text-xs font-sans" style={{ color: '#a09d99' }}>
+                  <button onClick={() => setFormPhoto(null)} className="ml-2 text-xs font-sans" style={{ color: 'var(--family-text3)' }}>
                     Entfernen
                   </button>
                 )}
@@ -238,20 +238,20 @@ export default function MembersPage() {
             </div>
 
             {/* Name */}
-            <label className="text-[11px] font-sans font-semibold uppercase tracking-wider block mb-1" style={{ color: '#a09d99' }}>Name</label>
+            <label className="text-[11px] font-sans font-semibold uppercase tracking-wider block mb-1" style={{ color: 'var(--family-text3)' }}>Name</label>
             <input
               autoFocus
               value={formName}
               onChange={e => setFormName(e.target.value)}
               className="w-full px-3 py-2.5 rounded-xl text-sm font-sans outline-none mb-4"
-              style={{ background: '#f0ede8', color: '#1a1814', border: '0.5px solid rgba(0,0,0,0.1)' }}
+              style={{ background: 'var(--family-surface2)', color: 'var(--family-text)', border: '0.5px solid var(--family-line)' }}
               placeholder="z.B. Lena"
             />
 
             {/* Emoji (if no photo) */}
             {!formPhoto && (
               <>
-                <label className="text-[11px] font-sans font-semibold uppercase tracking-wider block mb-1" style={{ color: '#a09d99' }}>Avatar</label>
+                <label className="text-[11px] font-sans font-semibold uppercase tracking-wider block mb-1" style={{ color: 'var(--family-text3)' }}>Avatar</label>
                 <div className="flex gap-2 mb-4 flex-wrap">
                   {EMOJIS.map(e => (
                     <button
@@ -259,7 +259,7 @@ export default function MembersPage() {
                       onClick={() => setFormEmoji(e)}
                       className="w-9 h-9 rounded-lg flex items-center justify-center text-xl transition-all"
                       style={{
-                        background: formEmoji === e ? `${formColor}22` : '#f0ede8',
+                        background: formEmoji === e ? `${formColor}22` : 'var(--family-surface2)',
                         border: formEmoji === e ? `1.5px solid ${formColor}` : '1.5px solid transparent',
                       }}
                     >
@@ -273,7 +273,7 @@ export default function MembersPage() {
             {/* Role */}
             {!editUser && (
               <>
-                <label className="text-[11px] font-sans font-semibold uppercase tracking-wider block mb-1" style={{ color: '#a09d99' }}>Rolle</label>
+                <label className="text-[11px] font-sans font-semibold uppercase tracking-wider block mb-1" style={{ color: 'var(--family-text3)' }}>Rolle</label>
                 <div className="flex gap-2 mb-4">
                   {(['child', 'parent'] as const).map(r => (
                     <button
@@ -281,8 +281,8 @@ export default function MembersPage() {
                       onClick={() => setFormRole(r)}
                       className="flex-1 py-2 rounded-xl text-sm font-sans transition-all"
                       style={{
-                        background: formRole === r ? formColor : '#f0ede8',
-                        color: formRole === r ? '#fff' : '#6b6760',
+                        background: formRole === r ? formColor : 'var(--family-surface2)',
+                        color: formRole === r ? '#fff' : 'var(--family-text2)',
                         border: `0.5px solid ${formRole === r ? formColor : 'transparent'}`,
                       }}
                     >
@@ -294,7 +294,7 @@ export default function MembersPage() {
             )}
 
             {/* Color */}
-            <label className="text-[11px] font-sans font-semibold uppercase tracking-wider block mb-2" style={{ color: '#a09d99' }}>Farbe</label>
+            <label className="text-[11px] font-sans font-semibold uppercase tracking-wider block mb-2" style={{ color: 'var(--family-text3)' }}>Farbe</label>
             <MemberColorPicker
               value={formColor}
               onChange={setFormColor}
@@ -309,7 +309,7 @@ export default function MembersPage() {
               <button
                 onClick={() => setShowAdd(false)}
                 className="flex-1 py-2.5 rounded-xl text-sm font-sans transition-all hover:bg-black/5"
-                style={{ border: '0.5px solid rgba(0,0,0,0.1)', color: '#6b6760' }}
+                style={{ border: '0.5px solid var(--family-line)', color: 'var(--family-text2)' }}
               >
                 Abbrechen
               </button>

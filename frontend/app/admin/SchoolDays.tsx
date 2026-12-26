@@ -70,7 +70,7 @@ export default function SchoolDays({
         <>
           <div className="my-3 flex flex-wrap gap-2 font-semibold">
             {['Heute', 'Morgen'].map((day, i) => (
-              <span key={day} className="rounded-lg px-3 py-2 bg-teal-50 text-teal-900">
+              <span key={day} className="rounded-lg px-3 py-2 bg-family-good text-family-success">
                 {day} · {(i ? data.tomorrowFree : data.free) ? 'schulfrei' : 'Schultag'}
               </span>
             ))}

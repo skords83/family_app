@@ -760,7 +760,7 @@ export default function AdminPage() {
     'w-full rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--family-accent)] border transition-colors';
   const inputStyle = {
     background: 'var(--family-surface2)',
-    borderColor: '#d8d4cf',
+    borderColor: 'var(--family-border-ui)',
     color: 'var(--family-text)',
   } as React.CSSProperties;
 
@@ -795,7 +795,7 @@ export default function AdminPage() {
             style={
               tab === t.id
                 ? { background: 'var(--family-accent)', color: '#fff', border: '1.5px solid transparent' }
-                : { background: 'var(--family-surface)', color: 'var(--family-text2)', border: '1.5px solid #d8d4cf' }
+                : { background: 'var(--family-surface)', color: 'var(--family-text2)', border: '1.5px solid var(--family-border-ui)' }
             }
           >
             <Icon name={t.icon} />
@@ -836,10 +836,10 @@ export default function AdminPage() {
             {/* Create task form */}
             <div
               className="rounded-2xl border p-4"
-              style={{ background: 'var(--family-surface)', borderColor: '#d8d4cf' }}
+              style={{ background: 'var(--family-surface)', borderColor: 'var(--family-border-ui)' }}
             >
               <h3 className="font-bold mb-4 flex items-center gap-2" style={{ color: 'var(--family-text)' }}>
-                <Icon name="plus" className="text-[var(--family-accent)]" />
+                <Icon name="plus" className="text-[var(--family-accent-text)]" />
                 Neue Aufgabe
               </h3>
               <form onSubmit={handleCreateTask} className="space-y-3">
@@ -880,8 +880,8 @@ export default function AdminPage() {
                       onClick={() => setNewTask({ ...newTask, icon: emoji })}
                       className="w-9 h-9 rounded-lg flex items-center justify-center transition-all active:scale-90 hover:scale-110"
                       style={{
-                        background: newTask.icon === emoji ? 'var(--family-accent)' + '22' : 'var(--family-surface2)',
-                        border: `1px solid ${newTask.icon === emoji ? 'var(--family-accent)' : '#d8d4cf'}`,
+                        background: newTask.icon === emoji ? 'color-mix(in srgb, var(--family-accent) 13%, var(--family-surface))' : 'var(--family-surface2)',
+                        border: `1px solid ${newTask.icon === emoji ? 'var(--family-accent)' : 'var(--family-border-ui)'}`,
                         fontSize: 18,
                       }}
                       title={`Icon: ${emoji}`}
@@ -938,7 +938,7 @@ export default function AdminPage() {
                             style={
                               selected
                                 ? { background: 'var(--family-accent)', color: '#fff', border: '2px solid var(--family-accent)' }
-                                : { background: 'var(--family-surface2)', color: 'var(--family-text2)', border: '2px solid #d8d4cf' }
+                                : { background: 'var(--family-surface2)', color: 'var(--family-text2)', border: '2px solid var(--family-border-ui)' }
                             }
                           >
                             {day.label}
@@ -953,9 +953,9 @@ export default function AdminPage() {
                 {newTask.recurrence === 'once' && (
                   <div
                     className="rounded-xl p-3 border-2 border-dashed"
-                    style={{ borderColor: 'var(--family-accent)', background: 'var(--family-accent)' + '08' }}
+                    style={{ borderColor: 'var(--family-accent)', background: 'color-mix(in srgb, var(--family-accent) 5%, var(--family-surface))' }}
                   >
-                    <label className="text-xs mb-1 block font-semibold" style={{ color: 'var(--family-accent)' }}>
+                    <label className="text-xs mb-1 block font-semibold" style={{ color: 'var(--family-accent-text)' }}>
                       <Icon name="calendar-event" />&nbsp;Fälligkeitsdatum&nbsp;
                       <span className="font-normal" style={{ color: 'var(--family-text3)' }}>
                         (leer = sofort heute)
@@ -976,12 +976,12 @@ export default function AdminPage() {
                   <div
                     className={newTask.recurrence === 'biweekly' ? 'rounded-xl p-3 border-2 border-dashed' : ''}
                     style={newTask.recurrence === 'biweekly'
-                      ? { borderColor: 'var(--family-accent)', background: 'var(--family-accent)' + '08' }
+                      ? { borderColor: 'var(--family-accent)', background: 'color-mix(in srgb, var(--family-accent) 5%, var(--family-surface))' }
                       : undefined
                     }
                   >
                     {newTask.recurrence === 'biweekly' && (
-                      <p className="text-xs mb-2 font-semibold" style={{ color: 'var(--family-accent)' }}>
+                      <p className="text-xs mb-2 font-semibold" style={{ color: 'var(--family-accent-text)' }}>
                         <Icon name="calendar-event" />&nbsp;Start-Anker — ab diesem Datum wird alle 14 Tage gerechnet
                       </p>
                     )}
@@ -989,7 +989,7 @@ export default function AdminPage() {
                       <div>
                         <label className="text-xs mb-1 block" style={{ color: 'var(--family-text2)' }}>
                           Gültig ab {newTask.recurrence === 'biweekly'
-                            ? <span style={{ color: 'var(--family-accent)' }}>(Pflicht)</span>
+                            ? <span style={{ color: 'var(--family-accent-text)' }}>(Pflicht)</span>
                             : <span style={{ color: 'var(--family-text3)' }}>(opt.)</span>}
                         </label>
                         <input
@@ -1044,7 +1044,7 @@ export default function AdminPage() {
                           style={
                             sel
                               ? { background: u.color + '22', borderColor: u.color, color: u.color }
-                              : { background: 'var(--family-surface2)', borderColor: '#d8d4cf', color: 'var(--family-text3)' }
+                              : { background: 'var(--family-surface2)', borderColor: 'var(--family-border-ui)', color: 'var(--family-text3)' }
                           }
                         >
                           {u.photo ? (
@@ -1064,8 +1064,8 @@ export default function AdminPage() {
                   <label
                     className="flex items-center gap-3 px-4 py-3 rounded-xl border cursor-pointer select-none transition-colors"
                     style={{
-                      background: newTask.rotation ? '#dbeafe' : 'var(--family-surface2)',
-                      borderColor: newTask.rotation ? '#3b82f6' : '#d8d4cf',
+                      background: newTask.rotation ? 'var(--family-info-strong)' : 'var(--family-surface2)',
+                      borderColor: newTask.rotation ? '#3b82f6' : 'var(--family-border-ui)',
                     }}
                   >
                     <input
@@ -1113,8 +1113,8 @@ export default function AdminPage() {
                           onClick={() => setNewTask({ ...newTask, category: c })}
                           className="px-2.5 py-1 rounded-lg text-xs transition-all active:scale-95"
                           style={{
-                            background: newTask.category === c ? 'var(--family-accent)' + '22' : 'var(--family-surface2)',
-                            border: `1px solid ${newTask.category === c ? 'var(--family-accent)' : '#d8d4cf'}`,
+                            background: newTask.category === c ? 'color-mix(in srgb, var(--family-accent) 13%, var(--family-surface))' : 'var(--family-surface2)',
+                            border: `1px solid ${newTask.category === c ? 'var(--family-accent)' : 'var(--family-border-ui)'}`,
                             color: newTask.category === c ? 'var(--family-accent)' : 'var(--family-text3)',
                           }}
                         >
@@ -1128,7 +1128,7 @@ export default function AdminPage() {
                 {/* ── Zeitfenster (Verfügbar ab / Verfügbar bis) ── */}
                 <div
                   className="rounded-xl p-3 space-y-3"
-                  style={{ background: 'var(--family-surface2)', border: '1px solid #d8d4cf' }}
+                  style={{ background: 'var(--family-surface2)', border: '1px solid var(--family-border-ui)' }}
                 >
                   <p className="text-xs font-semibold flex items-center gap-1.5" style={{ color: 'var(--family-text2)' }}>
                     <Icon name="clock-hour-4" />
@@ -1146,14 +1146,14 @@ export default function AdminPage() {
                         value={newTask.available_from}
                         onChange={(e) => setNewTask({ ...newTask, available_from: e.target.value })}
                         className={inputCls}
-                        style={{ ...inputStyle, flex: 1, background: '#fff' }}
+                        style={{ ...inputStyle, flex: 1, background: 'var(--family-surface)' }}
                       />
                       {newTask.available_from && (
                         <button
                           type="button"
                           onClick={() => setNewTask({ ...newTask, available_from: '' })}
                           className="px-3 py-2 rounded-lg text-xs"
-                          style={{ background: '#fff', color: 'var(--family-text3)', border: '1px solid #d8d4cf' }}
+                          style={{ background: 'var(--family-surface)', color: 'var(--family-text3)', border: '1px solid var(--family-border-ui)' }}
                         >
                           <Icon name="x" />
                         </button>
@@ -1171,8 +1171,8 @@ export default function AdminPage() {
                           onClick={() => setNewTask({ ...newTask, available_from: preset.value })}
                           className="px-2.5 py-1 rounded-lg text-xs transition-all active:scale-95"
                           style={{
-                            background: newTask.available_from === preset.value ? 'var(--family-accent)' + '22' : '#fff',
-                            border: `1px solid ${newTask.available_from === preset.value ? 'var(--family-accent)' : '#d8d4cf'}`,
+                            background: newTask.available_from === preset.value ? 'color-mix(in srgb, var(--family-accent) 13%, var(--family-surface))' : 'var(--family-surface)',
+                            border: `1px solid ${newTask.available_from === preset.value ? 'var(--family-accent)' : 'var(--family-border-ui)'}`,
                             color: newTask.available_from === preset.value ? 'var(--family-accent)' : 'var(--family-text3)',
                           }}
                         >
@@ -1196,14 +1196,14 @@ export default function AdminPage() {
                         value={newTask.due_time}
                         onChange={(e) => setNewTask({ ...newTask, due_time: e.target.value })}
                         className={inputCls}
-                        style={{ ...inputStyle, flex: 1, background: '#fff' }}
+                        style={{ ...inputStyle, flex: 1, background: 'var(--family-surface)' }}
                       />
                       {newTask.due_time && (
                         <button
                           type="button"
                           onClick={() => setNewTask({ ...newTask, due_time: '' })}
                           className="px-3 py-2 rounded-lg text-xs"
-                          style={{ background: '#fff', color: 'var(--family-text3)', border: '1px solid #d8d4cf' }}
+                          style={{ background: 'var(--family-surface)', color: 'var(--family-text3)', border: '1px solid var(--family-border-ui)' }}
                         >
                           <Icon name="x" />
                         </button>
@@ -1222,9 +1222,9 @@ export default function AdminPage() {
                           onClick={() => setNewTask({ ...newTask, due_time: preset.value })}
                           className="px-2.5 py-1 rounded-lg text-xs transition-all active:scale-95"
                           style={{
-                            background: newTask.due_time === preset.value ? '#fff0e6' : '#fff',
-                            border: `1px solid ${newTask.due_time === preset.value ? '#c2410c' : '#d8d4cf'}`,
-                            color: newTask.due_time === preset.value ? '#c2410c' : 'var(--family-text3)',
+                            background: newTask.due_time === preset.value ? 'var(--family-warm)' : 'var(--family-surface)',
+                            border: `1px solid ${newTask.due_time === preset.value ? '#c2410c' : 'var(--family-border-ui)'}`,
+                            color: newTask.due_time === preset.value ? 'var(--family-warning-text)' : 'var(--family-text3)',
                           }}
                         >
                           {preset.label}
@@ -1242,7 +1242,7 @@ export default function AdminPage() {
                   className="flex items-center gap-3 px-4 py-3 rounded-xl border cursor-pointer select-none transition-colors"
                   style={{
                     background: newTask.requires_approval ? '#fef3c722' : 'var(--family-surface2)',
-                    borderColor: newTask.requires_approval ? '#f0a500' : '#d8d4cf',
+                    borderColor: newTask.requires_approval ? '#f0a500' : 'var(--family-border-ui)',
                   }}
                 >
                   <input
@@ -1281,7 +1281,7 @@ export default function AdminPage() {
                   className="flex items-center gap-3 rounded-xl px-4 py-3 border transition-opacity"
                   style={{
                     background: 'var(--family-surface)',
-                    borderColor: '#d8d4cf',
+                    borderColor: 'var(--family-border-ui)',
                     opacity: template.active ? 1 : 0.45,
                   }}
                 >
@@ -1291,7 +1291,7 @@ export default function AdminPage() {
                   >
                     {template.icon
                       ? <span>{template.icon}</span>
-                      : <Icon name="checklist" className="text-[var(--family-accent)]" />
+                      : <Icon name="checklist" className="text-[var(--family-accent-text)]" />
                     }
                   </div>
                   <div className="flex-1 min-w-0">
@@ -1308,27 +1308,27 @@ export default function AdminPage() {
                     </p>
                     <div className="flex flex-wrap gap-1 mt-1">
                       {template.category && (
-                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-semibold" style={{ background: '#e0e7ff', color: '#3730a3' }}>
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-semibold" style={{ background: 'var(--family-purple)', color: '#3730a3' }}>
                           <Icon name="tag" />&nbsp;{template.category}
                         </span>
                       )}
                       {template.available_from && (
-                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-semibold" style={{ background: '#dcfce7', color: '#166534' }}>
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-semibold" style={{ background: 'var(--family-good-strong)', color: '#166534' }}>
                           <Icon name="clock" />&nbsp;ab {template.available_from}
                         </span>
                       )}
                       {template.due_time && (
-                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-semibold" style={{ background: '#fff0e6', color: '#c2410c' }}>
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-semibold" style={{ background: 'var(--family-warm)', color: 'var(--family-warning-text)' }}>
                           <Icon name="clock-exclamation" />&nbsp;bis {template.due_time}
                         </span>
                       )}
                       {template.rotation && (
-                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-semibold" style={{ background: '#dbeafe', color: '#1e40af' }}>
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-semibold" style={{ background: 'var(--family-info-strong)', color: '#1e40af' }}>
                           <Icon name="refresh" />&nbsp;Rotation
                         </span>
                       )}
                       {template.requires_approval && (
-                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-semibold" style={{ background: '#fef3c7', color: '#92400e' }}>
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-semibold" style={{ background: 'var(--family-warm-strong)', color: 'var(--family-warning-text)' }}>
                           ✓ Bestätigung nötig
                         </span>
                       )}
@@ -1338,7 +1338,7 @@ export default function AdminPage() {
                     <button
                       onClick={() => openEdit(template)}
                       className="min-h-[36px] w-9 flex items-center justify-center rounded-lg text-sm transition-colors active:scale-95"
-                      style={{ background: 'var(--family-surface2)', color: 'var(--family-text2)', border: '1px solid #d8d4cf' }}
+                      style={{ background: 'var(--family-surface2)', color: 'var(--family-text2)', border: '1px solid var(--family-border-ui)' }}
                       title="Bearbeiten"
                     >
                       <Icon name="pencil" />
@@ -1346,7 +1346,7 @@ export default function AdminPage() {
                     <button
                       onClick={() => handleDeleteTemplate(template)}
                       className="min-h-[36px] w-9 flex items-center justify-center rounded-lg text-sm transition-colors active:scale-95"
-                      style={{ background: '#fee2e2', color: '#dc2626' }}
+                      style={{ background: 'var(--family-bad-strong)', color: 'var(--family-danger)' }}
                       title="Löschen"
                     >
                       <Icon name="trash" />
@@ -1356,8 +1356,8 @@ export default function AdminPage() {
                       className="min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors active:scale-95"
                       style={
                         template.active
-                          ? { background: '#fef3c7', color: '#92400e' }
-                          : { background: '#dcfce7', color: '#16a34a' }
+                          ? { background: 'var(--family-warm-strong)', color: 'var(--family-warning-text)' }
+                          : { background: 'var(--family-good-strong)', color: 'var(--family-success-text)' }
                       }
                     >
                       {template.active ? 'Aktiv' : 'Inaktiv'}
@@ -1376,9 +1376,9 @@ export default function AdminPage() {
             {pendingClaims.length > 0 && (
               <div
                 className="rounded-2xl border p-4"
-                style={{ background: '#fffbeb', borderColor: '#fbbf24' }}
+                style={{ background: 'var(--family-warm)', borderColor: '#fbbf24' }}
               >
-                <h3 className="font-bold mb-3 flex items-center gap-2" style={{ color: '#92400e' }}>
+                <h3 className="font-bold mb-3 flex items-center gap-2" style={{ color: 'var(--family-warning-text)' }}>
                   <Icon name="clock" />
                   Wartend auf Genehmigung
                 </h3>
@@ -1389,7 +1389,7 @@ export default function AdminPage() {
                       <div
                         key={claim.id}
                         className="flex items-center gap-3 rounded-xl px-3 py-3 border"
-                        style={{ background: '#fef3c7', borderColor: '#fcd34d' }}
+                        style={{ background: 'var(--family-warm-strong)', borderColor: '#fcd34d' }}
                       >
                         {claimUser ? (
                           <UserAvatar user={claimUser} size={36} />
@@ -1406,7 +1406,7 @@ export default function AdminPage() {
                           <button
                             onClick={() => handleRejectClaim(claim.id)}
                             className="min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors active:scale-95 flex items-center gap-1"
-                            style={{ background: '#fee2e2', color: '#dc2626' }}
+                            style={{ background: 'var(--family-bad-strong)', color: 'var(--family-danger)' }}
                           >
                             <Icon name="x" />
                             Ablehnen
@@ -1430,10 +1430,10 @@ export default function AdminPage() {
             {/* Create reward form */}
             <div
               className="rounded-2xl border p-4"
-              style={{ background: 'var(--family-surface)', borderColor: '#d8d4cf' }}
+              style={{ background: 'var(--family-surface)', borderColor: 'var(--family-border-ui)' }}
             >
               <h3 className="font-bold mb-4 flex items-center gap-2" style={{ color: 'var(--family-text)' }}>
-                <Icon name="plus" className="text-[var(--family-accent)]" />
+                <Icon name="plus" className="text-[var(--family-accent-text)]" />
                 Neue Belohnung
               </h3>
               <form onSubmit={handleCreateReward} className="space-y-3">
@@ -1485,7 +1485,7 @@ export default function AdminPage() {
                           style={
                             sel
                               ? { background: u.color + '22', borderColor: u.color, color: u.color }
-                              : { background: 'var(--family-surface2)', borderColor: '#d8d4cf', color: 'var(--family-text3)' }
+                              : { background: 'var(--family-surface2)', borderColor: 'var(--family-border-ui)', color: 'var(--family-text3)' }
                           }
                         >
                           {u.photo ? (
@@ -1518,7 +1518,7 @@ export default function AdminPage() {
                   className="flex items-center gap-3 rounded-xl px-4 py-3 border transition-opacity"
                   style={{
                     background: 'var(--family-surface)',
-                    borderColor: '#d8d4cf',
+                    borderColor: 'var(--family-border-ui)',
                     opacity: reward.active ? 1 : 0.45,
                   }}
                 >
@@ -1526,7 +1526,7 @@ export default function AdminPage() {
                     className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
                     style={{ background: 'var(--family-surface2)' }}
                   >
-                    <Icon name="gift" className="text-[var(--family-accent)]" />
+                    <Icon name="gift" className="text-[var(--family-accent-text)]" />
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="font-semibold truncate" style={{ color: 'var(--family-text)' }}>{reward.title}</p>
@@ -1544,7 +1544,7 @@ export default function AdminPage() {
                     <button
                       onClick={() => openEditReward(reward)}
                       className="min-h-[36px] w-9 flex items-center justify-center rounded-lg text-sm transition-colors active:scale-95"
-                      style={{ background: 'var(--family-surface2)', color: 'var(--family-text2)', border: '1px solid #d8d4cf' }}
+                      style={{ background: 'var(--family-surface2)', color: 'var(--family-text2)', border: '1px solid var(--family-border-ui)' }}
                       title="Bearbeiten"
                     >
                       <Icon name="pencil" />
@@ -1552,7 +1552,7 @@ export default function AdminPage() {
                     <button
                       onClick={() => handleDeleteReward(reward)}
                       className="min-h-[36px] w-9 flex items-center justify-center rounded-lg text-sm transition-colors active:scale-95"
-                      style={{ background: '#fee2e2', color: '#dc2626' }}
+                      style={{ background: 'var(--family-bad-strong)', color: 'var(--family-danger)' }}
                       title="Löschen"
                     >
                       <Icon name="trash" />
@@ -1562,8 +1562,8 @@ export default function AdminPage() {
                       className="min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors active:scale-95"
                       style={
                         reward.active
-                          ? { background: '#fef3c7', color: '#92400e' }
-                          : { background: '#dcfce7', color: '#16a34a' }
+                          ? { background: 'var(--family-warm-strong)', color: 'var(--family-warning-text)' }
+                          : { background: 'var(--family-good-strong)', color: 'var(--family-success-text)' }
                       }
                     >
                       {reward.active ? 'Aktiv' : 'Inaktiv'}
@@ -1582,9 +1582,9 @@ export default function AdminPage() {
             {board.legacyRewards && pendingApprovals.length > 0 && (
               <div
                 className="rounded-2xl border p-4"
-                style={{ background: '#fffbeb', borderColor: '#fbbf24' }}
+                style={{ background: 'var(--family-warm)', borderColor: '#fbbf24' }}
               >
-                <h3 className="font-bold mb-3 flex items-center gap-2" style={{ color: '#92400e' }}>
+                <h3 className="font-bold mb-3 flex items-center gap-2" style={{ color: 'var(--family-warning-text)' }}>
                   <Icon name="clock" />
                   {board.enabled ? 'Alte Familien-App · noch offene Bestätigungen' : 'Aufgaben wartend auf Bestätigung'}
                 </h3>
@@ -1593,7 +1593,7 @@ export default function AdminPage() {
                     <div
                       key={item.id}
                       className="flex items-center gap-3 rounded-xl px-3 py-3 border"
-                      style={{ background: '#fef3c7', borderColor: '#fcd34d' }}
+                      style={{ background: 'var(--family-warm-strong)', borderColor: '#fcd34d' }}
                     >
                       <UserAvatar user={{ avatar: item.user_avatar, photo: item.user_photo, name: item.user_name, color: item.user_color }} size={36} />
                       <div className="flex-1 min-w-0">
@@ -1606,7 +1606,7 @@ export default function AdminPage() {
                         <button
                           onClick={() => handleRejectTask(item.id)}
                           className="min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors active:scale-95 flex items-center gap-1"
-                          style={{ background: '#fee2e2', color: '#dc2626' }}
+                          style={{ background: 'var(--family-bad-strong)', color: 'var(--family-danger)' }}
                         >
                           <Icon name="x" />
                           Ablehnen
@@ -1630,7 +1630,7 @@ export default function AdminPage() {
             {board.legacyTasks && completedToday.length > 0 && (
               <div
                 className="rounded-2xl border p-4"
-                style={{ background: 'var(--family-surface)', borderColor: '#d8d4cf' }}
+                style={{ background: 'var(--family-surface)', borderColor: 'var(--family-border-ui)' }}
               >
                 <h3 className="font-bold mb-3 flex items-center gap-2" style={{ color: 'var(--family-text)' }}>
                   <Icon name="arrow-back-up" />
@@ -1644,7 +1644,7 @@ export default function AdminPage() {
                     <div
                       key={item.id}
                       className="flex items-center gap-3 rounded-xl px-3 py-3 border"
-                      style={{ background: item.approved_at ? '#f0fdf4' : item.requires_approval ? '#fffbeb' : '#f0fdf4', borderColor: '#d8d4cf' }}
+                      style={{ background: item.approved_at ? 'var(--family-good)' : item.requires_approval ? 'var(--family-warm)' : '#f0fdf4', borderColor: 'var(--family-border-ui)' }}
                     >
                       <UserAvatar user={{ avatar: item.user_avatar, photo: item.user_photo, name: item.user_name, color: item.user_color }} size={36} />
                       <div className="flex-1 min-w-0">
@@ -1661,7 +1661,7 @@ export default function AdminPage() {
                       <button
                         onClick={() => handleUncompleteTask(item.id)}
                         className="min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors active:scale-95 flex items-center gap-1"
-                        style={{ background: '#fee2e2', color: '#dc2626' }}
+                        style={{ background: 'var(--family-bad-strong)', color: 'var(--family-danger)' }}
                       >
                         <Icon name="arrow-back-up" />
                         Rückgängig
@@ -1678,7 +1678,7 @@ export default function AdminPage() {
                 <div
                   key={user.id}
                   className="rounded-xl border overflow-hidden"
-                  style={{ background: 'var(--family-surface)', borderColor: '#d8d4cf' }}
+                  style={{ background: 'var(--family-surface)', borderColor: 'var(--family-border-ui)' }}
                 >
                   <div className="flex items-center gap-3 px-4 py-3">
                     <UserAvatar user={user} size={44} />
@@ -1721,8 +1721,8 @@ export default function AdminPage() {
                         className="min-h-[36px] w-9 flex items-center justify-center rounded-lg text-sm transition-colors active:scale-95"
                         style={
                           birthdateEditingUserId === user.id
-                            ? { background: '#fef3c7', color: '#b45309', border: '1px solid #fcd34d' }
-                            : { background: user.birthdate ? '#fef3c7' : 'var(--family-surface2)', color: user.birthdate ? '#b45309' : 'var(--family-text2)', border: '1px solid #d8d4cf' }
+                            ? { background: 'var(--family-warm-strong)', color: 'var(--family-warning-text)', border: '1px solid #fcd34d' }
+                            : { background: user.birthdate ? 'var(--family-warm-strong)' : 'var(--family-surface2)', color: user.birthdate ? 'var(--family-warning-text)' : 'var(--family-text2)', border: '1px solid var(--family-border-ui)' }
                         }
                         title="Geburtstag verwalten"
                       >
@@ -1741,8 +1741,8 @@ export default function AdminPage() {
                         className="min-h-[36px] w-9 flex items-center justify-center rounded-lg text-sm transition-colors active:scale-95"
                         style={
                           nfcEditingUserId === user.id
-                            ? { background: '#e0e7ff', color: '#4338ca', border: '1px solid #a5b4fc' }
-                            : { background: user.nfc_uid ? '#e0e7ff' : 'var(--family-surface2)', color: user.nfc_uid ? '#4338ca' : 'var(--family-text2)', border: '1px solid #d8d4cf' }
+                            ? { background: 'var(--family-purple)', color: '#4338ca', border: '1px solid #a5b4fc' }
+                            : { background: user.nfc_uid ? 'var(--family-purple)' : 'var(--family-surface2)', color: user.nfc_uid ? '#4338ca' : 'var(--family-text2)', border: '1px solid var(--family-border-ui)' }
                         }
                         title="NFC-Tag verwalten"
                       >
@@ -1752,7 +1752,7 @@ export default function AdminPage() {
                   </div>
 
                   {nfcEditingUserId === user.id && (
-                    <div className="px-4 pb-3 border-t" style={{ borderColor: '#e8e4de', background: '#f5f3ff' }}>
+                    <div className="px-4 pb-3 border-t" style={{ borderColor: 'var(--family-surface3)', background: '#f5f3ff' }}>
                       <p className="text-xs font-semibold mt-2 mb-1.5 flex items-center gap-1" style={{ color: '#4338ca' }}>
                         <Icon name="nfc" />&nbsp;NFC-Tag UID
                       </p>
@@ -1763,7 +1763,7 @@ export default function AdminPage() {
                           value={nfcUidInput}
                           onChange={(e) => setNfcUidInput(e.target.value.toUpperCase())}
                           className="flex-1 rounded-xl px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 border"
-                          style={{ background: '#fff', borderColor: '#a5b4fc', color: 'var(--family-text)' }}
+                          style={{ background: 'var(--family-surface)', borderColor: '#a5b4fc', color: 'var(--family-text)' }}
                         />
                         <button
                           onClick={() => handleSaveNfcUid(user.id, nfcUidInput.trim() || null)}
@@ -1776,7 +1776,7 @@ export default function AdminPage() {
                           <button
                             onClick={() => handleSaveNfcUid(user.id, null)}
                             className="px-3 py-2 rounded-xl text-sm font-semibold transition-colors active:scale-95"
-                            style={{ background: '#fee2e2', color: '#dc2626' }}
+                            style={{ background: 'var(--family-bad-strong)', color: 'var(--family-danger)' }}
                             title="NFC-Tag entfernen"
                           >
                             <Icon name="trash" />
@@ -1790,8 +1790,8 @@ export default function AdminPage() {
                   )}
 
                   {birthdateEditingUserId === user.id && (
-                    <div className="px-4 pb-3 border-t" style={{ borderColor: '#e8e4de', background: '#fffbeb' }}>
-                      <p className="text-xs font-semibold mt-2 mb-1.5 flex items-center gap-1" style={{ color: '#b45309' }}>
+                    <div className="px-4 pb-3 border-t" style={{ borderColor: 'var(--family-surface3)', background: 'var(--family-warm)' }}>
+                      <p className="text-xs font-semibold mt-2 mb-1.5 flex items-center gap-1" style={{ color: 'var(--family-warning-text)' }}>
                         <Icon name="cake" />&nbsp;Geburtstag
                       </p>
                       <div className="flex gap-2">
@@ -1800,7 +1800,7 @@ export default function AdminPage() {
                           value={birthdateInput}
                           onChange={(e) => setBirthdateInput(e.target.value)}
                           className="flex-1 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 border"
-                          style={{ background: '#fff', borderColor: '#fcd34d', color: 'var(--family-text)' }}
+                          style={{ background: 'var(--family-surface)', borderColor: '#fcd34d', color: 'var(--family-text)' }}
                         />
                         <button
                           onClick={() => handleSaveBirthdate(user.id, birthdateInput || null)}
@@ -1813,7 +1813,7 @@ export default function AdminPage() {
                           <button
                             onClick={() => handleSaveBirthdate(user.id, null)}
                             className="px-3 py-2 rounded-xl text-sm font-semibold transition-colors active:scale-95"
-                            style={{ background: '#fee2e2', color: '#dc2626' }}
+                            style={{ background: 'var(--family-bad-strong)', color: 'var(--family-danger)' }}
                             title="Geburtstag entfernen"
                           >
                             <Icon name="trash" />
@@ -1829,10 +1829,10 @@ export default function AdminPage() {
             {/* Neuen Benutzer anlegen */}
             <div
               className="rounded-2xl border p-4"
-              style={{ background: 'var(--family-surface)', borderColor: '#d8d4cf' }}
+              style={{ background: 'var(--family-surface)', borderColor: 'var(--family-border-ui)' }}
             >
               <h3 className="font-bold mb-4 flex items-center gap-2" style={{ color: 'var(--family-text)' }}>
-                <Icon name="plus" className="text-[var(--family-accent)]" />
+                <Icon name="plus" className="text-[var(--family-accent-text)]" />
                 Neues Mitglied anlegen
               </h3>
               <form onSubmit={handleCreateUser} className="space-y-3">
@@ -1932,10 +1932,10 @@ export default function AdminPage() {
           <div className="space-y-4">
             <div
               className="rounded-2xl border p-4"
-              style={{ background: 'var(--family-surface)', borderColor: '#d8d4cf' }}
+              style={{ background: 'var(--family-surface)', borderColor: 'var(--family-border-ui)' }}
             >
               <h3 className="font-bold mb-4 flex items-center gap-2" style={{ color: 'var(--family-text)' }}>
-                <Icon name="adjustments-horizontal" className="text-[var(--family-accent)]" />
+                <Icon name="adjustments-horizontal" className="text-[var(--family-accent-text)]" />
                 Punkte manuell anpassen
               </h3>
               <form onSubmit={handleManualPoints} className="space-y-3">
@@ -1995,7 +1995,7 @@ export default function AdminPage() {
                 <div
                   key={user.id}
                   className="flex items-center gap-3 rounded-xl px-4 py-3 border"
-                  style={{ background: 'var(--family-surface)', borderColor: '#d8d4cf' }}
+                  style={{ background: 'var(--family-surface)', borderColor: 'var(--family-border-ui)' }}
                 >
                   <UserAvatar user={user} size={40} />
                   <p className="flex-1 font-semibold" style={{ color: user.color }}>{user.name}</p>
@@ -2074,8 +2074,8 @@ export default function AdminPage() {
                     onClick={() => setEditForm({ ...editForm, icon: emoji })}
                     className="w-9 h-9 rounded-lg flex items-center justify-center transition-all active:scale-90 hover:scale-110"
                     style={{
-                      background: editForm.icon === emoji ? 'var(--family-accent)' + '22' : 'var(--family-surface2)',
-                      border: `1px solid ${editForm.icon === emoji ? 'var(--family-accent)' : '#d8d4cf'}`,
+                      background: editForm.icon === emoji ? 'color-mix(in srgb, var(--family-accent) 13%, var(--family-surface))' : 'var(--family-surface2)',
+                      border: `1px solid ${editForm.icon === emoji ? 'var(--family-accent)' : 'var(--family-border-ui)'}`,
                       fontSize: 18,
                     }}
                   >
@@ -2132,7 +2132,7 @@ export default function AdminPage() {
                           className="w-10 h-10 rounded-xl text-sm font-bold transition-all active:scale-95"
                           style={sel
                             ? { background: 'var(--family-accent)', color: '#fff', border: '2px solid var(--family-accent)' }
-                            : { background: 'var(--family-surface2)', color: 'var(--family-text2)', border: '2px solid #d8d4cf' }}
+                            : { background: 'var(--family-surface2)', color: 'var(--family-text2)', border: '2px solid var(--family-border-ui)' }}
                         >
                           {day.label}
                         </button>
@@ -2146,9 +2146,9 @@ export default function AdminPage() {
               {editForm.recurrence === 'once' && (
                 <div
                   className="rounded-xl p-3 border-2 border-dashed"
-                  style={{ borderColor: 'var(--family-accent)', background: 'var(--family-accent)' + '08' }}
+                  style={{ borderColor: 'var(--family-accent)', background: 'color-mix(in srgb, var(--family-accent) 5%, var(--family-surface))' }}
                 >
-                  <label className="text-xs mb-1 block font-semibold" style={{ color: 'var(--family-accent)' }}>
+                  <label className="text-xs mb-1 block font-semibold" style={{ color: 'var(--family-accent-text)' }}>
                     <Icon name="calendar-event" />&nbsp;Fälligkeitsdatum&nbsp;
                     <span className="font-normal" style={{ color: 'var(--family-text3)' }}>(leer = sofort)</span>
                   </label>
@@ -2167,12 +2167,12 @@ export default function AdminPage() {
                 <div
                   className={editForm.recurrence === 'biweekly' ? 'rounded-xl p-3 border-2 border-dashed' : ''}
                   style={editForm.recurrence === 'biweekly'
-                    ? { borderColor: 'var(--family-accent)', background: 'var(--family-accent)' + '08' }
+                    ? { borderColor: 'var(--family-accent)', background: 'color-mix(in srgb, var(--family-accent) 5%, var(--family-surface))' }
                     : undefined
                   }
                 >
                   {editForm.recurrence === 'biweekly' && (
-                    <p className="text-xs mb-2 font-semibold" style={{ color: 'var(--family-accent)' }}>
+                    <p className="text-xs mb-2 font-semibold" style={{ color: 'var(--family-accent-text)' }}>
                       <Icon name="calendar-event" />&nbsp;Start-Anker — ab diesem Datum wird alle 14 Tage gerechnet
                     </p>
                   )}
@@ -2180,7 +2180,7 @@ export default function AdminPage() {
                     <div>
                       <label className="text-xs mb-1 block" style={{ color: 'var(--family-text2)' }}>
                         Gültig ab {editForm.recurrence === 'biweekly'
-                          ? <span style={{ color: 'var(--family-accent)' }}>(Pflicht)</span>
+                          ? <span style={{ color: 'var(--family-accent-text)' }}>(Pflicht)</span>
                           : <span style={{ color: 'var(--family-text3)' }}>(opt.)</span>}
                       </label>
                       <input
@@ -2230,7 +2230,7 @@ export default function AdminPage() {
                         className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm font-semibold transition-all active:scale-95 border-2"
                         style={sel
                           ? { background: u.color + '22', borderColor: u.color, color: u.color }
-                          : { background: 'var(--family-surface2)', borderColor: '#d8d4cf', color: 'var(--family-text3)' }}
+                          : { background: 'var(--family-surface2)', borderColor: 'var(--family-border-ui)', color: 'var(--family-text3)' }}
                       >
                         {u.photo
                           ? <img src={u.photo} alt={u.name} style={{ width: 20, height: 20, borderRadius: '50%', objectFit: 'cover' }} />
@@ -2247,8 +2247,8 @@ export default function AdminPage() {
                 <label
                   className="flex items-center gap-3 px-4 py-3 rounded-xl border cursor-pointer select-none transition-colors"
                   style={{
-                    background: editForm.rotation ? '#dbeafe' : 'var(--family-surface2)',
-                    borderColor: editForm.rotation ? '#3b82f6' : '#d8d4cf',
+                    background: editForm.rotation ? 'var(--family-info-strong)' : 'var(--family-surface2)',
+                    borderColor: editForm.rotation ? '#3b82f6' : 'var(--family-border-ui)',
                   }}
                 >
                   <input
@@ -2292,7 +2292,7 @@ export default function AdminPage() {
               {/* ── Zeitfenster (Verfügbar ab / Verfügbar bis) ── */}
               <div
                 className="rounded-xl p-3 space-y-3"
-                style={{ background: 'var(--family-surface2)', border: '1px solid #d8d4cf' }}
+                style={{ background: 'var(--family-surface2)', border: '1px solid var(--family-border-ui)' }}
               >
                 <p className="text-xs font-semibold flex items-center gap-1.5" style={{ color: 'var(--family-text2)' }}>
                   <Icon name="clock-hour-4" />
@@ -2310,14 +2310,14 @@ export default function AdminPage() {
                       value={editForm.available_from}
                       onChange={(e) => setEditForm({ ...editForm, available_from: e.target.value })}
                       className={inputCls}
-                      style={{ ...inputStyle, flex: 1, background: '#fff' }}
+                      style={{ ...inputStyle, flex: 1, background: 'var(--family-surface)' }}
                     />
                     {editForm.available_from && (
                       <button
                         type="button"
                         onClick={() => setEditForm({ ...editForm, available_from: '' })}
                         className="px-3 py-2 rounded-lg text-xs"
-                        style={{ background: '#fff', color: 'var(--family-text3)', border: '1px solid #d8d4cf' }}
+                        style={{ background: 'var(--family-surface)', color: 'var(--family-text3)', border: '1px solid var(--family-border-ui)' }}
                       >
                         <Icon name="x" />
                       </button>
@@ -2335,8 +2335,8 @@ export default function AdminPage() {
                         onClick={() => setEditForm({ ...editForm, available_from: preset.value })}
                         className="px-2.5 py-1 rounded-lg text-xs transition-all active:scale-95"
                         style={{
-                          background: editForm.available_from === preset.value ? 'var(--family-accent)' + '22' : '#fff',
-                          border: `1px solid ${editForm.available_from === preset.value ? 'var(--family-accent)' : '#d8d4cf'}`,
+                          background: editForm.available_from === preset.value ? 'color-mix(in srgb, var(--family-accent) 13%, var(--family-surface))' : 'var(--family-surface)',
+                          border: `1px solid ${editForm.available_from === preset.value ? 'var(--family-accent)' : 'var(--family-border-ui)'}`,
                           color: editForm.available_from === preset.value ? 'var(--family-accent)' : 'var(--family-text3)',
                         }}
                       >
@@ -2360,14 +2360,14 @@ export default function AdminPage() {
                       value={editForm.due_time}
                       onChange={(e) => setEditForm({ ...editForm, due_time: e.target.value })}
                       className={inputCls}
-                      style={{ ...inputStyle, flex: 1, background: '#fff' }}
+                      style={{ ...inputStyle, flex: 1, background: 'var(--family-surface)' }}
                     />
                     {editForm.due_time && (
                       <button
                         type="button"
                         onClick={() => setEditForm({ ...editForm, due_time: '' })}
                         className="px-3 py-2 rounded-lg text-xs"
-                        style={{ background: '#fff', color: 'var(--family-text3)', border: '1px solid #d8d4cf' }}
+                        style={{ background: 'var(--family-surface)', color: 'var(--family-text3)', border: '1px solid var(--family-border-ui)' }}
                       >
                         <Icon name="x" />
                       </button>
@@ -2386,9 +2386,9 @@ export default function AdminPage() {
                         onClick={() => setEditForm({ ...editForm, due_time: preset.value })}
                         className="px-2.5 py-1 rounded-lg text-xs transition-all active:scale-95"
                         style={{
-                          background: editForm.due_time === preset.value ? '#fff0e6' : '#fff',
-                          border: `1px solid ${editForm.due_time === preset.value ? '#c2410c' : '#d8d4cf'}`,
-                          color: editForm.due_time === preset.value ? '#c2410c' : 'var(--family-text3)',
+                          background: editForm.due_time === preset.value ? 'var(--family-warm)' : 'var(--family-surface)',
+                          border: `1px solid ${editForm.due_time === preset.value ? '#c2410c' : 'var(--family-border-ui)'}`,
+                          color: editForm.due_time === preset.value ? 'var(--family-warning-text)' : 'var(--family-text3)',
                         }}
                       >
                         {preset.label}
@@ -2406,7 +2406,7 @@ export default function AdminPage() {
                 className="flex items-center gap-3 px-4 py-3 rounded-xl border cursor-pointer select-none transition-colors"
                 style={{
                   background: editForm.requires_approval ? '#fef3c722' : 'var(--family-surface2)',
-                  borderColor: editForm.requires_approval ? '#f0a500' : '#d8d4cf',
+                  borderColor: editForm.requires_approval ? '#f0a500' : 'var(--family-border-ui)',
                 }}
               >
                 <input
@@ -2426,7 +2426,7 @@ export default function AdminPage() {
                 type="button"
                 onClick={() => handleDeleteTemplate(editingTemplate)}
                 className="w-full py-2.5 font-semibold rounded-xl transition-colors active:scale-95 flex items-center justify-center gap-2 border"
-                style={{ background: '#fee2e2', color: '#dc2626', borderColor: '#fca5a5' }}
+                style={{ background: 'var(--family-bad-strong)', color: 'var(--family-danger)', borderColor: '#fca5a5' }}
               >
                 <Icon name="trash" />
                 Aufgabe löschen
@@ -2438,7 +2438,7 @@ export default function AdminPage() {
                   type="button"
                   onClick={() => setEditingTemplate(null)}
                   className="flex-1 py-3 font-semibold rounded-xl transition-colors active:scale-95"
-                  style={{ background: 'var(--family-surface2)', color: 'var(--family-text2)', border: '1px solid #d8d4cf' }}
+                  style={{ background: 'var(--family-surface2)', color: 'var(--family-text2)', border: '1px solid var(--family-border-ui)' }}
                 >
                   Abbrechen
                 </button>
@@ -2526,7 +2526,7 @@ export default function AdminPage() {
                         className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm font-semibold transition-all active:scale-95 border-2"
                         style={sel
                           ? { background: u.color + '22', borderColor: u.color, color: u.color }
-                          : { background: 'var(--family-surface2)', borderColor: '#d8d4cf', color: 'var(--family-text3)' }}
+                          : { background: 'var(--family-surface2)', borderColor: 'var(--family-border-ui)', color: 'var(--family-text3)' }}
                       >
                         {u.photo
                           ? <img src={u.photo} alt={u.name} style={{ width: 20, height: 20, borderRadius: '50%', objectFit: 'cover' }} />
@@ -2543,7 +2543,7 @@ export default function AdminPage() {
                   type="button"
                   onClick={() => setEditingReward(null)}
                   className="flex-1 py-3 font-semibold rounded-xl transition-colors active:scale-95"
-                  style={{ background: 'var(--family-surface2)', color: 'var(--family-text2)', border: '1px solid #d8d4cf' }}
+                  style={{ background: 'var(--family-surface2)', color: 'var(--family-text2)', border: '1px solid var(--family-border-ui)' }}
                 >
                   Abbrechen
                 </button>

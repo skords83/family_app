@@ -30,7 +30,7 @@ function Clock() {
   return (
     <div className="text-right flex-shrink-0">
       <div className="tabular-nums font-light tracking-tight"
-        style={{ fontSize: 48, color: '#1a1814', fontFamily: 'Georgia, serif', lineHeight: 1 }}>
+        style={{ fontSize: 48, color: 'var(--family-text)', fontFamily: 'Georgia, serif', lineHeight: 1 }}>
         {hm}
       </div>
     </div>
@@ -87,19 +87,19 @@ export default function PageHeader({ navigationUsers, schoolHint, title, variant
     ? now.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
     : '\u00a0';
   return (
-    <div className={"flex items-center justify-between px-6 pt-4 pb-3 flex-shrink-0" + (variant === "home" ? " dashboard-header" : "")}>
+    <div className={"flex items-center justify-between px-6 pt-4 pb-3 flex-shrink-0" + (variant === "home" ? " dashboard-header" : " family-page-header")}>
       <div>
         {variant === 'home' ? (
           <>
-            <h1 className="font-normal" style={{ fontSize: 24, color: '#1a1814', fontFamily: 'Georgia, serif' }}>
+            <h1 className="font-normal" style={{ fontSize: 24, color: 'var(--family-text)', fontFamily: 'Georgia, serif' }}>
               {greeting}
             </h1>
-            <p className="text-xs font-sans mt-0.5" style={{ color: '#7a7874' }}>{dateStr}
-              {schoolHint && <span className="ml-2 inline-block rounded-full bg-teal-50 px-2 py-0.5 font-semibold text-teal-900">{schoolHint}</span>}
+            <p className="text-xs font-sans mt-0.5" style={{ color: 'var(--family-text2)' }}>{dateStr}
+              {schoolHint && <span className="ml-2 inline-block rounded-full bg-family-good px-2 py-0.5 font-semibold text-family-success">{schoolHint}</span>}
             </p>
           </>
         ) : (
-          <h1 className="font-normal" style={{ fontSize: 20, color: '#1a1814', fontFamily: 'Georgia, serif' }}>
+          <h1 className="font-normal" style={{ fontSize: 20, color: 'var(--family-text)', fontFamily: 'Georgia, serif' }}>
             {title}
           </h1>
         )}
@@ -118,8 +118,8 @@ export default function PageHeader({ navigationUsers, schoolHint, title, variant
             <Clock />
           </>
         ) : (
-          <div className="flex items-center gap-1.5">
-            {(navigationUsers ?? users).map(user => (
+          <div className="family-header-users flex items-center gap-1.5" aria-label="Kinderprofile">
+            {(navigationUsers ?? users).filter(user => user.role !== 'parent').map(user => (
               <AvatarButton
                 key={user.id}
                 user={user}

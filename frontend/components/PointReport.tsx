@@ -33,7 +33,7 @@ function Sources({ t }: { t: Totals }) {
   ] as const;
   return (
     <>
-      <div className="flex h-2 rounded-full bg-stone-100 overflow-hidden my-2" aria-hidden>
+      <div className="flex h-2 rounded-full bg-family-surface2 overflow-hidden my-2" aria-hidden>
         {parts.map(([k, n, c]) => (
           <span key={k} className={c} style={{ width: (100 * n) / Math.max(earned(t), 1) + '%' }} />
         ))}
@@ -59,7 +59,7 @@ function Trend({ period: p }: { period: Period }) {
     )
     .join(' ');
   return (
-    <div className="rounded-xl bg-stone-50 p-3">
+    <div className="rounded-xl bg-family-surface2 p-3">
       <div className={row}>
         <strong>Guthaben im Verlauf</strong>
         <span>
@@ -92,7 +92,7 @@ function Trend({ period: p }: { period: Period }) {
         />
       </svg>
       <details>
-        <summary className="cursor-pointer text-sm text-teal-900">
+        <summary className="cursor-pointer text-sm text-family-success">
           Tageswerte · Minimum {low}, Maximum {high}
         </summary>
         <div className={row + ' mt-2'}>
@@ -115,10 +115,10 @@ export function PointReport({ report }: { report: Report }) {
     t = p.total;
   const count = p.rewards.reduce((s, w) => s + w.count, 0);
   return (
-    <section className="rounded-2xl bg-white border border-stone-200 p-4 space-y-4 text-stone-900 text-sm tabular-nums">
+    <section className="rounded-2xl bg-family-surface border border-family-border p-4 space-y-4 text-stone-900 text-sm tabular-nums">
       <div className={row}>
         <h2 className="text-xl font-bold">Punktebilanz</h2>
-        <div className="rounded-xl p-1 bg-stone-100 flex">
+        <div className="rounded-xl p-1 bg-family-surface2 flex">
           {(['week', 'month'] as const).map((k) => (
             <button
               type="button"
@@ -127,7 +127,7 @@ export function PointReport({ report }: { report: Report }) {
               onClick={() => choose(k)}
               className={
                 'px-3 py-2.5 rounded-lg font-semibold ' +
-                (range === k ? 'bg-teal-800 text-white' : 'text-stone-700')
+                (range === k ? 'bg-teal-800 text-white' : 'text-family-text2')
               }
             >
               {k === 'week' ? 7 : 28} Tage
@@ -135,7 +135,7 @@ export function PointReport({ report }: { report: Report }) {
           ))}
         </div>
       </div>
-      <p className="text-stone-600">
+      <p className="text-family-text2">
         {date(p.start)} – {date(p.today)} · Berlin · heute bisher
         {p.days < (range === 'week' ? 7 : 28) && (
           <span className="block">
@@ -169,7 +169,7 @@ export function PointReport({ report }: { report: Report }) {
         <p className="text-lg">
           <b>{p.free} frei</b> · {p.reserved} reserviert
         </p>
-        <p className="text-stone-600">Reservierungen zählen erst beim Einlösen als Ausgabe.</p>
+        <p className="text-family-text2">Reservierungen zählen erst beim Einlösen als Ausgabe.</p>
       </div>
       <div>
         <h3 className="text-base font-bold">Nach Kind</h3>
@@ -181,7 +181,7 @@ export function PointReport({ report }: { report: Report }) {
             <summary className="cursor-pointer py-1">
               <strong>{c.name}</strong> · {earned(c)} verdient · {c.spent} ausgegeben
             </summary>
-            <div className="p-3 bg-stone-50 rounded-xl">
+            <div className="p-3 bg-family-surface2 rounded-xl">
               <Sources t={c} />
               <p className="mt-2">Ø {number(earned(c) / p.days)} Pkt. pro Tag</p>
               <p>
@@ -208,7 +208,7 @@ export function PointReport({ report }: { report: Report }) {
             {!!w.returned && <p>{w.returned} × erstattet</p>}
           </div>
         ))}
-        <p className="text-stone-600 mt-2">
+        <p className="text-family-text2 mt-2">
           Gemeinsame Wünsche zählen einmal. Die Punkte enthalten nur die Kinderanteile abzüglich Erstattungen.
           Es gilt der Buchungstag.
         </p>

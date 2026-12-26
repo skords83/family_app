@@ -144,8 +144,8 @@ function TempControl({ entityId, initialTarget }: { entityId: string; initialTar
 
   const btnStyle = (disabled: boolean) => ({
     width: 36, height: 36, borderRadius: 10, border: '0.5px solid var(--family-border)',
-    background: disabled ? '#f0ece6' : 'var(--family-surface)',
-    color: disabled ? '#c0bcb8' : '#1a1814',
+    background: disabled ? 'var(--family-surface2)' : 'var(--family-surface)',
+    color: disabled ? 'var(--family-text3)' : 'var(--family-text)',
     display: 'flex', alignItems: 'center', justifyContent: 'center',
     cursor: disabled ? 'default' : 'pointer', fontSize: 18, fontWeight: 500,
     opacity: saving ? 0.6 : 1,
@@ -164,12 +164,12 @@ function TempControl({ entityId, initialTarget }: { entityId: string; initialTar
       <div style={{ minWidth: 52, textAlign: 'center' }}>
         <span
           className="font-sans font-semibold"
-          style={{ fontSize: 16, color: error ? '#e85d3a' : '#1a1814' }}
+          style={{ fontSize: 16, color: error ? 'var(--family-danger)' : 'var(--family-text)' }}
         >
           {target.toFixed(1)}°
         </span>
         {saving && (
-          <i className="ti ti-loader-2 animate-spin" style={{ fontSize: 11, color: '#a09d99', marginLeft: 4 }} aria-hidden="true" />
+          <i className="ti ti-loader-2 animate-spin" style={{ fontSize: 11, color: 'var(--family-text3)', marginLeft: 4 }} aria-hidden="true" />
         )}
       </div>
       <button
@@ -196,41 +196,41 @@ function RoomCard({ room }: { room: RoomData }) {
     <div
       className="rounded-2xl p-5 flex flex-col gap-3"
       style={{
-        background: isHeating ? '#fff5f3' : 'var(--family-surface)',
+        background: isHeating ? 'var(--family-bad)' : 'var(--family-surface)',
         border: `0.5px solid ${isHeating ? '#f9c9be' : 'var(--family-border)'}`,
       }}
     >
       {/* Header */}
       <div className="flex items-center justify-between">
-        <span className="font-sans font-medium" style={{ fontSize: 15, color: '#1a1814' }}>
+        <span className="font-sans font-medium" style={{ fontSize: 15, color: 'var(--family-text)' }}>
           {room.label}
         </span>
         {hasClimate ? (
           <div className="flex items-center gap-1.5">
             <i
               className={isHeating ? 'ti ti-flame' : 'ti ti-leaf'}
-              style={{ fontSize: 15, color: isHeating ? '#e85d3a' : '#5cb85c' }}
+              style={{ fontSize: 15, color: isHeating ? 'var(--family-danger)' : '#5cb85c' }}
               aria-hidden="true"
             />
-            <span className="font-sans" style={{ fontSize: 11, color: isHeating ? '#e85d3a' : '#5cb85c' }}>
+            <span className="font-sans" style={{ fontSize: 11, color: isHeating ? 'var(--family-danger)' : '#5cb85c' }}>
               {isHeating ? 'Heizt' : 'Aus'}
             </span>
           </div>
         ) : (
           <div className="flex items-center gap-1">
-            <i className="ti ti-wave-sine" style={{ fontSize: 13, color: '#a09d99' }} aria-hidden="true" />
-            <span className="font-sans" style={{ fontSize: 11, color: '#a09d99' }}>Sensor</span>
+            <i className="ti ti-wave-sine" style={{ fontSize: 13, color: 'var(--family-text3)' }} aria-hidden="true" />
+            <span className="font-sans" style={{ fontSize: 11, color: 'var(--family-text3)' }}>Sensor</span>
           </div>
         )}
       </div>
 
       {/* Ist-Temperatur */}
       <div>
-        <p className="font-sans" style={{ fontSize: 11, color: '#a09d99', marginBottom: 2 }}>
+        <p className="font-sans" style={{ fontSize: 11, color: 'var(--family-text3)', marginBottom: 2 }}>
           {room.temperature ? 'Sensor' : 'Aktuell'}
         </p>
         <div className="flex items-end gap-3">
-          <p style={{ fontSize: 36, fontWeight: 700, color: '#1a1814', fontFamily: 'Georgia, serif', lineHeight: 1 }}>
+          <p style={{ fontSize: 36, fontWeight: 700, color: 'var(--family-text)', fontFamily: 'Georgia, serif', lineHeight: 1 }}>
             {formatTemp(currentTemp)}
           </p>
           {humidity !== null && (
@@ -245,8 +245,8 @@ function RoomCard({ room }: { room: RoomData }) {
       {/* Ziel-Temperatur mit Steuerung */}
       {hasClimate && (
         <div>
-          <p className="font-sans" style={{ fontSize: 11, color: '#a09d99', marginBottom: 6 }}>
-            Zieltemperatur{!isHeating && <span style={{ marginLeft: 6, color: '#c0bcb8' }}>(Sommermodus)</span>}
+          <p className="font-sans" style={{ fontSize: 11, color: 'var(--family-text3)', marginBottom: 6 }}>
+            Zieltemperatur{!isHeating && <span style={{ marginLeft: 6, color: 'var(--family-text3)' }}>(Sommermodus)</span>}
           </p>
           <TempControl entityId={room.climate!.entity_id} initialTarget={targetTemp} />
         </div>
@@ -296,7 +296,7 @@ export default function HeatingPage() {
         <div className="flex items-center justify-between" style={{ marginBottom: 20, paddingTop: 4 }}>
           <div className="flex items-center gap-3">
             {!loading && rooms.length > 0 && (
-              <span className="font-sans" style={{ fontSize: 13, color: '#a09d99' }}>
+              <span className="font-sans" style={{ fontSize: 13, color: 'var(--family-text3)' }}>
                 {heatingRooms > 0 ? `${heatingCount} Raum${heatingCount !== 1 ? 'räume' : ''} heizt` : 'Keine Heizung aktiv'}
               </span>
             )}
@@ -304,7 +304,7 @@ export default function HeatingPage() {
 
           <div className="flex items-center gap-2">
             {fetchedAt && (
-              <span className="font-sans" style={{ fontSize: 11, color: '#a09d99' }}>
+              <span className="font-sans" style={{ fontSize: 11, color: 'var(--family-text3)' }}>
                 {new Date(fetchedAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr
               </span>
             )}
@@ -314,7 +314,7 @@ export default function HeatingPage() {
               style={{ width: 36, height: 36, background: 'var(--family-surface)', border: '0.5px solid var(--family-border)' }}
               aria-label="Aktualisieren"
             >
-              <i className="ti ti-refresh" style={{ fontSize: 16, color: '#6b6760' }} aria-hidden="true" />
+              <i className="ti ti-refresh" style={{ fontSize: 16, color: 'var(--family-text2)' }} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -322,17 +322,17 @@ export default function HeatingPage() {
         {error && (
           <div
             className="flex items-center gap-2 rounded-xl"
-            style={{ padding: '12px 16px', background: '#fff5f3', border: '0.5px solid #f9c9be', marginBottom: 16 }}
+            style={{ padding: '12px 16px', background: 'var(--family-bad)', border: '0.5px solid #f9c9be', marginBottom: 16 }}
           >
-            <i className="ti ti-alert-circle" style={{ fontSize: 16, color: '#e85d3a' }} aria-hidden="true" />
-            <span className="font-sans" style={{ fontSize: 13, color: '#e85d3a' }}>{error}</span>
+            <i className="ti ti-alert-circle" style={{ fontSize: 16, color: 'var(--family-danger)' }} aria-hidden="true" />
+            <span className="font-sans" style={{ fontSize: 13, color: 'var(--family-danger)' }}>{error}</span>
           </div>
         )}
 
         {loading && (
           <div className="grid gap-4 animate-pulse" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}>
             {[0, 1, 2, 3].map(i => (
-              <div key={i} className="rounded-2xl" style={{ height: 160, background: '#e8e4de' }} />
+              <div key={i} className="rounded-2xl" style={{ height: 160, background: 'var(--family-surface3)' }} />
             ))}
           </div>
         )}
@@ -345,8 +345,8 @@ export default function HeatingPage() {
 
         {!loading && rooms.length === 0 && !error && (
           <div className="flex flex-col items-center justify-center" style={{ paddingTop: 80, gap: 12 }}>
-            <i className="ti ti-thermometer" style={{ fontSize: 48, color: '#d8d4ce' }} aria-hidden="true" />
-            <p className="font-sans" style={{ fontSize: 14, color: '#a09d99' }}>Keine Geräte gefunden</p>
+            <i className="ti ti-thermometer" style={{ fontSize: 48, color: 'var(--family-border-ui)' }} aria-hidden="true" />
+            <p className="font-sans" style={{ fontSize: 14, color: 'var(--family-text3)' }}>Keine Geräte gefunden</p>
           </div>
         )}
       </div>

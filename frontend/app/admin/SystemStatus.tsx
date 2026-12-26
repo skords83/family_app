@@ -58,7 +58,7 @@ export default function SystemStatus({
   useDonetickRefresh(true, load, 60000);
   return (
     <section className="space-y-3">
-      <div className="bg-white rounded-2xl p-4 border border-stone-200">
+      <div className="bg-family-surface rounded-2xl p-4 border border-family-border">
         <div className="flex flex-wrap gap-3 justify-between items-center">
           <h2 className="text-xl font-bold">Systemübersicht</h2>
           <button
@@ -71,12 +71,12 @@ export default function SystemStatus({
         </div>
         <BuildInfo />
         {error && (
-          <p role="alert" className="text-red-800 font-semibold">
+          <p role="alert" className="text-family-danger font-semibold">
             Status nicht erreichbar. Angezeigte Daten können veraltet sein. Neuer Versuch folgt.
           </p>
         )}
         {data && <p className="mt-2">Stand {time(data.at)} Uhr · Berlin</p>}
-        <p className="text-sm text-stone-600">
+        <p className="text-sm text-family-text2">
           Die Ansicht zeigt die letzten Abrufe. Aktualisieren löst keine Buchungen oder externen Abfragen aus.
         </p>
         {data && (
@@ -91,23 +91,23 @@ export default function SystemStatus({
           const good = ['Aktuell', 'Hier gekoppelt'].includes(s.status);
           const neutral = ['Inaktiv', 'Kein Stand', 'Kopplung hinterlegt'].includes(s.status);
           return (
-            <article key={s.name} className="bg-white rounded-2xl p-4 border border-stone-200">
+            <article key={s.name} className="bg-family-surface rounded-2xl p-4 border border-family-border">
               <div className="flex flex-wrap gap-2 justify-between items-center">
                 <h3 className="font-bold">{s.name}</h3>
                 <span
                   className={
                     'text-sm rounded-full font-semibold px-3 py-1 ' +
                     (error || neutral
-                      ? 'bg-stone-100 text-stone-700'
+                      ? 'bg-family-surface2 text-family-text2'
                       : good
-                        ? 'bg-teal-50 text-teal-900'
-                        : 'bg-amber-100 text-amber-900')
+                        ? 'bg-family-good text-family-success'
+                        : 'bg-family-warm text-family-warning')
                   }
                 >
                   {error ? 'Letzter Stand' : s.status}
                 </span>
               </div>
-              <p className="mt-2 text-sm text-stone-700">{s.info}</p>
+              <p className="mt-2 text-sm text-family-text2">{s.info}</p>
               {s.at && <p className="text-sm mt-1">{time(s.at)} Uhr</p>}
             </article>
           );

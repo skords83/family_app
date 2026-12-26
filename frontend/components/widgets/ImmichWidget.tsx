@@ -20,8 +20,8 @@ export default function ImmichWidget({ data, fetched_at, loading, onRefresh, api
   const [imgError, setImgError] = useState(false);
 
   const cardStyle = {
-    background: '#fff',
-    border: '0.5px solid rgba(0,0,0,0.07)',
+    background: 'var(--family-surface)',
+    border: '0.5px solid var(--family-line)',
     borderRadius: 16,
     overflow: 'hidden' as const,
   };
@@ -38,9 +38,9 @@ export default function ImmichWidget({ data, fetched_at, loading, onRefresh, api
     return (
       <div style={{ ...cardStyle, height: 180, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
         <i className="ti ti-photo" style={{ fontSize: 28, color: '#c0bbb5' }} />
-        <p className="text-sm font-sans" style={{ color: '#a09d99' }}>Kein Foto verfügbar</p>
+        <p className="text-sm font-sans" style={{ color: 'var(--family-text3)' }}>Kein Foto verfügbar</p>
         {onRefresh && (
-          <button onClick={onRefresh} className="text-xs font-sans mt-1 transition-opacity hover:opacity-70" style={{ color: '#e85d3a' }}>
+          <button onClick={onRefresh} className="text-xs font-sans mt-1 transition-opacity hover:opacity-70" style={{ color: 'var(--family-danger)' }}>
             Neu laden
           </button>
         )}

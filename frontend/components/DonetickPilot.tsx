@@ -245,7 +245,7 @@ export function DonetickPilot({
     // The device clock moves on at midnight even before the next report arrives.
     const today = report?.today && report.today > clock.today ? report.today : clock.today;
     return (
-      <section className="rounded-2xl bg-white border p-4 space-y-3">
+      <section className="rounded-2xl bg-family-surface border p-4 space-y-3">
         {!authFetch && <TaskFeedback rows={rows} receipt={receipt} birthdate={birthdate} />}
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-bold">
@@ -291,7 +291,7 @@ export function DonetickPilot({
               key={row.id}
               className={
                 'rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 ' +
-                (row.pending ? 'bg-amber-50' : row.available ? 'bg-emerald-50' : 'bg-stone-50')
+                (row.pending ? 'bg-family-warm' : row.available ? 'bg-family-good' : 'bg-family-surface2')
               }
             >
               <div>
@@ -299,7 +299,7 @@ export function DonetickPilot({
                   <TaskIcon title={row.title} /> {row.owner + ' · '}
                   {row.title}
                 </strong>
-                <p className="text-sm text-stone-600">
+                <p className="text-sm text-family-text2">
                   {label}
                   {row.approval && !row.pending ? ' · Eltern bestätigen' : ''}
                 </p>
@@ -331,7 +331,7 @@ export function DonetickPilot({
           <div className="border-t pt-3 space-y-2">
             <strong>Heute erledigt · {done.length}</strong>
             {done.map((t) => (
-              <p key={t.id} className="text-emerald-800">
+              <p key={t.id} className="text-family-success">
                 ✓ <TaskIcon title={t.title} /> {t.title}
                 {t.points > 0 && <strong> · +{t.points} Pkt.</strong>}
               </p>
@@ -343,7 +343,7 @@ export function DonetickPilot({
   }
   if ((!report && !message) || (authFetch && report && !report.tasks.length && !message)) return null;
   return (
-    <section className="rounded-2xl bg-white border p-4 space-y-3">
+    <section className="rounded-2xl bg-family-surface border p-4 space-y-3">
       <div className="flex flex-wrap gap-2 items-center justify-between">
         <strong>Donetick · Testaufgaben</strong>
         <button type="button" className={button} disabled={busy} onClick={() => execute()}>
