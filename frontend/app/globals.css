@@ -193,3 +193,13 @@ body {
   .dashboard-family section[aria-label="Müllabfuhr"] { background: var(--family-surface) !important; border-color: #9f8957 !important; }
   .dashboard-cinema dialog { color:#373a34; background:#fdfbf7; }
 }
+/* A normal kiosk day fits the viewport. Long calendars scroll within their
+   own card; narrow displays and exceptionally tall content may scroll main. */
+@media (min-width: 951px) and (min-height: 700px) {
+  .family-dashboard { height: 100%; }
+  .dashboard-family, .dashboard-children { min-height: 0; }
+  .dashboard-family section[aria-label="Termine heute"] { flex: 1 1 0 !important; min-height: 112px !important; }
+  .dashboard-child-grid { min-height: 0; grid-auto-rows: minmax(220px,1fr); }
+}
+.dashboard-progress svg { width: 15px; height: 15px; }
+.dashboard-progress > span { gap: 2px; }

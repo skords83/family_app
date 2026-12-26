@@ -73,7 +73,7 @@ export default function WeatherWidget({ data, degraded, fetched_at, loading, var
   // Works across midnight because backend provides forecast_days=2
   const hourlyItems = now !== null && data
     ? (data.hourly ?? [])
-        .filter(h => new Date(h.time).getTime() >= now - 30 * 60 * 1000)
+        .filter(h => { const at = new Date(h.time).getTime(); return at >= now - 30 * 60 * 1000 && at <= now + 6 * 60 * 60 * 1000; })
         .slice(0, 6)
     : [];
 
@@ -99,7 +99,8 @@ export default function WeatherWidget({ data, degraded, fetched_at, loading, var
     const rain = Math.max(...(tomorrowMorning.length ? [0] : [data.precipitationProbability || 0]), ...forecast.map(h => h.precipitationProbability || 0));
     const low = temps.length ? Math.min(...temps) : feels;
     const clothing = low <= 3 ? 'Warme Jacke und Mütze' : low <= 12 ? 'Warme Jacke' : low <= 18 ? 'Leichte Jacke' : 'Leichte Kleidung';
-    const wet = rain >= 50 || [51,53,55,56,57,61,63,65,66,67,80,81,82,95,96,99].includes(data.weathercode);
+    const rainCodes = [51,53,55,56,57,61,63,65,66,67,80,81,82,95,96,99];
+    const wet = rain >= 50 || (tomorrowMorning.length ? tomorrowMorning.some(h => rainCodes.includes(h.weathercode)) : rainCodes.includes(data.weathercode));
     return (
       <div className="dashboard-weather">
         <i className={`ti ${getWeatherIcon(data.weathercode).icon}`} aria-hidden="true" style={{ fontSize: 32, color: getWeatherIcon(data.weathercode).color }} />

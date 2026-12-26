@@ -99,11 +99,11 @@ const scenarios = {
   },
 };
 
-const api = (fixtures) => (route) => {
+const api = (fixtures, state = boardState, time = '14:10') => (route) => {
   const url = new URL(route.request().url());
   const p = url.pathname;
-  if (p.startsWith('/api/') && route.request().method() !== 'GET') throw new Error('Unexpected API write: ' + p);
-  if (p === '/api/donetick/pilot/board') return route.fulfill({ json: boardState });
+  if (p.startsWith('/api/') && !['GET','HEAD'].includes(route.request().method())) throw new Error('Unexpected API write: ' + p);
+  if (p === '/api/donetick/pilot/board') return route.fulfill({ json: state });
   if (p.startsWith('/api/donetick/pilot/daily-child')) return route.fulfill({ status: 204, body: '' });
   if (p === '/api/donetick/pilot/mode') return route.fulfill({ json: { enabled: true, configured: true } });
   if (p === '/api/users') return route.fulfill({ json: users });
@@ -114,11 +114,16 @@ const api = (fixtures) => (route) => {
   if (p.startsWith('/api/widgets/meals')) return route.fulfill({ json: fixtures.meals });
   if (p.startsWith('/api/widgets/birthdays')) return route.fulfill({ json: fixtures.birthdays });
   if (p.startsWith('/api/widgets/waste')) return route.fulfill({ json: fixtures.waste });
-  if (p.startsWith('/api/widgets/weather')) return route.fulfill({json:{fetched_at:t(today,'14:08'),data:{temperature:7,apparentTemperature:4,precipitationProbability:20,weathercode:3,windspeed:12,hourly:[]}}});
+  if (p.startsWith('/api/widgets/weather')) return route.fulfill({json:{fetched_at:t(today,time),data:{temperature:7,apparentTemperature:4,precipitationProbability:20,weathercode:3,windspeed:12,hourly:[{time:t(tomorrow,'07:00'),temperature:3,apparentTemperature:1,precipitationProbability:60,weathercode:61}]}}});
   if (p.startsWith('/api/')) return route.fulfill({ json: {} });
   if (url.origin === new URL(base).origin) return route.continue();
   // The icon webfont (same CDN as in production) keeps screenshots faithful.
-  if (url.host === 'cdn.jsdelivr.net' && url.pathname.includes('@tabler/icons-webfont')) return route.continue();
+  if (url.host === 'cdn.jsdelivr.net' && url.pathname.includes('@tabler/icons-webfont')) {
+    const asset = url.pathname.split('/dist/')[1];
+    if (process.env.TABLER_DIR && asset && /^(?:fonts\/)?[\w.-]+$/.test(asset))
+      return route.fulfill({ path: process.env.TABLER_DIR + '/' + asset });
+    return route.continue();
+  }
   return route.abort();
 };
 
@@ -130,13 +135,16 @@ try {
     ['mittag',1280,720,'light','14:10'],
     ['abend',1280,720,'light','19:00'],
     ['dunkel',1280,720,'dark','14:10'],
+    ['viele',1280,720,'light','14:10'],
     ['kompakt',1024,600,'light','14:10'],
     ['mobil',390,844,'light','14:10'],
   ]) {
+    if (process.env.PREVIEW_SCENARIO && !process.env.PREVIEW_SCENARIO.split(',').includes(label)) continue;
     const context = await browser.newContext({ viewport:{width,height}, timezoneId:'Europe/Berlin', locale:'de-DE', colorScheme, serviceWorkers:'block' });
     const page = await context.newPage();
     await page.clock.install({time:new Date(today+'T'+clock+':00+01:00')});
-    await page.route('**/*', api(scenarios.realistic));
+    const state = label==='viele' ? {...boardState,tasks:[...tasks,...['Wäsche verteilen','Harfe üben','Zimmermüll leeren','Schulranzen packen','Bett beziehen'].map(name=>task('u1',name))]} : boardState;
+    await page.route('**/*', api(scenarios.realistic,state,clock));
     page.on('pageerror', e => errors.push(e.message));
     await page.goto(base+'/', {waitUntil:'domcontentloaded', timeout:120000});
     await page.getByText('Mia', {exact:true}).first().waitFor({timeout:30000});
@@ -150,10 +158,12 @@ try {
       });
       console.log(label, bounds);
       assert.equal(bounds.cards,4);
+      if(label==='viele') { assert.ok(await page.locator('.dashboard-task-list').count()); await page.getByText(/weitere aktuelle Aufgaben/).first().waitFor(); }
       assert.ok(bounds.scrollWidth <= bounds.width+2, label+' horizontal overflow');
       assert.ok(bounds.cardOverflow.every(n=>n<=2), label+' child content clipped');
       if (width===1280) assert.ok(bounds.scrollHeight<=bounds.height+2,label+' vertical overflow');
     }
+    if (shots) { await page.evaluate(()=>document.fonts.ready); }
     if (shots) await page.screenshot({path:shots+'/'+label+'.png'});
     if (!process.env.BASELINE && label==='mittag') {
       await page.getByRole('button',{name:'Kinodetails öffnen'}).click();
