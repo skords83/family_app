@@ -104,3 +104,62 @@ it('never offers legacy overwrite when an empty server row already exists', asyn
   expect(screen.queryByText(/Eine ältere lokale Kopie/)).toBeNull();
   expect(writes()).toHaveLength(0);
 });
+
+it('merges exactly the three permitted blocks and never adjacent hours across boundaries', async () => {
+  const other = { ...lesson, name: 'Sport' };
+  plans = { kid: {
+    Mo_0: lesson, Mo_1: lesson, Mo_2: lesson, Mo_3: lesson,
+    Mo_4: lesson, Mo_5: lesson, Mo_6: lesson, Mo_7: lesson, Mo_8: lesson,
+    Di_0: lesson, Di_1: other, Di_2: other, Di_3: lesson,
+    Di_4: lesson, Di_5: other,
+  } };
+  render(<TimetablePage />);
+  for (const [first, row] of [[1, 2], [3, 4], [5, 6]]) {
+    const cell = await screen.findByRole('button', { name: `Mo, ${first}. und ${first + 1}. Stunde: Deutsch` });
+    expect(cell.style.gridRow).toBe(`${row} / span 2`);
+    expect(cell.textContent).toBe('Deutsch');
+  }
+  for (const hour of [7, 8, 9]) {
+    expect(screen.getByRole('button', { name: `Mo, ${hour}. Stunde: Deutsch` }).style.gridRow).toContain('span 1');
+  }
+  for (const [hour, name] of [[1, 'Deutsch'], [2, 'Sport'], [3, 'Sport'], [4, 'Deutsch'], [5, 'Deutsch'], [6, 'Sport']]) {
+    expect(screen.getByRole('button', { name: `Di, ${hour}. Stunde: ${name}` }).style.gridRow).toContain('span 1');
+  }
+  expect(writes()).toHaveLength(0);
+  await enterEdit();
+  expect(screen.getByRole('button', { name: 'Mo, 4. Stunde: Deutsch' })).toBeTruthy();
+  fireEvent.click(screen.getByText('Bearbeitung beenden'));
+  expect(screen.getByRole('button', { name: 'Mo, 3. und 4. Stunde: Deutsch' })).toBeTruthy();
+  expect(writes()).toHaveLength(0);
+});
+
+it.each([1, 3, 5])('offers explicit double entry starting at hour %i, without silently overwriting the next subject', async (hour) => {
+  const start = hour - 1;
+  const other = { ...lesson, name: 'Sport' };
+  plans = { kid: { [`Mo_${start}`]: lesson, [`Mo_${start + 1}`]: other, Mo_8: other } };
+  render(<TimetablePage />);
+  await screen.findByRole('button', { name: `Mo, ${hour}. Stunde: Deutsch` });
+  await enterEdit();
+  fireEvent.click(screen.getByRole('button', { name: `Mo, ${hour}. Stunde: Deutsch` }));
+  const checkbox = screen.getByRole('checkbox', { name: /Als Doppelstunde eintragen/ }) as HTMLInputElement;
+  expect(checkbox.checked).toBe(false);
+  fireEvent.click(checkbox);
+  expect(screen.getByText(/wird auch „Sport“/)).toBeTruthy();
+  fireEvent.click(screen.getByText('Speichern'));
+  await waitFor(() => expect(writes()).toHaveLength(2));
+  expect(JSON.parse(writes()[0][1]!.body as string)).toEqual({
+    [`Mo_${start}`]: lesson, [`Mo_${start + 1}`]: lesson, Mo_8: other,
+  });
+});
+
+it('allows editing and deleting individual halves of an existing double lesson', async () => {
+  plans = { kid: { Mo_4: lesson, Mo_5: lesson } };
+  render(<TimetablePage />);
+  await screen.findByRole('button', { name: 'Mo, 5. und 6. Stunde: Deutsch' });
+  await enterEdit();
+  fireEvent.click(screen.getByRole('button', { name: 'Mo, 6. Stunde: Deutsch' }));
+  expect(screen.queryByRole('checkbox', { name: /Als Doppelstunde/ })).toBeNull();
+  fireEvent.click(screen.getByText('Stunde löschen'));
+  await waitFor(() => expect(writes()).toHaveLength(1));
+  expect(JSON.parse(writes()[0][1]!.body as string)).toEqual({ Mo_4: lesson });
+});

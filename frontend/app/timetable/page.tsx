@@ -31,8 +31,7 @@ type SubjectColorMap = Record<string, { bg: string; fg: string }>;
 
 /* ------------------------------------------------------------------ */
 /*  Slots – 9 Einzelstunden (1.–9.)                                   */
-/*  Slots 0+1 (1.+2. Stunde) = Hauptunterricht-Paar,                  */
-/*  visuell verschmolzen wenn gleiches Fach.                           */
+/*  Doppelstunden: 1+2, 3+4, 5+6; nur innerhalb dieser Blöcke.           */
 /* ------------------------------------------------------------------ */
 
 const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr'] as const;
@@ -49,6 +48,7 @@ const SLOTS = [
   '9. (15:15–16:00)',
 ] as const;
 
+const DOUBLE_STARTS = [0, 2, 4];
 const SLOT_LABELS = ['1.', '2.', '3.', '4.', '5.', '6.', '7.', '8.', '9.'] as const;
 
 /* ------------------------------------------------------------------ */
@@ -313,8 +313,9 @@ export default function TimetablePage() {
     const existing = tt[key];
     setEditName(existing?.name ?? '');
     setEditColor(existing ? findColor(existing.fg) : COLORS[0]);
-    // Default: 1. Stunde → beide ausfüllen anbieten
-    setFillBoth(slot === 0);
+    // Nur eine bereits vorhandene Doppelstunde vorauswählen.
+    // Eine anders belegte Folgestunde nie implizit überschreiben.
+    setFillBoth(DOUBLE_STARTS.includes(slot) && isMergedPair(day, slot));
     setEditing({ day, slot });
   }
 
@@ -327,9 +328,9 @@ export default function TimetablePage() {
     const lesson: Lesson = { name: trimmed, bg: editColor.bg, fg: editColor.fg };
     updatedTt[`${editing.day}_${editing.slot}`] = lesson;
 
-    // "Auch 2. Stunde" — wenn Slot 0 und fillBoth aktiv
-    if (editing.slot === 0 && fillBoth) {
-      updatedTt[`${editing.day}_1`] = lesson;
+    // Nur explizit gewählte Doppelstunden innerhalb eines festen Blocks.
+    if (DOUBLE_STARTS.includes(editing.slot) && fillBoth) {
+      updatedTt[`${editing.day}_${editing.slot + 1}`] = lesson;
     }
 
     await runWrite(async () => {
@@ -367,10 +368,11 @@ export default function TimetablePage() {
     }, 'Fachfarbe eventuell nur teilweise gespeichert. Bitte erneut versuchen.');
   }
 
-  /* ---- Merge detection for HU (slots 0 + 1) ---- */
-  function isMergedPair(day: string): boolean {
-    const l0 = tt[`${day}_0`];
-    const l1 = tt[`${day}_1`];
+  /* ---- Merge detection within fixed double-lesson blocks ---- */
+  function isMergedPair(day: string, start: number): boolean {
+    if (!DOUBLE_STARTS.includes(start)) return false;
+    const l0 = tt[`${day}_${start}`];
+    const l1 = tt[`${day}_${start + 1}`];
     return !!l0?.name && !!l1?.name && l0.name === l1.name;
   }
 
@@ -432,7 +434,7 @@ export default function TimetablePage() {
         </div>
 
         {message && !editing && <p role="status" className="mb-3 text-sm" style={{ color: 'var(--family-text)' }}>{message}</p>}
-        {editMode && <p className="mb-3 text-sm" style={{ color: 'var(--family-text2)' }}>Tippe auf eine Stunde, um sie zu bearbeiten.</p>}
+        {editMode && <p className="mb-3 text-sm" style={{ color: 'var(--family-text2)' }}>Tippe auf eine Stunde, um sie zu bearbeiten. Doppelstunden werden hier einzeln angezeigt.</p>}
         {!loading && !loadError && recovery && (
           <div className="mb-3 p-3 rounded-xl text-sm" style={{ background: 'var(--family-surface2)', color: 'var(--family-text)' }}>
             Eine ältere lokale Kopie wurde gefunden. {editMode ? (
@@ -573,164 +575,68 @@ export default function TimetablePage() {
           /* ---- Timetable grid ---- */
           <>
           {!Object.keys(tt).length && <p className="mb-3 text-sm" style={{ color: 'var(--family-text2)' }}>Noch kein Stundenplan eingetragen.</p>}
-          <div
-            className="rounded-2xl overflow-hidden"
-            style={{ border: '0.5px solid var(--family-line)', background: 'var(--family-surface)' }}
-          >
-            {/* Header row */}
-            <div
-              className="grid"
-              style={{
-                gridTemplateColumns: '90px repeat(5, 1fr)',
-                borderBottom: '0.5px solid var(--family-line)',
-              }}
-            >
-              <div
-                style={{
-                  borderRight: '0.5px solid var(--family-line)',
-                  background: 'var(--family-surface2)',
-                }}
-              />
+          <div className="rounded-2xl overflow-x-auto"
+            style={{ border: '0.5px solid var(--family-line)', background: 'var(--family-surface)' }}>
+            <div className="grid" style={{
+              minWidth: 560,
+              gridTemplateColumns: '90px repeat(5, minmax(0, 1fr))',
+              gridTemplateRows: 'auto repeat(9, minmax(44px, auto))',
+            }}>
+              {/* Day headings and time labels occupy explicit grid tracks. */}
+              <div style={{ gridRow: 1, gridColumn: 1, background: 'var(--family-surface2)',
+                borderRight: '0.5px solid var(--family-line)', borderBottom: '0.5px solid var(--family-line)' }} />
               {DAYS.map((day, di) => (
-                <div
-                  key={day}
-                  className="py-3 flex items-center justify-center"
-                  style={{
+                <div key={day} className="py-3 flex items-center justify-center"
+                  style={{ gridRow: 1, gridColumn: di + 2, background: 'var(--family-surface2)',
                     borderRight: di < 4 ? '0.5px solid var(--family-line)' : 'none',
-                    background: 'var(--family-surface2)',
-                  }}
-                >
-                  <span
-                    className="text-[11px] font-sans font-semibold uppercase tracking-wider"
-                    style={{ color: 'var(--family-text3)' }}
-                  >
-                    {day}
-                  </span>
+                    borderBottom: '0.5px solid var(--family-line)' }}>
+                  <span className="text-[11px] font-sans font-semibold uppercase tracking-wider"
+                    style={{ color: 'var(--family-text3)' }}>{day}</span>
                 </div>
               ))}
-            </div>
-
-            {/* Slot rows */}
-            {SLOTS.map((slotLabel, si) => {
-              // Skip rendering slot 1 row-header + cells when ALL days have merged HU
-              // (not feasible cleanly — instead handle per-cell)
-              const isSlot1 = si === 1;
-
-              return (
-                <div
-                  key={si}
-                  className="grid"
-                  style={{
-                    gridTemplateColumns: '90px repeat(5, 1fr)',
-                    borderBottom:
-                      si < SLOTS.length - 1
-                        ? '0.5px solid var(--family-line)'
-                        : 'none',
-                  }}
-                >
-                  {/* Time label */}
-                  <div
-                    className="px-2 py-2 flex items-center justify-end"
-                    style={{
-                      borderRight: '0.5px solid var(--family-line)',
-                      background: 'var(--family-surface2)',
-                    }}
-                  >
-                    <span
-                      className="text-[10px] font-sans text-right leading-tight"
-                      style={{ color: 'var(--family-text3)' }}
-                    >
-                      {slotLabel}
-                    </span>
-                  </div>
-
-                  {/* Day cells */}
-                  {DAYS.map((day, di) => {
-                    const key = `${day}_${si}`;
-                    const lesson = tt[key];
-
-                    // Merge detection: slot 0 merged with slot 1
-                    const merged = isMergedPair(day);
-                    const isTopOfMerge = si === 0 && merged;
-                    const isBottomOfMerge = isSlot1 && merged;
-
-                    // Bottom half of merge: show empty continuation
-                    if (isBottomOfMerge) {
-                      return (
-                        <button
-                          key={day}
-                          disabled={!editMode || saving}
-                          aria-label={`${day}, ${si + 1}. Stunde${lesson ? `: ${lesson.name}` : ""}`}
-                          onClick={() => openEdit(day, si)}
-                          className="relative p-1.5 text-left group"
-                          style={{
-                            borderRight:
-                              di < 4 ? '0.5px solid var(--family-line)' : 'none',
-                            minHeight: 44,
-                          }}
-                        >
-                          {/* Colored continuation bar (no text) */}
-                          <div
-                            className="w-full h-full rounded-b-lg"
-                            style={{
-                              background: lesson.bg,
-                              marginTop: -6,
-                              borderBottomLeftRadius: 8,
-                              borderBottomRightRadius: 8,
-                            }}
-                          />
-                        </button>
-                      );
-                    }
-
-                    return (
-                      <button
-                        key={day}
-                        disabled={!editMode || saving}
-                          aria-label={`${day}, ${si + 1}. Stunde${lesson ? `: ${lesson.name}` : ""}`}
-                          onClick={() => openEdit(day, si)}
-                        className="relative p-1.5 text-left transition-all group"
-                        style={{
-                          borderRight:
-                            di < 4 ? '0.5px solid var(--family-line)' : 'none',
-                          minHeight: isTopOfMerge ? 44 : 44,
-                        }}
-                      >
-                        {lesson ? (
-                          <div
-                            className="w-full h-full px-2 py-1.5 flex items-center"
-                            style={{
-                              background: lesson.bg,
-                              borderRadius: isTopOfMerge
-                                ? '8px 8px 0 0'
-                                : '8px',
-                              marginBottom: isTopOfMerge ? -6 : 0,
-                            }}
-                          >
-                            <span
-                              className="text-xs font-sans font-medium truncate"
-                              style={{ color: lesson.fg }}
-                            >
-                              {lesson.name}
-                            </span>
-                          </div>
-                        ) : (
-                          <div
-                            className={`w-full h-full rounded-lg flex items-center justify-center ${editMode ? "opacity-100" : "opacity-0"}`}
-                            style={{ background: 'var(--family-surface2)' }}
-                          >
-                            <i
-                              className="ti ti-plus"
-                              style={{ fontSize: 14, color: 'var(--family-text3)' }}
-                            />
-                          </div>
-                        )}
-                      </button>
-                    );
-                  })}
+              {SLOTS.map((slotLabel, si) => (
+                <div key={si} className="px-2 py-2 flex items-center justify-end"
+                  style={{ gridRow: si + 2, gridColumn: 1, background: 'var(--family-surface2)',
+                    borderRight: '0.5px solid var(--family-line)',
+                    borderBottom: si < SLOTS.length - 1 ? '0.5px solid var(--family-line)' : 'none' }}>
+                  <span className="text-[10px] font-sans text-right leading-tight"
+                    style={{ color: 'var(--family-text3)' }}>{slotLabel}</span>
                 </div>
-              );
-            })}
+              ))}
+              {/* In view mode a double lesson is one real two-row grid cell.
+                  In edit mode each individual period stays independently editable. */}
+              {SLOTS.flatMap((_, si) => DAYS.map((day, di) => {
+                if (!editMode && isMergedPair(day, si - 1)) return null;
+                const lesson = tt[`${day}_${si}`];
+                const span = !editMode && isMergedPair(day, si) ? 2 : 1;
+                return (
+                  <button key={`${day}_${si}`}
+                    disabled={!editMode || saving}
+                    aria-label={`${day}, ${span === 2 ? `${si + 1}. und ${si + 2}. Stunde` : `${si + 1}. Stunde`}${lesson ? `: ${lesson.name}` : ''}`}
+                    onClick={() => openEdit(day, si)}
+                    className="relative p-1.5 text-left min-w-0"
+                    style={{
+                      gridColumn: di + 2, gridRow: `${si + 2} / span ${span}`,
+                      borderRight: di < 4 ? '0.5px solid var(--family-line)' : 'none',
+                      borderBottom: si + span < SLOTS.length ? '0.5px solid var(--family-line)' : 'none',
+                    }}>
+                    {lesson ? (
+                      <div className="w-full h-full rounded-lg px-2 py-1.5 flex items-center"
+                        style={{ background: lesson.bg }}>
+                        <span className="text-xs font-sans font-medium truncate" style={{ color: lesson.fg }}>
+                          {lesson.name}
+                        </span>
+                      </div>
+                    ) : (
+                      <div className={`w-full h-full rounded-lg flex items-center justify-center ${editMode ? 'opacity-100' : 'opacity-0'}`}
+                        style={{ background: 'var(--family-surface2)' }}>
+                        <i className="ti ti-plus" style={{ fontSize: 14, color: 'var(--family-text3)' }} />
+                      </div>
+                    )}
+                  </button>
+                );
+              }))}
+            </div>
           </div>
           </>
         )}
@@ -825,26 +731,23 @@ export default function TimetablePage() {
               ))}
             </div>
 
-            {/* "Auch 2. Stunde" checkbox — only when editing slot 0 */}
-            {editing.slot === 0 && (
-              <label
-                className="flex items-center gap-2 mb-4 cursor-pointer select-none"
-                onClick={() => { if (!saving) setFillBoth(v => !v); }}
-              >
-                <span
-                  className="w-5 h-5 rounded flex items-center justify-center text-xs transition-all"
-                  style={{
-                    background: fillBoth ? 'var(--family-accent)' : 'var(--family-surface2)',
-                    color: fillBoth ? '#fff' : 'transparent',
-                    border: '0.5px solid var(--family-line)',
-                  }}
-                >
-                  ✓
-                </span>
-                <span className="text-xs font-sans" style={{ color: 'var(--family-text2)' }}>
-                  Auch 2. Stunde (HU-Block)
-                </span>
-              </label>
+            {DOUBLE_STARTS.includes(editing.slot) && (
+              <div className="mb-4">
+                <label className="flex items-center gap-2 cursor-pointer select-none">
+                  <input type="checkbox" checked={fillBoth} disabled={saving}
+                    onChange={e => setFillBoth(e.target.checked)}
+                    className="w-5 h-5" style={{ accentColor: 'var(--family-accent)' }} />
+                  <span className="text-xs font-sans" style={{ color: 'var(--family-text2)' }}>
+                    Als Doppelstunde eintragen ({editing.slot + 1}. + {editing.slot + 2}. Stunde)
+                  </span>
+                </label>
+                {fillBoth && tt[`${editing.day}_${editing.slot + 1}`]?.name &&
+                  tt[`${editing.day}_${editing.slot + 1}`].name !== editName.trim() && (
+                  <p className="mt-2 text-xs" style={{ color: 'var(--family-text2)' }}>
+                    Beim Speichern wird auch „{tt[`${editing.day}_${editing.slot + 1}`].name}“ in der {editing.slot + 2}. Stunde ersetzt.
+                  </p>
+                )}
+              </div>
             )}
 
             {/* Preview */}
@@ -873,7 +776,7 @@ export default function TimetablePage() {
                 className="flex-1 py-2.5 rounded-xl text-sm font-sans transition-all"
                 style={{ background: 'var(--family-surface2)', color: 'var(--family-text2)' }}
               >
-                Löschen
+                Stunde löschen
               </button>
               <button
                 onClick={saveLesson}
