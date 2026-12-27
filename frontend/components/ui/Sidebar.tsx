@@ -4,7 +4,7 @@ import { NightControl } from "../burn-in/NightControl";
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { Heater, Utensils, type LucideIcon } from 'lucide-react';
+import { Gift, Heater, Utensils, type LucideIcon } from 'lucide-react';
 
 /** A Tabler webfont class ("ti-…") or a Lucide icon component. */
 type Icon = string | LucideIcon;
@@ -16,6 +16,7 @@ const NAV: { href: string; icon: Icon; label: string }[] = [
   { href: '/meals',     icon: Utensils,              label: 'Essensplan'    },
   { href: '/shopping',  icon: 'ti-shopping-cart',      label: 'Einkaufsliste' },
   { href: '/heating',   icon: Heater,                  label: 'Heizung'       },
+  { href: '/rewards',   icon: Gift,                    label: 'Belohnungen'   },
   { href: '/weather',   icon: 'ti-cloud',              label: 'Wetter'        },
 ];
 const BOTTOM_NAV: { href: string; icon: Icon; label: string }[] = [

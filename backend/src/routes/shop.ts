@@ -14,6 +14,7 @@ import {
   markActive,
   notifyShop,
   present,
+  publicCatalog,
   shopActive,
   syncShop,
 } from '../lib/shop';
@@ -147,6 +148,7 @@ const handle =
       if (activate) switching = false;
     }
   };
+shopRouter.get('/catalog', (_req, res) => res.json(publicCatalog()));
 shopRouter.get('/parent', requireParentAuth, handle(true));
 shopRouter.post('/parent', requireParentAuth, handle(true));
 shopRouter.get('/child', handle(false));

@@ -27,11 +27,12 @@ type Wish = Offer & {
   key: string;
   detail: string;
   owner?: string;
+  icon?: string;
   subsidy?: number;
   paidDay?: string;
   refundDay?: string;
   amounts: Record<string, number>;
-  stage: 'open' | 'approved' | 'paid' | 'cancelled' | 'refunded';
+  stage: 'proposed' | 'open' | 'approved' | 'paid' | 'cancelled' | 'refunded';
   cinema?: string;
 };
 type Selection = {
@@ -66,6 +67,10 @@ export function check(value: unknown, message = 'Bitte aktualisieren und erneut 
 }
 export const total = (w: Wish) => (w.subsidy ?? 0) + Object.values(w.amounts).reduce((a, b) => a + b, 0);
 const held = (w: Wish) => w.stage === 'open' || w.stage === 'approved';
+const personalGoal = (w: Wish) => w.group === 'individual';
+const activeGoal = (w: Wish) => personalGoal(w) && (held(w) || w.stage === 'proposed');
+export const publicCatalog = () => ({ active: shopActive(), catalog: shopActive() ? catalog : [] });
+
 function source() {
   const origin = checkedOrigin(process.env.DONETICK_URL ?? '', process.env.DONETICK_API_TOKEN ?? '');
   const map = process.env.DONETICK_USER_MAP ?? '';
@@ -152,7 +157,7 @@ export function present(v: View, child?: string) {
   const me = accounts.find((a) => a.id === child);
   if (child) check(me && s.started);
   const wishes = s.wishes
-    .filter((w) => !child || ((!w.owner || w.owner === child) && held(w)))
+    .filter((w) => !child || ((!w.owner || w.owner === child) && (held(w) || (personalGoal(w) && w.stage === 'proposed'))))
     .map((w) => {
       const { amounts, owner, ...rest } = w;
       return {
@@ -302,6 +307,35 @@ export async function applyShop(db: DB, v: View, b: Record<string, unknown>, chi
         }
       }
     }
+  } else if (action === 'personalGoalPropose' || action === 'personalGoalCreate') {
+    const owner = child ?? b.user;
+    const proposal = action === 'personalGoalPropose';
+    check(proposal ? !!child : !child);
+    check(typeof owner === 'string' && accounts.some(a => a.id === owner));
+    check(detail && !s.wishes.some(w => activeGoal(w) && w.owner === owner),
+      'Es gibt bereits ein persönliches Sparziel.');
+    const price = proposal ? 0 : b.price;
+    check(typeof price === 'number' && Number.isSafeInteger(price) && (proposal || (price >= 1 && price <= 10000)),
+      'Bitte ganze Punkte zwischen 1 und 10000 eintragen.');
+    const icon = catalog.find(o => o.id === b.icon)?.id ?? 'personal-goal';
+    s.wishes.unshift({ id: 'personal-goal', group: 'individual', title: detail, price,
+      key: randomUUID(), detail: '', icon, owner, amounts: {}, stage: proposal ? 'proposed' : 'open' });
+  } else if (action === 'personalGoalConfirm') {
+    const w = find();
+    check(!child && w && activeGoal(w) && w.stage === 'proposed');
+    const price = b.price;
+    check(typeof price === 'number' && Number.isSafeInteger(price) && price >= 1 && price <= 10000);
+    w.price = price;
+    if (detail) w.title = detail;
+    w.icon = b.icon === 'personal-goal' ? 'personal-goal' : catalog.find(o => o.id === b.icon)?.id ?? w.icon;
+    w.stage = 'open';
+  } else if (action === 'personalGoalRedeem') {
+    const w = find();
+    const me = accounts.find(a => a.id === child);
+    check(child && me && w && personalGoal(w) && w.owner === child && w.stage === 'open' && total(w) === 0);
+    check(me.free >= w.price, 'Du brauchst noch Punkte.');
+    // Only the explicit redemption request reserves the full price; saving itself never does.
+    w.amounts[child] = w.price;
   } else if (child) {
     const me = accounts.find((a) => a.id === child);
     check(me && action === 'contribute');
@@ -310,7 +344,7 @@ export async function applyShop(db: DB, v: View, b: Record<string, unknown>, chi
       check(!b.key && offer && ['persoenlich', 'gemeinsam'].includes(offer.group));
       w = add(offer, offer.group === 'persoenlich' ? child : undefined);
     }
-    check(w.stage === 'open' && (!w.owner || w.owner === child) && total(w) < w.price);
+    check(!personalGoal(w) && w.stage === 'open' && (!w.owner || w.owner === child) && total(w) < w.price);
     const old = w.amounts[child] ?? 0;
     if (w.id === 'kino-01')
       check(old > 0 || Object.keys(w.amounts).length < 2, 'Es wählen schon zwei Kinder.');
@@ -402,7 +436,7 @@ export async function applyShop(db: DB, v: View, b: Record<string, unknown>, chi
     if (choice && (action === 'cancel' || action === 'refund'))
       s.selection = { mode: 'family', title: '', votes: [], approved: false };
     if (action === 'cancel') {
-      check(held(w));
+      check(held(w) || (personalGoal(w) && w.stage === 'proposed'));
       w.stage = 'cancelled';
     } else if (action === 'approve') {
       check(!choice, 'Bitte zuerst den Film prüfen.');
