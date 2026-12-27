@@ -97,8 +97,36 @@ bool initializeReader() {
 #endif
   reader.begin();
   const uint32_t version = reader.getFirmwareVersion();
+  Serial.printf("[diag] Firmware version: 0x%08lX\n", (unsigned long)version);
+  if (!version) {
+    Serial.println("[diag] Firmware detection FAILED");
+    return false;
+  }
+
+  // SAMConfiguration and RFConfiguration return no payload on success.
+  // Seeed's boolean wrappers may mistake a valid zero-length response
+  // for failure. Check the acknowledged command and response directly.
+  PN532Interface &link = transport;
+  uint8_t response[32];
+
+  const uint8_t sam[] = {0x14, 0x01, 0x14, 0x01};
+  if (link.writeCommand(sam, sizeof(sam)) != 0) {
+    Serial.println("[diag] SAM command FAILED");
+    return false;
+  }
+  int result = link.readResponse(response, sizeof(response), 1000);
+  Serial.printf("[diag] SAM response: %d\n", result);
+  if (result != 0) return false;
+
   // Finite RF activation retries as well as a finite host read timeout.
-  if (!version || !reader.SAMConfig() || !reader.setPassiveActivationRetries(0x01)) return false;
+  const uint8_t retries[] = {0x32, 0x05, 0xFF, 0x01, 0x01};
+  if (link.writeCommand(retries, sizeof(retries)) != 0) {
+    Serial.println("[diag] Retry command FAILED");
+    return false;
+  }
+  result = link.readResponse(response, sizeof(response), 1000);
+  Serial.printf("[diag] Retry response: %d\n", result);
+  if (result != 0) return false;
   Serial.printf("[pn532] ready, firmware %02lX.%02lX\n",
     (unsigned long)((version >> 16) & 255), (unsigned long)((version >> 8) & 255));
   return true;
