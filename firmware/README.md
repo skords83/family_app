@@ -2,11 +2,24 @@
 Dieser Arduino-Sketch ersetzt die verlorene Leser-Firmware; die Familien-App selbst wird nicht geändert. **Noch nicht auf Hardware kompiliert oder getestet.** Board, PN532-Transport, GPIO-Belegung, Versorgung und ggf. Reset-Leitung vor Upload am tatsächlichen Aufbau verifizieren. Nicht blind die Beispielpins übernehmen.
 
 ## Einrichtung
-1. Arduino IDE: Sven hat ein AZDelivery ESP32 NodeMCU Dev Kit C mit ESP32-WROOM-32 und CP2102 (USB-C) bestätigt. Als Ausgangspunkt „ESP32 Dev Module“ mit Arduino-ESP32 Core 3.x wählen; Flashgröße/Port am konkreten Board prüfen. Transport und GPIOs sind noch nicht bestätigt. Als NFC-Bibliothek [Seeed-Studio PN532-Arduino](https://github.com/Seeed-Studio/PN532) ab v1.1.0 installieren (I2C/SPI/HSU-Unterstützung ohne globale Build-Flags). Nicht mit Adafruit-PN532 oder der älteren Elechouse-Bibliothek verwechseln.
-2. Sketch `family_nfc_reader/family_nfc_reader.ino` öffnen. `ReaderConfig.example.h` lokal als `ReaderConfig.h` kopieren. Genau einen Transport und die tatsächlich verdrahteten GPIOs konfigurieren.
+1. Arduino IDE: Sven hat ein AZDelivery ESP32 NodeMCU Dev Kit C mit ESP32-WROOM-32 und CP2102 (USB-C) bestätigt. Als Ausgangspunkt „ESP32 Dev Module“ mit Arduino-ESP32 Core 3.x wählen; Flashgröße/Port am konkreten Board prüfen. Die Fotos vom 27.12. zeigen SPI am vorhandenen Lesermodul; GPIOs entsprechend der sichtbaren Steckerpositionen (siehe Tabelle unten). Als NFC-Bibliothek [Seeed-Studio PN532-Arduino](https://github.com/Seeed-Studio/PN532) ab v1.1.0 installieren (I2C/SPI/HSU-Unterstützung ohne globale Build-Flags). Nicht mit Adafruit-PN532 oder der älteren Elechouse-Bibliothek verwechseln.
+2. Sketch `family_nfc_reader/family_nfc_reader.ino` öffnen. `ReaderConfig.example.h` lokal als `ReaderConfig.h` kopieren. SPI und die auf den Fotos identifizierten GPIOs sind in der Vorlage voreingestellt. Vor Upload nochmals am Board abgleichen.
 3. Bestehende WLAN-Daten und den bereits am Backend konfigurierten `ESP32_DEVICE_KEY` eintragen. Schlüssel nicht in Git einchecken oder im Chat teilen. `ReaderConfig.h` ist absichtlich ignoriert.
 4. Eine vertrauenswürdige Root-CA der tatsächlichen TLS-Zertifikatskette von family.skords.de als PEM eintragen. Kein `setInsecure()`, kein HTTP, keine Weiterleitungen. Die Uhr wird per NTP synchronisiert; vor gültiger Uhrzeit kein Scan-POST.
 5. Serial Monitor: 115200 Baud. Vor Upload möglichst die vorhandene Flash-Firmware lokal sichern; die dafür nötigen Parameter hängen vom konkreten ESP32-Modell ab. Dann zunächst kompilieren und erst nach Abgleich flashen.
+
+## Vorhandene Verdrahtung (Fotoabgleich 27.12.2026)
+
+| PN532 | Kabelfarbe | ESP32 |
+|---|---|---|
+| SCK | Orange | GPIO18 |
+| MISO | Gelb | GPIO19 |
+| MOSI | Violett | GPIO23 |
+| SS | Grau | GPIO5 |
+| VCC | Rot | offenbar 3V3 (Beschriftung vor Upload prüfen) |
+| GND | Braun/dunkel | GND |
+
+IRQ und RSTO sind nicht angeschlossen. Kein separater RSTPD_N-Anschluss sichtbar; Reset-Pin bleibt -1. Die DIP-Schalter stehen für SPI, sofern der vorhandene Anschluss wie bisher arbeitet; auf dem Foto ist ihre genaue Stellung nicht eindeutig lesbar. Keine Änderung der Verdrahtung oder Versorgung erforderlich, sofern Fotoabgleich am Board stimmt.
 
 ## Verhalten
 - Mehrfachmessungen einer Figur werden entprellt. Zwei aufeinanderfolgende gültige UID-Messungen lösen maximal einen Zustellversuch aus. Drei gesunde Leer-Messungen und mindestens 700 ms Leerzeit erlauben eine erneute Auflage derselben Figur. Ein stabil erkannter anderer Tag darf direkt folgen. Nach Neustart erst leeres Lesefeld erforderlich.

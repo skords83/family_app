@@ -1,18 +1,19 @@
 #pragma once
 // Copy to ReaderConfig.h locally; that file is excluded from Git.
-// Select exactly one transport after verifying your actual wiring.
+// SPI wiring as identified in Sven’s photos (2026-12-27).
+// Confirm pin labels before upload; select exactly one transport.
 // #define FAMILY_PN532_I2C
-// #define FAMILY_PN532_SPI
+#define FAMILY_PN532_SPI
 // #define FAMILY_PN532_UART
 
 // I2C: GPIO numbers (not pin positions).
 // #define FAMILY_SDA 21
 // #define FAMILY_SCL 22
 // SPI:
-// #define FAMILY_SCK 18
-// #define FAMILY_MISO 19
-// #define FAMILY_MOSI 23
-// #define FAMILY_CS 5
+#define FAMILY_SCK 18
+#define FAMILY_MISO 19
+#define FAMILY_MOSI 23
+#define FAMILY_CS 5
 // UART: RX/TX from ESP32 perspective.
 // #define FAMILY_RX 16
 // #define FAMILY_TX 17
