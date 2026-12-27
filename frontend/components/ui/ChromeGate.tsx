@@ -19,7 +19,7 @@ function installUnauthorizedRedirect() {
     const response = await originalFetch(...args);
     const input = args[0];
     const url = typeof input === 'string' ? input : (input as Request).url ?? '';
-    if (response.status === 401 && url.includes('/api/') && window.location.pathname !== '/login') {
+    if (response.status === 401 && response.headers.get('X-Family-Auth') !== 'parent' && url.includes('/api/') && window.location.pathname !== '/login') {
       window.location.href = '/login';
     }
     return response;

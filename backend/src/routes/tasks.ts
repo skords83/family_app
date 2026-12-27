@@ -304,7 +304,7 @@ tasksRouter.post('/verify-parent-pin', pinAttemptLimiter, async (req: Request, r
     const result = await verifyParentAuth(pin);
     if (!result.valid) {
       // 401 statt 200, damit der Fehlversuch im pinAttemptLimiter zählt
-      return res.status(401).json({ valid: false });
+      return res.set('X-Family-Auth', 'parent').status(401).json({ valid: false });
     }
     const token = generateParentToken(result.userId);
     res.json({ valid: true, ...(token ? { token } : {}), userId: result.userId ?? null });

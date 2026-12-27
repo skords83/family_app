@@ -81,14 +81,14 @@ export async function requireParentAuth(
     try {
       const payload = jwt.verify(authHeader.slice(7), secret) as JwtPayload;
       if (payload.kind === 'site_session') {
-        res.status(401).json({ error: 'Ungültiges oder abgelaufenes Token' });
+        res.set('X-Family-Auth', 'parent').status(401).json({ error: 'Ungültiges oder abgelaufenes Token' });
         return;
       }
       req.parentAuth = { userId: payload.userId };
       next();
       return;
     } catch {
-      res.status(401).json({ error: 'Ungültiges oder abgelaufenes Token' });
+      res.set('X-Family-Auth', 'parent').status(401).json({ error: 'Ungültiges oder abgelaufenes Token' });
       return;
     }
   }
@@ -98,7 +98,7 @@ export async function requireParentAuth(
   // hier ein unbegrenzter Weg, den PIN durchzuprobieren.
   const pin = req.body?.pin as string | undefined;
   if (!pin) {
-    res.status(401).json({ error: 'Authentifizierung erforderlich' });
+    res.set('X-Family-Auth', 'parent').status(401).json({ error: 'Authentifizierung erforderlich' });
     return;
   }
 
@@ -110,7 +110,7 @@ export async function requireParentAuth(
         next();
         return;
       }
-      res.status(401).json({ error: 'Authentifizierung erforderlich' });
+      res.set('X-Family-Auth', 'parent').status(401).json({ error: 'Authentifizierung erforderlich' });
     } catch (err) {
       next(err);
     }

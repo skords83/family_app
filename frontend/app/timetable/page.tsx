@@ -94,52 +94,39 @@ const COLORS: ColorOption[] = [
 /*  Neu: Mo_0 = 1. Std, Mo_1 = 2. Std, Mo_2 = 3. Std, …             */
 /* ------------------------------------------------------------------ */
 
-const OLD_LS_KEY = 'family_timetables';
-const OLD_SC_KEY = 'family_subject_colors';
-const MIGRATED_FLAG = 'family_timetables_migrated_v2';
-
-function migrateLocalStorageData(): { timetables: AllTimetables; colors: SubjectColorMap } | null {
+// The previous migration flag was written before persistence was confirmed.
+function readLegacyTimetables(): AllTimetables {
   try {
-    if (localStorage.getItem(MIGRATED_FLAG)) return null;
-    const raw = localStorage.getItem(OLD_LS_KEY);
-    if (!raw) return null;
-
-    const old: AllTimetables = JSON.parse(raw);
-    const migrated: AllTimetables = {};
-
-    for (const [userId, oldTt] of Object.entries(old)) {
-      const newTt: Timetable = {};
-      for (const [key, lesson] of Object.entries(oldTt)) {
-        const [day, idxStr] = key.split('_');
-        const oldIdx = parseInt(idxStr, 10);
-        if (isNaN(oldIdx)) continue;
-
-        if (oldIdx === 0) {
-          // Alt: HU-Block → Neu: 1. und 2. Stunde mit gleichem Fach
-          newTt[`${day}_0`] = lesson;
-          newTt[`${day}_1`] = lesson;
-        } else {
-          // Alt: Mo_1 (3. Std) → Neu: Mo_2 (Index + 1)
-          newTt[`${day}_${oldIdx + 1}`] = lesson;
+    const old = JSON.parse(localStorage.getItem('family_timetables') ?? '{}');
+    const migrated: AllTimetables = Object.create(null);
+    if (!isRecord(old)) return migrated;
+    for (const [userId, plan] of Object.entries(old)) {
+      if (!isRecord(plan) || !Object.keys(plan).length) continue;
+      const converted: Timetable = {};
+      let valid = true;
+      for (const [key, lesson] of Object.entries(plan)) {
+        if (!/^(Mo|Di|Mi|Do|Fr)_[0-7]$/.test(key) || !isRecord(lesson) ||
+            typeof lesson.name !== 'string' || !lesson.name.trim() ||
+            typeof lesson.bg !== 'string' || !/^#[0-9a-f]{6}$/i.test(lesson.bg) ||
+            typeof lesson.fg !== 'string' || !/^#[0-9a-f]{6}$/i.test(lesson.fg)) {
+          valid = false;
+          break;
         }
+        const [day, index] = key.split('_');
+        const entry = { name: lesson.name, bg: lesson.bg, fg: lesson.fg };
+        if (index === '0') converted[`${day}_0`] = entry;
+        converted[`${day}_${Number(index) + 1}`] = entry;
       }
-      migrated[userId] = newTt;
+      if (valid) migrated[userId] = converted;
     }
-
-    // Fachfarben migrieren
-    let colors: SubjectColorMap = {};
-    const scRaw = localStorage.getItem(OLD_SC_KEY);
-    if (scRaw) {
-      try { colors = JSON.parse(scRaw); } catch { /* ignorieren */ }
-    }
-
-    // Flag setzen, damit Migration nur einmal läuft
-    localStorage.setItem(MIGRATED_FLAG, 'true');
-
-    return { timetables: migrated, colors };
+    return migrated;
   } catch {
-    return null;
+    return {};
   }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /* ------------------------------------------------------------------ */
@@ -166,7 +153,7 @@ function findColor(fg: string): ColorOption {
 
 export default function TimetablePage() {
   const [mounted, setMounted] = useState(false);
-  const { authFetch, ensureToken, pinModal } = useParentAuth();
+  const { authFetch, ensureToken, clearToken, pinModal } = useParentAuth();
   const [users, setUsers] = useState<User[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [timetables, setTimetables] = useState<AllTimetables>({});
@@ -179,6 +166,11 @@ export default function TimetablePage() {
   const [legendEditSubject, setLegendEditSubject] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [editMode, setEditMode] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [message, setMessage] = useState('');
+  const [legacy, setLegacy] = useState<AllTimetables>({});
+  const busy = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   /* ---- SSR guard ---- */
@@ -187,57 +179,40 @@ export default function TimetablePage() {
   /* ---- Load data from API ---- */
   const loadAll = useCallback(async () => {
     setLoading(true);
+    setLoadError(false);
+    setEditMode(false);
+    clearToken();
     try {
       const [usersRes, ttRes, scRes] = await Promise.all([
-        fetch(`${API_BASE}/api/users`),
-        fetch(`${API_BASE}/api/timetable`),
-        fetch(`${API_BASE}/api/timetable/subject-colors`),
+        fetch(`${API_BASE}/api/users?progress=0`, { cache: 'no-store' }),
+        fetch(`${API_BASE}/api/timetable`, { cache: 'no-store' }),
+        fetch(`${API_BASE}/api/timetable/subject-colors`, { cache: 'no-store' }),
       ]);
-      const usersData: User[] = await usersRes.json();
-      let ttData: AllTimetables = ttRes.ok ? await ttRes.json() : {};
-      let scData: SubjectColorMap = scRes.ok ? await scRes.json() : {};
-
-      // One-time localStorage migration
-      const hasData = Object.keys(ttData).some(uid => Object.keys(ttData[uid] ?? {}).length > 0);
-      if (!hasData) {
-        const migrated = migrateLocalStorageData();
-        if (migrated && Object.keys(migrated.timetables).length > 0) {
-          ttData = migrated.timetables;
-          scData = { ...migrated.colors, ...scData };
-          // Save migrated data to API (fire-and-forget)
-          Promise.all([
-            ...Object.entries(migrated.timetables).map(([uid, data]) =>
-              authFetch(`${API_BASE}/api/timetable/${uid}`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(data),
-              }).catch(() => {}),
-            ),
-            Object.keys(migrated.colors).length > 0
-              ? authFetch(`${API_BASE}/api/timetable/subject-colors`, {
-                  method: 'PUT',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify(migrated.colors),
-                }).catch(() => {})
-              : Promise.resolve(),
-          ]);
-        }
+      if (![usersRes, ttRes, scRes].every(res => res.ok)) throw new Error('Load failed');
+      const [usersData, ttData, scData] = await Promise.all([
+        usersRes.json(), ttRes.json(), scRes.json(),
+      ]);
+      if (!Array.isArray(usersData) || !isRecord(ttData) || !isRecord(scData) ||
+          !Object.values(ttData).every(plan => isRecord(plan) &&
+            Object.values(plan).every(lesson => isRecord(lesson) &&
+              typeof lesson.name === 'string' && typeof lesson.bg === 'string' && typeof lesson.fg === 'string')) ||
+          !Object.values(scData).every(color => isRecord(color) &&
+            typeof color.bg === 'string' && typeof color.fg === 'string')) {
+        throw new Error('Invalid timetable data');
       }
-
-      if (Array.isArray(usersData)) {
-        const kids = usersData.filter(u => u.role === 'child');
-        setUsers(kids);
-        if (kids.length > 0) setActiveId(prev => prev ?? kids[0].id);
-      }
-
-      if (ttData && typeof ttData === 'object') setTimetables(ttData);
-      if (scData && typeof scData === 'object') setSubjectColors(scData);
+      const kids = (usersData as User[]).filter(u => u.role === 'child');
+      setUsers(kids);
+      setActiveId(prev => kids.some(k => k.id === prev) ? prev : kids[0]?.id ?? null);
+      setTimetables(ttData as AllTimetables);
+      setSubjectColors(scData as SubjectColorMap);
+      setLegacy(readLegacyTimetables());
     } catch (err) {
       console.error('[timetable] load error:', err);
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [clearToken]);
 
   useEffect(() => {
     if (mounted) loadAll();
@@ -249,31 +224,67 @@ export default function TimetablePage() {
   const allSubjects = collectSubjects(timetables);
 
   /* ---- API helpers ---- */
-  async function saveTimetableForUser(userId: string, data: Timetable) {
+  async function saveTimetableForUser(userId: string, data: Timetable, restore = false) {
+    const res = await authFetch(`${API_BASE}/api/timetable/${userId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...(restore ? { 'If-None-Match': '*' } : {}) },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) throw new Error(`Speichern fehlgeschlagen (${res.status})`);
+    setTimetables(prev => ({ ...prev, [userId]: data }));
+  }
+
+  async function saveSubjectColorsToApi(colors: SubjectColorMap) {
+    const res = await authFetch(`${API_BASE}/api/timetable/subject-colors`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(colors),
+    });
+    if (!res.ok) throw new Error('Fachfarben konnten nicht gespeichert werden.');
+    setSubjectColors(prev => ({ ...prev, ...colors }));
+  }
+
+  async function runWrite(action: () => Promise<void>, failure: string) {
+    if (busy.current || !editMode || loadError) return;
+    busy.current = true;
     setSaving(true);
+    setMessage('');
     try {
-      await authFetch(`${API_BASE}/api/timetable/${userId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
-      });
-    } catch (err) {
-      console.error('[timetable] save error:', err);
+      await action();
+    } catch {
+      setMessage(failure);
     } finally {
+      busy.current = false;
       setSaving(false);
     }
   }
 
-  async function saveSubjectColorsToApi(colors: SubjectColorMap) {
-    try {
-      await authFetch(`${API_BASE}/api/timetable/subject-colors`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(colors),
-      });
-    } catch (err) {
-      console.error('[timetable] save subject-colors error:', err);
+  async function toggleEditMode() {
+    if (busy.current || loading || loadError) return;
+    if (editMode) {
+      setEditMode(false);
+      setLegendEditSubject(null);
+      setEditing(null);
+      clearToken();
+    } else {
+      busy.current = true;
+      try {
+        if (await ensureToken()) setEditMode(true);
+      } finally {
+        busy.current = false;
+      }
     }
+  }
+
+  const recovery = activeId && !Object.prototype.hasOwnProperty.call(timetables, activeId)
+    ? legacy[activeId] : undefined;
+
+  function restoreLegacy() {
+    if (!activeId || !recovery) return;
+    void runWrite(async () => {
+      await saveTimetableForUser(activeId, recovery, true);
+      setMessage('Lokaler Stundenplan wiederhergestellt.');
+    }, 'Wiederherstellung fehlgeschlagen. Bitte neu laden und prüfen; die lokale Kopie bleibt erhalten.');
   }
 
   /* ---- Edit modal logic ---- */
@@ -296,7 +307,8 @@ export default function TimetablePage() {
 
   async function openEdit(day: string, slot: number) {
     // Bearbeiten nur mit Eltern-PIN – vor dem Öffnen fragen, nicht erst beim Speichern
-    if (!(await ensureToken())) return;
+    if (!editMode || saving || busy.current) return;
+    setMessage('');
     const key = `${day}_${slot}`;
     const existing = tt[key];
     setEditName(existing?.name ?? '');
@@ -320,54 +332,39 @@ export default function TimetablePage() {
       updatedTt[`${editing.day}_1`] = lesson;
     }
 
-    // Update global subject color map
-    const sc = { ...subjectColors, [trimmed]: { bg: editColor.bg, fg: editColor.fg } };
-    setSubjectColors(sc);
-    saveSubjectColorsToApi(sc);
-
-    const updatedAll = { ...timetables, [activeId]: updatedTt };
-    setTimetables(updatedAll);
-    setEditing(null);
-    await saveTimetableForUser(activeId, updatedTt);
+    await runWrite(async () => {
+      await saveTimetableForUser(activeId, updatedTt);
+      setEditing(null);
+      try {
+        await saveSubjectColorsToApi({ [trimmed]: { bg: editColor.bg, fg: editColor.fg } });
+      } catch {
+        setMessage('Stunde gespeichert, aber die allgemeine Fachfarbe konnte nicht gespeichert werden.');
+      }
+    }, 'Stunde konnte nicht gespeichert werden. Bitte erneut versuchen.');
   }
 
   async function deleteLesson() {
     if (!activeId || !editing) return;
     const updatedTt = { ...tt };
     delete updatedTt[`${editing.day}_${editing.slot}`];
-
-    const updatedAll = { ...timetables, [activeId]: updatedTt };
-    setTimetables(updatedAll);
-    setEditing(null);
-    await saveTimetableForUser(activeId, updatedTt);
+    await runWrite(async () => {
+      await saveTimetableForUser(activeId, updatedTt);
+      setEditing(null);
+    }, 'Stunde konnte nicht gelöscht werden. Bitte erneut versuchen.');
   }
 
   /* ---- Legend color change (propagates to all timetables) ---- */
   async function updateLegendColor(subject: string, color: ColorOption) {
-    if (!(await ensureToken())) { setLegendEditSubject(null); return; }
-    const sc = { ...subjectColors, [subject]: { bg: color.bg, fg: color.fg } };
-    setSubjectColors(sc);
-    setLegendEditSubject(null);
-
-    // Update all lessons with this name across all timetables
-    const updated: AllTimetables = {};
-    for (const [uid, tt2] of Object.entries(timetables)) {
-      updated[uid] = {};
-      for (const [k, lesson] of Object.entries(tt2)) {
-        if (lesson.name === subject) {
-          updated[uid][k] = { ...lesson, bg: color.bg, fg: color.fg };
-        } else {
-          updated[uid][k] = lesson;
-        }
+    await runWrite(async () => {
+      await saveSubjectColorsToApi({ [subject]: { bg: color.bg, fg: color.fg } });
+      for (const [uid, plan] of Object.entries(timetables)) {
+        if (!Object.values(plan).some(lesson => lesson.name === subject)) continue;
+        const updated = Object.fromEntries(Object.entries(plan).map(([key, lesson]) =>
+          [key, lesson.name === subject ? { ...lesson, bg: color.bg, fg: color.fg } : lesson]));
+        await saveTimetableForUser(uid, updated);
       }
-    }
-    setTimetables(updated);
-
-    // Save everything
-    await Promise.all([
-      saveSubjectColorsToApi(sc),
-      ...Object.entries(updated).map(([uid, data]) => saveTimetableForUser(uid, data)),
-    ]);
+      setLegendEditSubject(null);
+    }, 'Fachfarbe eventuell nur teilweise gespeichert. Bitte erneut versuchen.');
   }
 
   /* ---- Merge detection for HU (slots 0 + 1) ---- */
@@ -393,12 +390,16 @@ export default function TimetablePage() {
   return (
     <div>
       <PageHeader title="Stundenpläne" variant="page" />
-      {pinModal}
 
       <div className="px-6 pb-6">
         {/* Toolbar: Fachfarben + Saving indicator */}
         <div className="flex items-center justify-between mb-4">
           <div>
+            <button type="button" onClick={toggleEditMode} disabled={loading || loadError || saving || !users.length}
+              className="px-4 py-2 rounded-xl text-sm font-medium disabled:opacity-50"
+              style={{ background: 'var(--family-accent)', color: '#fff' }}>
+              {editMode ? 'Bearbeitung beenden' : 'Stundenplan bearbeiten'}
+            </button>
             {saving && (
               <span className="text-[11px] font-sans" style={{ color: 'var(--family-text3)' }}>
                 Speichern…
@@ -430,6 +431,15 @@ export default function TimetablePage() {
           </button>
         </div>
 
+        {message && !editing && <p role="status" className="mb-3 text-sm" style={{ color: 'var(--family-text)' }}>{message}</p>}
+        {editMode && <p className="mb-3 text-sm" style={{ color: 'var(--family-text2)' }}>Tippe auf eine Stunde, um sie zu bearbeiten.</p>}
+        {!loading && !loadError && recovery && (
+          <div className="mb-3 p-3 rounded-xl text-sm" style={{ background: 'var(--family-surface2)', color: 'var(--family-text)' }}>
+            Eine ältere lokale Kopie wurde gefunden. {editMode ? (
+              <button onClick={restoreLegacy} disabled={saving} className="underline">Lokalen Stundenplan wiederherstellen</button>
+            ) : 'Zur Wiederherstellung die Bearbeitung freigeben.'}
+          </div>
+        )}
         {/* Legend panel */}
         {showLegend && allSubjects.length > 0 && (
           <div
@@ -444,7 +454,7 @@ export default function TimetablePage() {
             </p>
             <div className="flex flex-wrap gap-2">
               {allSubjects.map(subject => {
-                const sc = subjectColors[subject] ?? COLORS[0];
+                const sc = subjectColors[subject] ?? Object.values(timetables).flatMap(Object.values).find(l => l.name === subject) ?? COLORS[0];
                 const isLegendEditing = legendEditSubject === subject;
                 return (
                   <div key={subject}>
@@ -468,6 +478,7 @@ export default function TimetablePage() {
                           {COLORS.map(c => (
                             <button
                               key={c.fg}
+                              disabled={saving}
                               onClick={() => updateLegendColor(subject, c)}
                               className="w-6 h-6 rounded-full transition-all"
                               style={{
@@ -491,6 +502,7 @@ export default function TimetablePage() {
                       </div>
                     ) : (
                       <button
+                        disabled={!editMode || saving}
                         onClick={() => setLegendEditSubject(subject)}
                         className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-sans font-medium transition-all hover:opacity-80"
                         style={{ background: sc.bg, color: sc.fg }}
@@ -515,6 +527,7 @@ export default function TimetablePage() {
             {users.map(u => (
               <button
                 key={u.id}
+                disabled={saving}
                 onClick={() => setActiveId(u.id)}
                 className="flex items-center gap-2 px-4 py-2 rounded-full text-sm font-sans font-medium transition-all"
                 style={{
@@ -545,6 +558,11 @@ export default function TimetablePage() {
               Lade Stundenpläne…
             </span>
           </div>
+        ) : loadError ? (
+          <div role="alert" className="p-6 rounded-xl" style={{ background: 'var(--family-surface)', color: 'var(--family-text)' }}>
+            Stundenpläne konnten nicht geladen werden. Die gespeicherten Daten sind nicht als leer bestätigt.
+            <button className="ml-3 underline" onClick={loadAll}>Erneut laden</button>
+          </div>
         ) : users.length === 0 ? (
           <div className="flex items-center justify-center h-48">
             <span className="text-sm font-sans" style={{ color: 'var(--family-text3)' }}>
@@ -553,6 +571,8 @@ export default function TimetablePage() {
           </div>
         ) : (
           /* ---- Timetable grid ---- */
+          <>
+          {!Object.keys(tt).length && <p className="mb-3 text-sm" style={{ color: 'var(--family-text2)' }}>Noch kein Stundenplan eingetragen.</p>}
           <div
             className="rounded-2xl overflow-hidden"
             style={{ border: '0.5px solid var(--family-line)', background: 'var(--family-surface)' }}
@@ -639,6 +659,8 @@ export default function TimetablePage() {
                       return (
                         <button
                           key={day}
+                          disabled={!editMode || saving}
+                          aria-label={`${day}, ${si + 1}. Stunde${lesson ? `: ${lesson.name}` : ""}`}
                           onClick={() => openEdit(day, si)}
                           className="relative p-1.5 text-left group"
                           style={{
@@ -664,7 +686,9 @@ export default function TimetablePage() {
                     return (
                       <button
                         key={day}
-                        onClick={() => openEdit(day, si)}
+                        disabled={!editMode || saving}
+                          aria-label={`${day}, ${si + 1}. Stunde${lesson ? `: ${lesson.name}` : ""}`}
+                          onClick={() => openEdit(day, si)}
                         className="relative p-1.5 text-left transition-all group"
                         style={{
                           borderRight:
@@ -692,7 +716,7 @@ export default function TimetablePage() {
                           </div>
                         ) : (
                           <div
-                            className="w-full h-full rounded-lg flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                            className={`w-full h-full rounded-lg flex items-center justify-center ${editMode ? "opacity-100" : "opacity-0"}`}
                             style={{ background: 'var(--family-surface2)' }}
                           >
                             <i
@@ -708,6 +732,7 @@ export default function TimetablePage() {
               );
             })}
           </div>
+          </>
         )}
       </div>
 
@@ -717,7 +742,7 @@ export default function TimetablePage() {
           className="fixed inset-0 flex items-center justify-center z-50"
           style={{ background: 'rgba(0,0,0,0.35)' }}
           onClick={e => {
-            if (e.target === e.currentTarget) setEditing(null);
+            if (!saving && e.target === e.currentTarget) setEditing(null);
           }}
         >
           <div className="rounded-2xl p-6 w-80 shadow-xl" style={{ background: 'var(--family-surface)' }}>
@@ -738,6 +763,7 @@ export default function TimetablePage() {
             <input
               ref={inputRef}
               autoFocus
+              disabled={saving}
               value={editName}
               onChange={e => handleEditNameChange(e.target.value)}
               onKeyDown={e => e.key === 'Enter' && saveLesson()}
@@ -758,6 +784,7 @@ export default function TimetablePage() {
                   return (
                     <button
                       key={s}
+                      disabled={saving}
                       onClick={() => selectSuggestion(s)}
                       className="px-2 py-1 rounded-lg text-[11px] font-sans font-medium transition-all hover:opacity-80"
                       style={{
@@ -783,6 +810,7 @@ export default function TimetablePage() {
               {COLORS.map(c => (
                 <button
                   key={c.fg}
+                  disabled={saving}
                   onClick={() => setEditColor(c)}
                   className="w-7 h-7 rounded-full transition-all"
                   style={{
@@ -801,7 +829,7 @@ export default function TimetablePage() {
             {editing.slot === 0 && (
               <label
                 className="flex items-center gap-2 mb-4 cursor-pointer select-none"
-                onClick={() => setFillBoth(v => !v)}
+                onClick={() => { if (!saving) setFillBoth(v => !v); }}
               >
                 <span
                   className="w-5 h-5 rounded flex items-center justify-center text-xs transition-all"
@@ -834,9 +862,13 @@ export default function TimetablePage() {
               </div>
             )}
 
+            {message && <p role="alert" className="mb-3 text-sm" style={{ color: 'var(--family-text)' }}>{message}</p>}
             {/* Actions */}
             <div className="flex gap-2">
+              <button disabled={saving} onClick={() => { setEditing(null); setMessage(''); }}
+                className="flex-1 py-2.5 rounded-xl text-sm" style={{ color: 'var(--family-text2)' }}>Abbrechen</button>
               <button
+                disabled={saving}
                 onClick={deleteLesson}
                 className="flex-1 py-2.5 rounded-xl text-sm font-sans transition-all"
                 style={{ background: 'var(--family-surface2)', color: 'var(--family-text2)' }}
@@ -855,6 +887,7 @@ export default function TimetablePage() {
           </div>
         </div>
       )}
+      {pinModal}
     </div>
   );
 }
