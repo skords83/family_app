@@ -18,8 +18,8 @@ let server;
 try {
   await mkdir(root, { recursive: true });
   await writeFile(join(entry, 'link.tsx'), "import React from 'react'; export default function Link({href,children,...rest}:any){return <a href={href} {...rest}>{children}</a>}");
-  await writeFile(join(entry, 'navigation.ts'), "export const usePathname=()=>window.location.pathname;export const useSearchParams=()=>new URLSearchParams(location.search);export const useRouter=()=>({push:(url:string)=>location.assign(url),back:()=>history.back()});");
-  const routes = ['', 'calendar', 'timetable', 'meals', 'shopping', 'weather', 'heating', 'user', 'members', 'admin', 'login'];
+  await writeFile(join(entry, 'navigation.ts'), "export const usePathname=()=>window.location.pathname;export const useSearchParams=()=>new URLSearchParams(location.search);export const useRouter=()=>({push:(url:string)=>location.assign(url),replace:(url:string)=>location.replace(url),back:()=>history.back()});");
+  const routes = ['', 'calendar', 'timetable', 'meals', 'shopping', 'weather', 'heating', 'rewards', 'user', 'members', 'admin', 'login'];
   const imports = routes.map((route,i) => `import Page${i} from '../app/${route ? route+'/' : ''}page';`).join('');
   const map = routes.map((route,i) => JSON.stringify('/'+route)+':Page'+i).join(',');
   await writeFile(join(entry, 'entry.tsx'), "import React from 'react';import {createRoot} from 'react-dom/client';import ChromeGate from '../components/ui/ChromeGate';"+imports+"const Page=({"+map+"} as any)[location.pathname] || Page0;createRoot(document.getElementById('root')!).render(<ChromeGate><Page/></ChromeGate>);");
@@ -35,7 +35,7 @@ try {
   });
   await new Promise((ok,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',ok)});
   const status=await new Promise((ok,reject)=>{
-    const child=spawn(process.execPath,[join(frontend,process.env.PREVIEW_TEST === 'app' ? 'tests/app-naturfarben-layout.mjs' : process.env.PREVIEW_TEST === 'heating' ? 'tests/heating-layout.mjs' : 'tests/dashboard-naturfarben-layout.mjs')],{cwd:frontend,stdio:'inherit',env:{...process.env,BASE_URL:url}});
+    const child=spawn(process.execPath,[join(frontend,process.env.PREVIEW_TEST === 'rewards' ? 'tests/rewards-layout.mjs' : process.env.PREVIEW_TEST === 'app' ? 'tests/app-naturfarben-layout.mjs' : process.env.PREVIEW_TEST === 'heating' ? 'tests/heating-layout.mjs' : 'tests/dashboard-naturfarben-layout.mjs')],{cwd:frontend,stdio:'inherit',env:{...process.env,BASE_URL:url}});
     child.once('error',reject);child.once('exit',ok);
   });
   if(status!==0)process.exitCode=1;

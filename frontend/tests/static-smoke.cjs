@@ -23,6 +23,7 @@ await ctx.route('**/*',r=>{
  if(!['GET','HEAD'].includes(m))writes.push(m+' '+p);
  const now=new Date().toISOString();
  const json=({'/api/users/test01':user,'/api/users':[user],
+  '/api/donetick/shop/catalog':{active:true,catalog:[{id:'persoenlich-08',title:'Größeren 3D-Druck aussuchen',price:40,group:'persoenlich'}]},
   '/api/smarthome/v1/heating':{serverAt:now,sentAt:now,source:'loki',states:[]},
   '/api/heating/control':{receivedAt:now,serverAt:now,approval:null,blocked:'disabled',latest:null,snapshot:{sentAt:now,revision:0,devices:[],plan:null,active:false}}})[p]||[];
  return r.fulfill({json});
@@ -43,6 +44,10 @@ console.log('PASS Profil-Weiterleitung und NFC-Freigabe',page.url());
 await page.locator('a[href="/heating"]').first().click();
 await page.getByText('Ferien zu Hause',{exact:true}).waitFor();
 console.log('PASS Navigation');
+await page.getByRole('link',{name:'Belohnungen'}).click();
+await page.getByText('Größeren 3D-Druck aussuchen',{exact:true}).waitFor();
+assert.equal(await page.getByRole('button',{name:'Einlösung anfragen'}).count(),0);
+console.log('PASS Belohnungsübersicht ohne Schreibaktionen');
 // 4. Service Worker
 await page.goto(host+'/');
 const sw=await page.evaluate(async()=>{const r=await Promise.race([navigator.serviceWorker.ready,new Promise(x=>setTimeout(()=>x(null),8000))]);return r&&r.active?r.active.scriptURL:null});

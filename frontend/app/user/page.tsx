@@ -11,6 +11,7 @@ import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSSE } from '@/hooks/useSSE';
 import { useIdleTimer } from '@/hooks/useIdleTimer';
+import { childScanTarget } from '@/hooks/nfcProfileSwitch';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? '';
 
@@ -190,6 +191,12 @@ function User({userId}: {userId:string}) {
   const [notification, setNotification] = useState<{ text: string; ok: boolean } | null>(null);
   const [idleCountdown, setIdleCountdown] = useState<number | null>(null);
   const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const homeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelCountdown = useCallback(() => {
+    if (countdownRef.current) clearInterval(countdownRef.current);
+    if (homeTimer.current) clearTimeout(homeTimer.current);
+  }, []);
+  useEffect(() => cancelCountdown, [cancelCountdown]);
 
   // Re-check available_from locks every 30s
   const [currentTime, setCurrentTime] = useState(nowHHMM);
@@ -212,9 +219,10 @@ function User({userId}: {userId:string}) {
   }, []);
 
   // Navigate home when idle timer fires (25s quiet → 5s countdown → home)
-  useIdleTimer(() => {
+  const resetIdle = useIdleTimer(() => {
+    cancelCountdown();
     startCountdown();
-    setTimeout(() => {
+    homeTimer.current = setTimeout(() => {
       sessionStorage.removeItem('nfc_unlocked_for');
       setIsNfcUnlocked(false);
       setIsParentNfcUnlocked(false);
@@ -281,7 +289,22 @@ function User({userId}: {userId:string}) {
     nfc_scan: (event) => {
       setPracticeScan(n => n + 1);
       const scanned = event.data?.user as { id?: string } | undefined;
-      if (scanned?.id === userId) setScanRevision(n => n + 1);
+      const next = childScanTarget(event.data, userId);
+      if (next) {
+        cancelCountdown();
+        resetIdle();
+        setIdleCountdown(null);
+        setIsNfcUnlocked(false);
+        setIsParentNfcUnlocked(false);
+        sessionStorage.removeItem('nfc_unlocked_for');
+        sessionStorage.setItem('nfc_unlocked_for', next);
+        router.replace('/user?id=' + encodeURIComponent(next));
+      } else if (scanned?.id === userId) {
+        cancelCountdown();
+        setIdleCountdown(null);
+        resetIdle();
+        setScanRevision(n => n + 1);
+      }
     },
     task_updated: fetchTasks,
     points_updated: fetchUser,
@@ -439,7 +462,7 @@ function User({userId}: {userId:string}) {
           style={{ background: 'rgba(26,24,20,0.85)', backdropFilter: 'blur(8px)' }}>
           <span>Zurück zur Startseite in {idleCountdown}s</span>
           <button
-            onClick={() => { if (countdownRef.current) clearInterval(countdownRef.current); setIdleCountdown(null); }}
+            onClick={() => { cancelCountdown(); setIdleCountdown(null); resetIdle(); }}
             className="rounded-lg px-3 py-1 text-xs font-sans"
             style={{ background: 'rgba(255,255,255,0.2)' }}>
             Bleiben

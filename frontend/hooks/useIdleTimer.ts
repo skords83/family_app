@@ -23,4 +23,5 @@ export function useIdleTimer(onIdle: () => void, timeoutMs = 30_000) {
       if (timerRef.current) clearTimeout(timerRef.current);
     };
   }, [reset]);
+  return reset;
 }

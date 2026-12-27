@@ -15,6 +15,8 @@ type Account = {
 };
 type Offer = { id: string; title: string; price: number; group: string };
 type Wish = Offer & {
+  icon?: string;
+  owner?: string;
   seatsTaken?: boolean;
   subsidy?: number;
   cinema?: string;
@@ -71,6 +73,7 @@ const labels: Record<string, string> = {
   sparziel: 'Sparziele',
 };
 const stage: Record<string, string> = {
+  proposed: 'Wartet auf Eltern',
   open: 'Offen',
   approved: 'Freigegeben',
   paid: 'Eingelöst',
@@ -289,6 +292,44 @@ function Contribution({
     </details>
   );
 }
+function GoalIconPicker({ catalog, initial }: { catalog: Offer[]; initial?: string }) {
+  const [icon, setIcon] = useState(initial ?? 'personal-goal');
+  return <label className="flex items-center gap-2">
+    <RewardIcon id={icon} size={36}/>
+    <span>Bild</span>
+    <select name="icon" className={input + ' flex-1'} value={icon} onChange={e => setIcon(e.target.value)}>
+      <option value="personal-goal">Stern · eigener Wunsch</option>
+      {catalog.map(o => <option key={o.id} value={o.id}>{o.title}</option>)}
+    </select>
+  </label>;
+}
+
+export function PersonalGoal({ goal, free, send }: { goal: Wish; free: number; send: Send }) {
+  const requested = goal.paid > 0;
+  const progress = requested ? goal.price : Math.max(0, Math.min(free, goal.price));
+  const remaining = Math.max(0, goal.price - progress);
+  return <section className={box} aria-label="Mein Sparziel">
+    <div className="flex gap-3 items-center">
+      <span className="shrink-0 rounded-xl bg-family-warm p-2"><RewardIcon id={goal.icon ?? goal.id} size={48}/></span>
+      <div className="min-w-0">
+        <h3 className="text-sm font-semibold text-family-text2">Mein Sparziel</h3>
+        <p className="text-lg font-semibold break-words">{goal.title}</p>
+      </div>
+    </div>
+    {goal.stage === 'proposed' ? <p>Deine Eltern prüfen deinen Wunsch.</p> : <>
+      <div className="flex items-baseline justify-between gap-2 flex-wrap">
+        <strong className="text-xl tabular-nums">{progress} / {goal.price} Punkte</strong>
+        <span className="text-sm">{requested ? 'Einlösung angefragt' : remaining ? 'Noch ' + remaining : 'Ziel erreicht!'}</span>
+      </div>
+      <progress className="w-full h-3 accent-[#738761]" aria-label="Fortschritt Sparziel" value={progress} max={goal.price}/>
+      {requested ? <p className="text-sm">Deine Eltern bestätigen und buchen die Einlösung.</p> : <>
+        <p className="text-sm text-family-text2">Deine Punkte bleiben frei verfügbar.</p>
+        <button className={primary + ' w-full'} disabled={remaining > 0} onClick={() => send('personalGoalRedeem', { key: goal.key })}>Einlösung anfragen</button>
+      </>}
+    </>}
+  </section>;
+}
+
 export function FamilyShop({ authFetch, focusWish, profile, scan, points, birthdate }: Props) {
   const target = useRef<HTMLElement>(null);
   const focused = useRef<string | undefined>(undefined);
@@ -400,12 +441,15 @@ export function FamilyShop({ authFetch, focusWish, profile, scan, points, birthd
       </div>
     );
   const v = view;
-  const live = v.wishes.filter((w) => ['open', 'approved'].includes(w.stage));
+  const live = v.wishes.filter((w) => ['proposed', 'open', 'approved'].includes(w.stage));
+  const goal = live.find(w => w.group === 'individual');
   const decision = (w: Wish) => (
     <article key={w.key} ref={focusWish === w.key ? target : undefined} tabIndex={-1}
       className={box + ' focus:ring-2 focus:ring-teal-700'}>
       <strong>
-        <RewardIcon id={w.id} size={32} /> {w.title} · {w.paid}/{w.price} Pkt.
+        <RewardIcon id={w.icon ?? w.id} size={32} /> {w.title}
+        {w.group === 'individual' ? ' · ' + (v.accounts.find(a => a.id === w.owner)?.name ?? '?') : ''}
+        {w.stage !== 'proposed' && ' · ' + w.paid + '/' + w.price + ' Pkt.'}
       </strong>
       <p>
         {w.detail} {w.cinema && date(w.cinema)} · {stage[w.stage]}
@@ -415,6 +459,19 @@ export function FamilyShop({ authFetch, focusWish, profile, scan, points, birthd
           .map(([id, n]) => (v.accounts.find((a) => a.id === id)?.name ?? '?') + ' ' + n)
           .join(' · ')}
       </p>
+      {w.group === 'individual' && w.stage === 'proposed' && (
+        <form className="flex flex-wrap gap-2 items-end" onSubmit={e => {
+          e.preventDefault();
+          const f = new FormData(e.currentTarget);
+          send('personalGoalConfirm', { key: w.key, detail: f.get('title'), price: Number(f.get('price')), icon: f.get('icon') });
+        }}>
+          <label className="grid gap-1">Wunsch<input name="title" required maxLength={90} defaultValue={w.title} className={input}/></label>
+          <label className="grid gap-1">Punkte<input name="price" type="number" min={1} max={10000} required className={input + ' w-24'}/></label>
+          <GoalIconPicker catalog={v.catalog} initial={w.icon}/>
+          <button className={primary}>Sparziel bestätigen</button>
+        </form>
+      )}
+      {w.group === 'individual' && w.stage === 'open' && w.paid === 0 && <p className="text-sm text-family-text2">Das Kind spart frei. Noch keine Punkte reserviert.</p>}
       {!!w.subsidy && <p>Elternzuschuss · {w.subsidy} Pkt.</p>}
       {w.stage === 'open' && w.group === 'sparziel' && (
         <form
@@ -457,7 +514,7 @@ export function FamilyShop({ authFetch, focusWish, profile, scan, points, birthd
             Einlösen und abbuchen
           </button>
         )}
-        {['open', 'approved'].includes(w.stage) && (
+        {['proposed', 'open', 'approved'].includes(w.stage) && (
           <button className={btn} onClick={() => send('cancel', { key: w.key })}>
             Absagen
           </button>
@@ -495,6 +552,21 @@ export function FamilyShop({ authFetch, focusWish, profile, scan, points, birthd
               Du entscheidest, wie viel du gibst. Bei gemeinsamen Wünschen dürfen alle mitmachen.
             </p>
           </div>
+          {goal ? <PersonalGoal goal={goal} free={v.me.free} send={send}/> : (
+            <details className={box}>
+              <summary className="font-semibold cursor-pointer">Eigenen Wunsch vorschlagen</summary>
+              <form className="grid gap-2" onSubmit={e => {
+                e.preventDefault();
+                const f = new FormData(e.currentTarget);
+                send('personalGoalPropose', { detail: f.get('title'), icon: f.get('icon') });
+              }}>
+                <label className="grid gap-1">Was wünschst du dir?<input name="title" maxLength={90} required className={input}/></label>
+                <GoalIconPicker catalog={v.catalog}/>
+                <p className="text-sm text-family-text2">Deine Eltern legen fest, wie viele Punkte du brauchst.</p>
+                <button className={primary}>Wunsch vorschlagen</button>
+              </form>
+            </details>
+          )}
           {v.cinema && <Selection v={v} send={send} />}
           {['kino', 'gemeinsam', 'persoenlich', 'sparziel'].map((g) => {
             const offers = v.catalog.filter(
@@ -715,7 +787,23 @@ export function FamilyShop({ authFetch, focusWish, profile, scan, points, birthd
             )}
           </section>
           <details className={box}>
-            <summary>Sparziel freigeben</summary>
+            <summary className="cursor-pointer font-semibold">Persönliches Sparziel anlegen</summary>
+            <form className="grid gap-2" onSubmit={e => {
+              e.preventDefault();
+              const f = new FormData(e.currentTarget);
+              send('personalGoalCreate', { user: f.get('user'), detail: f.get('title'), price: Number(f.get('price')), icon: f.get('icon') });
+            }}>
+              <label className="grid gap-1">Kind<select name="user" required className={input}>
+                {v.accounts.filter(a => !live.some(w => w.group === 'individual' && w.owner === a.id)).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </select></label>
+              <label className="grid gap-1">Wunsch<input name="title" required maxLength={90} className={input}/></label>
+              <label className="grid gap-1">Punkte<input name="price" required type="number" min={1} max={10000} className={input}/></label>
+              <GoalIconPicker catalog={v.catalog}/>
+              <button className={primary} disabled={!v.accounts.some(a => !live.some(w => w.group === 'individual' && w.owner === a.id))}>Sparziel anlegen</button>
+            </form>
+          </details>
+          <details className={box}>
+            <summary>Gemeinsames Sparziel freigeben</summary>
             {v.catalog
               .filter((o) => o.group === 'sparziel')
               .map((o) => (
