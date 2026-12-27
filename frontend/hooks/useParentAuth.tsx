@@ -33,7 +33,7 @@ export function useParentAuth() {
         body: JSON.stringify({ pin }),
       });
       const data = await res.json().catch(() => ({}));
-      if (data.valid === true && typeof data.token === 'string') {
+      if (res.ok && data.valid === true && typeof data.token === 'string') {
         tokenRef.current = data.token;
         return true;
       }
@@ -90,5 +90,6 @@ export function useParentAuth() {
     />
   ) : null;
 
-  return { verifyPin, ensureToken, authFetch, pinModal };
+  const clearToken = useCallback(() => { tokenRef.current = null; }, []);
+  return { verifyPin, ensureToken, authFetch, clearToken, pinModal };
 }

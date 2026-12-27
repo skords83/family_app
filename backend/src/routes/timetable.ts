@@ -102,8 +102,19 @@ timetableRouter.put('/:userId', requireParentAuth, async (req: Request, res: Res
     const { userId } = req.params;
     const data = req.body;
 
-    if (typeof data !== 'object' || data === null) {
+    if (typeof data !== 'object' || data === null || Array.isArray(data)) {
       return res.status(400).json({ error: 'Body must be a JSON object' });
+    }
+
+    // A legacy browser copy is only allowed to create a missing row, never replace one.
+    if (req.get('If-None-Match') === '*') {
+      const inserted = await pool.query(
+        `INSERT INTO timetables (user_id, data) VALUES ($1, $2)
+         ON CONFLICT (user_id) DO NOTHING`,
+        [userId, JSON.stringify(data)],
+      );
+      if (!inserted.rowCount) return res.status(412).json({ error: 'Timetable already exists' });
+      return res.json({ ok: true });
     }
 
     await pool.query(
