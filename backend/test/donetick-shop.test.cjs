@@ -255,6 +255,11 @@ test('one personal saving target per child, no reserve until redemption, parent 
   assert.equal((await a()).balance, 50);
   await run({ action: 'personalGoalCreate', user: 'a', detail: 'Neues Ziel', price: 20 });
   const newKey = (await view()).state.wishes[0].key;
+  await assert.rejects(run({action:'personalGoalEdit',key:newKey,detail:'Fremd',price:1},'a'));
+  await run({action:'personalGoalEdit',key:newKey,detail:'Geändert',price:25});
+  assert.equal((await view()).state.wishes[0].price,25);
+  await run({action:'personalGoalRedeem',key:newKey},'a');
+  await assert.rejects(run({action:'personalGoalEdit',key:newKey,detail:'Nach Reservierung',price:1}));
   await run({ action: 'cancel', key: newKey });
   assert.equal((await a()).free, 50);
 });

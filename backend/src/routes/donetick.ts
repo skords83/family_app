@@ -1,3 +1,5 @@
+import { statisticsReport } from '../lib/taskStatistics';
+import { boardEnabled } from '../lib/donetickBoard';
 import { rolloverRouter } from '../jobs/donetickRollover';
 import { sseEmitter, SSEEvent } from '../sse';
 import { pilotRouter } from './donetickPilot';
@@ -106,6 +108,13 @@ donetickRouter.get('/history-preview', requireParentAuth, async (_req, res) => {
   } catch (err) {
     return res.status(503).json({ error: message(err) });
   }
+});
+donetickRouter.get('/statistics', requireParentAuth, async (_req,res)=>{
+  res.set('Cache-Control','private, no-store');
+  try {
+    if(!await boardEnabled())return res.status(404).json({error:'Donetick-Aufgaben sind nicht aktiv.'});
+    return res.json(await statisticsReport());
+  } catch {return res.status(503).json({error:'Aufgabenstatistik derzeit nicht verfügbar.'});}
 });
 donetickRouter.use('/pilot', pilotRouter);
 donetickRouter.use('/rollover', rolloverRouter);

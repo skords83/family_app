@@ -1,0 +1,100 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {mergeDay,summarize}=require('../dist/lib/taskStatistics');
+const day='2026-12-27', tomorrow='2026-12-28';
+const at=(hhmm)=>'2026-12-27T'+hhmm+':00.000+01:00';
+const duty=(chore,child='a',status='open')=>({chore,child,title:'Aufgabe '+chore,status});
+const done=(id,chore,child='a',time='12:01')=>({id,chore,child,title:'Aufgabe '+chore,at:new Date(at(time)).toISOString()});
+const iso=time=>new Date(at(time)).toISOString();
+test('observation tracks scheduled duties, confirmed, pending and excused independently of points',()=>{
+  let d=mergeDay(day,iso('00:10'),['a','b'],[duty(1),duty(2),duty(3,'a','excused'),duty(4,'b')],[]);
+  // Simulate regular sampling across the day.
+  for(let h=0;h<24;h++)for(const m of ['10','30','50']){
+    if(h===0&&m==='10')continue;
+    const time=String(h).padStart(2,'0')+':'+m;
+    const completed=h>=13?[done(21,1)]:[];
+    const current=[...(h<13?[duty(1)]:[]),duty(2,'a',h>=15?'pending':'open'),duty(3,'a','excused'),duty(4,'b')];
+    d=mergeDay(day,iso(time),['a','b'],current,completed,d);
+  }
+  const a=summarize(d,'a',tomorrow);
+  assert.equal(a.total,2);assert.equal(a.done,1);assert.equal(a.pending,1);assert.equal(a.excused,1);
+  assert.equal(a.ratio,50);assert.equal(summarize(d,'b',tomorrow).ratio,0);
+  assert.equal(summarize(d,'new-child',tomorrow),null);
+});
+test('partial days, stale live days, missing occurrences and ambiguous history do not yield a percentage',()=>{
+  const early=mergeDay(day,iso('00:10'),['a'],[duty(1)],[]);
+  assert.equal(summarize(early,'a',day,new Date(iso('00:20'))).ratio,0);
+  assert.equal(summarize(early,'a',day,new Date(iso('04:00'))).ratio,null);
+  assert.equal(summarize(early,'a',tomorrow).ratio,null);
+  const gap=mergeDay(day,iso('09:00'),['a'],[duty(1)],[],early);
+  assert.equal(gap.gap,true);
+  const missing=mergeDay(day,iso('00:30'),['a'],[],[],early);
+  assert.equal(missing.duties[0].status,'unknown');
+  assert.equal(summarize(missing,'a',day,new Date(iso('00:31'))).ratio,null);
+  const extra=mergeDay(day,iso('00:20'),['a'],[duty(1)],[done(2,9,'a','00:11')],early);
+  assert.equal(summarize(extra,'a',day,new Date(iso('00:21'))).ratio,null);
+  const empty=mergeDay(day,iso('00:10'),['a'],[],[]);
+  assert.equal(summarize(empty,'a',day,new Date(iso('00:20'))).total,0);
+  assert.equal(summarize(empty,'a',day,new Date(iso('00:20'))).ratio,null);
+});
+test('statistics endpoint refuses unauthenticated callers before reading data',async t=>{
+  const express=require('express');
+  const {donetickRouter}=require('../dist/routes/donetick');
+  const {pool}=require('../dist/db/pool');
+  t.mock.method(pool,'query',()=>{throw Error('must not access data');});
+  const server=express().use('/donetick',donetickRouter).listen(0,'127.0.0.1');
+  await new Promise(resolve=>server.once('listening',resolve));
+  t.after(()=>server.close());
+  const r=await fetch('http://127.0.0.1:'+server.address().port+'/donetick/statistics');
+  assert.equal(r.status,401);
+});
+test('read-only Donetick sampling persists day records, leaves other cache data intact, parents only', {skip:process.env.TEST_PGLITE!=='1'},async t=>{
+  const {PGlite}=require('./database.cjs');
+  const db=new PGlite(); t.after(()=>db.close());
+  const {pool}=require('../dist/db/pool');
+  const {supportSchema}=require('../dist/db/support');
+  const {collectStatistics,statisticsReport}=require('../dist/lib/taskStatistics');
+  const {donetickRouter}=require('../dist/routes/donetick');
+  const {generateParentToken}=require('../dist/middleware/auth');
+  const express=require('express');
+  const origin='https://mock.statistics.test';
+  Object.assign(process.env,{DONETICK_ENABLED:'true',DONETICK_URL:origin,DONETICK_API_TOKEN:'read-only',DONETICK_USER_MAP:'2=a,3=b',DONETICK_TEST_IDS:'',JWT_SECRET:'fixture-statistics'});
+  await db.exec(`CREATE TABLE users(id text primary key,name text,role text);
+    CREATE TABLE widget_cache(widget_type text primary key,data jsonb,fetched_at timestamptz);
+    CREATE TABLE point_events(user_id text,points int,external_ref text,created_at timestamptz);
+    INSERT INTO users VALUES ('a','Alex','child'),('b','Robin','child');
+    INSERT INTO widget_cache VALUES('weather','{}',now());`+supportSchema);
+  await db.query('INSERT INTO donetick_board VALUES($1)',[origin]);
+  await db.query("INSERT INTO point_events VALUES('a',5,'bonus:ref',$1)",[iso('00:15')]);
+  t.mock.method(pool,'query',(sql,args)=>db.query(sql,args));
+  t.mock.method(pool,'connect',async()=>({query:(sql,args)=>db.query(sql,args),release(){}}));
+  t.mock.timers.enable({apis:['Date'],now:new Date(iso('00:10'))});
+  const realFetch=global.fetch;
+  let tasks=[{id:1,name:'Bett richten',nextDueDate:iso('08:00'),assignedTo:2,requireApproval:false,points:0,status:0,frequencyType:'daily'}], history=[];
+  t.mock.method(global,'fetch',async(url,init)=>{
+    if(!String(url).startsWith(origin))return realFetch(url,init);
+    assert.equal(init.method,'GET');assert.equal(init.headers.secretkey,'read-only');
+    const p=new URL(url).pathname;
+    const res=p.endsWith('/members')?[{userId:2,displayName:'Alex'},{userId:3,displayName:'Robin'}]:
+      p.endsWith('/history')?history:p.endsWith('/archived')?[]:tasks;
+    return new Response(JSON.stringify({res}));
+  });
+  await collectStatistics();
+  t.mock.timers.tick(20*60000);
+  tasks=[{...tasks[0],nextDueDate:'2026-12-28T07:00:00Z'}];
+  history=[{id:10,choreId:1,completedBy:2,status:1,performedAt:iso('00:20')}];
+  await collectStatistics();
+  const report=await statisticsReport();
+  const a=report.children[0].days.at(-1),b=report.children[1].days.at(-1);
+  assert.equal(a.observed.ratio,100);assert.equal(a.observed.done,1);assert.equal(a.bonus,1);
+  assert.equal(b.observed.total,0);assert.equal(b.observed.ratio,null);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM widget_cache')).rows[0].n,2);
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM widget_cache WHERE widget_type='weather'")).rows[0].n,1);
+  const server=express().use('/donetick',donetickRouter).listen(0,'127.0.0.1');
+  await new Promise(resolve=>server.once('listening',resolve));t.after(()=>server.close());
+  const url='http://127.0.0.1:'+server.address().port+'/donetick/statistics';
+  assert.equal((await realFetch(url)).status,401);
+  const response=await realFetch(url,{headers:{Authorization:'Bearer '+generateParentToken('p')}});
+  assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'private, no-store');
+  assert.equal((await response.json()).children[0].days.at(-1).observed.ratio,100);
+});

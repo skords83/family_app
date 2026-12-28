@@ -521,7 +521,7 @@ function User({userId}: {userId:string}) {
       <div className="grid grid-cols-1 min-[1200px]:grid-cols-[minmax(0,1fr)_400px]" style={{ gap: 14, alignItems: 'start' }}>
 
         {/* LEFT — Aufgaben + Kalender */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div className="min-w-0" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
 
           {board.error && <p role="alert">{board.error}</p>}
           {board.enabled === undefined && !board.error && <p>Aufgaben werden geladen …</p>}
@@ -719,7 +719,7 @@ function User({userId}: {userId:string}) {
         </div>
 
         {/* RIGHT — Punkte, Streak, Belohnungen */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div className="min-w-0" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
 
           {board.shop && user.role === 'child' && <FamilyShop key={userId} profile={userId} birthdate={user.birthdate} scan={scanRevision} />}
           {board.legacyRewards && <>

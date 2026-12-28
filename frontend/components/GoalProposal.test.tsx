@@ -1,0 +1,20 @@
+import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {afterEach,expect,it,vi} from 'vitest';
+import {GoalProposal} from './GoalProposal';
+afterEach(cleanup);
+it('can propose a wish with pictures alone, and retains input on failure',async()=>{
+  HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','');};
+  HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');};
+  const submit=vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  render(<GoalProposal submit={submit} busy={false}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Eigenen Wunsch vorschlagen'}));
+  expect((screen.getByRole('button',{name:'Wunsch vorschlagen'}) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button',{name:'3D-Druck'}));
+  fireEvent.click(screen.getByRole('button',{name:'Wunsch vorschlagen'}));
+  await screen.findByRole('alert');
+  expect(submit).toHaveBeenCalledWith({detail:'3D-Druck',icon:'persoenlich-08'});
+  fireEvent.change(screen.getByLabelText('Meinen Wunsch beschreiben (optional)'),{target:{value:'Großer Drache'}});
+  fireEvent.click(screen.getByRole('button',{name:'Wunsch vorschlagen'}));
+  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+  expect(submit).toHaveBeenLastCalledWith({detail:'Großer Drache',icon:'persoenlich-08'});
+});
