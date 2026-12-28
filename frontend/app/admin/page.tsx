@@ -1,5 +1,6 @@
 'use client';
 import Overview from './Overview';
+import TaskStatistics from './TaskStatistics';
 import { Practice } from '@/components/Practice';
 import { BonusTasks } from '@/components/BonusTasks';
 import CalendarSettings from './CalendarSettings';
@@ -125,7 +126,7 @@ interface CompletedTodayTask {
   user_color: string;
 }
 
-type AdminTab = 'system' | 'overview' | 'practice' | 'calendar' | 'donetick' | 'tasks' | 'rewards' | 'users' | 'points';
+type AdminTab = 'statistics' | 'system' | 'overview' | 'practice' | 'calendar' | 'donetick' | 'tasks' | 'rewards' | 'users' | 'points';
 
 /** Small avatar: photo if available, otherwise emoji fallback */
 function UserAvatar({ user, size = 36 }: { user: { avatar: string; photo?: string; name: string; color: string }; size?: number }) {
@@ -749,6 +750,7 @@ export default function AdminPage() {
     { id: 'rewards', label: `Belohnungen${oldShop && pendingClaims.length > 0 ? ` (${pendingClaims.length})` : ''}`, icon: 'gift' },
     { id: 'users', label: `Nutzer${oldShop && pendingApprovals.length > 0 ? ` (${pendingApprovals.length})` : ''}`, icon: 'users' },
     { id: 'points', label: 'Punkte', icon: 'star' },
+    ...(board.enabled ? [{ id: 'statistics' as const, label: 'Statistik', icon: 'activity' }] : []),
     ...(board.shop ? [{ id: 'practice' as const, label: 'Ziele', icon: 'star' }] : []),
     { id: 'calendar', label: 'Kalender', icon: 'calendar-event' },
     { id: 'donetick', label: 'Donetick', icon: 'checklist' },
@@ -783,7 +785,7 @@ export default function AdminPage() {
         </div>
       )}
 
-      <div className="px-4 pb-4 max-w-2xl mx-auto">
+      <div className={'px-4 pb-4 mx-auto '+(tab==='statistics'?'max-w-4xl':'max-w-2xl')}>
 
       {/* Tabs */}
       <div className="flex flex-wrap gap-2 mb-6 max-w-2xl mx-auto pb-1">
@@ -804,7 +806,7 @@ export default function AdminPage() {
         ))}
       </div>
 
-      <div className="max-w-2xl mx-auto">
+      <div className={(tab==='statistics'?'max-w-4xl':'max-w-2xl')+' mx-auto'}>
 
         {tab === 'overview' && (
           <Overview board={board} authFetch={authFetch}
@@ -821,6 +823,7 @@ export default function AdminPage() {
         )}
         {/* ── Tasks Tab ── */}
         {tab === 'practice' && board.shop && <Practice authFetch={authFetch} />}
+        {tab === 'statistics' && <TaskStatistics authFetch={authFetch}/> }
         {tab === 'system' && <SystemStatus authFetch={authFetch} />}
         {tab === 'calendar' && <CalendarSettings authFetch={authFetch} />}
         {tab === 'donetick' && <>

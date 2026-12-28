@@ -320,9 +320,10 @@ export async function applyShop(db: DB, v: View, b: Record<string, unknown>, chi
     const icon = catalog.find(o => o.id === b.icon)?.id ?? 'personal-goal';
     s.wishes.unshift({ id: 'personal-goal', group: 'individual', title: detail, price,
       key: randomUUID(), detail: '', icon, owner, amounts: {}, stage: proposal ? 'proposed' : 'open' });
-  } else if (action === 'personalGoalConfirm') {
+  } else if (action === 'personalGoalConfirm' || action === 'personalGoalEdit') {
     const w = find();
-    check(!child && w && activeGoal(w) && w.stage === 'proposed');
+    check(!child && w && activeGoal(w) && total(w) === 0 &&
+      (action === 'personalGoalConfirm' ? w.stage === 'proposed' : w.stage === 'open'));
     const price = b.price;
     check(typeof price === 'number' && Number.isSafeInteger(price) && price >= 1 && price <= 10000);
     w.price = price;

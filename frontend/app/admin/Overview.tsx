@@ -178,7 +178,7 @@ export default function Overview({ board, users, authFetch, open }: Props) {
   const held = data.bonus?.items.filter((b) => b.status === 'held') ?? [];
   const periods = data.away?.periods ?? [];
   const people = data.away?.children ?? users;
-  const wishes = data.shop?.wishes.filter((w) => w.stage === 'approved' || w.stage === 'open') ?? [];
+  const wishes = data.shop?.wishes.filter((w) => w.stage === 'approved' || w.stage === 'open' || (w.group==='individual' && w.stage==='proposed')) ?? [];
   const film = data.shop?.selection;
   const checkFilm = !!film?.ready && !!film.title && !film.approved;
   const funded = wishes.filter(
@@ -272,7 +272,7 @@ export default function Overview({ board, users, authFetch, open }: Props) {
           </div>
         ))}
       </section>
-      {(checkFilm || funded.length > 0) && (
+      {(checkFilm || funded.length > 0 || wishes.some(w=>w.stage==='proposed')) && (
         <section className={panel}>
           <h3 className="text-base font-bold">Zur Freigabe</h3>
           {checkFilm && (
@@ -280,9 +280,9 @@ export default function Overview({ board, users, authFetch, open }: Props) {
               Film prüfen · {film?.title} ›
             </button>
           )}
-          {funded.map((w) => (
+          {[...funded,...wishes.filter(w=>w.stage==='proposed')].map((w) => (
             <button key={w.key} className={link + ' block text-left'} onClick={() => open('rewards', w.key)}>
-              {w.title} · {w.price} Pkt. ›
+              {w.title} · {w.stage==='proposed'?'Wunsch bestätigen':w.price+' Pkt.'} ›
             </button>
           ))}
         </section>
@@ -410,6 +410,9 @@ export default function Overview({ board, users, authFetch, open }: Props) {
           )}
           {!wishes.length && <p>Keine offenen Wünsche.</p>}
           {wishes.map((w) => {
+            const personal=w.group==='individual';
+            const owner=personal?data.shop?.accounts.find(a=>a.id===w.owner):undefined;
+            const saved=personal&&w.stage==='open'&&w.paid===0?Math.min(w.price,Math.max(0,owner?.free??0)):w.paid;
             const pick = w.id === 'kino-01' && film?.mode === 'children' && w.stage === 'open';
             const amounts = Object.entries(w.amounts ?? {})
               .filter(([, n]) => n > 0)
@@ -423,22 +426,24 @@ export default function Overview({ board, users, authFetch, open }: Props) {
               >
                 <span className={row}>
                   <strong className="flex items-center gap-2">
-                    <RewardIcon id={w.id} size={26} />
-                    {w.title}
+                    <RewardIcon id={w.icon??w.id} size={26} />
+                    {w.title}{owner?' · '+owner.name:''}
                   </strong>
                   <b>
-                    {w.paid}/{w.price} Pkt. ›
+                    {w.stage==='proposed'?'Prüfen':saved+'/'+w.price+' Pkt.'} ›
                   </b>
                 </span>
                 <span className="block my-2 h-1.5 rounded-full bg-family-surface3 overflow-hidden">
                   <span
                     className="block h-full bg-teal-700"
-                    style={{ width: (100 * w.paid) / Math.max(1, w.price) + '%' }}
+                    style={{ width: (100 * saved) / Math.max(1, w.price) + '%' }}
                   />
                 </span>
                 <span className="block text-family-text2">{amounts.join(' · ')}</span>
                 <span className="font-semibold text-teal-800">
-                  {w.stage === 'approved'
+                  {w.stage==='proposed'?'Wunsch bestätigen':personal&&w.stage==='open'&&w.paid===0?
+                    (saved>=w.price?'Sparziel erreicht · wartet auf Einlösewunsch':'Noch '+(w.price-saved)+' Pkt.'):
+                    w.stage === 'approved'
                     ? 'Bereit zum Einlösen'
                     : w.paid < w.price
                       ? 'Noch ' + (w.price - w.paid) + ' Pkt.'

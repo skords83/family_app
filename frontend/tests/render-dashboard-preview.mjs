@@ -35,7 +35,7 @@ try {
   });
   await new Promise((ok,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',ok)});
   const status=await new Promise((ok,reject)=>{
-    const child=spawn(process.execPath,[join(frontend,process.env.PREVIEW_TEST === 'rewards' ? 'tests/rewards-layout.mjs' : process.env.PREVIEW_TEST === 'app' ? 'tests/app-naturfarben-layout.mjs' : process.env.PREVIEW_TEST === 'heating' ? 'tests/heating-layout.mjs' : 'tests/dashboard-naturfarben-layout.mjs')],{cwd:frontend,stdio:'inherit',env:{...process.env,BASE_URL:url}});
+    const child=spawn(process.execPath,[join(frontend,process.env.PREVIEW_TEST === 'goal-statistics' ? 'tests/goal-statistics-layout.mjs' : process.env.PREVIEW_TEST === 'rewards' ? 'tests/rewards-layout.mjs' : process.env.PREVIEW_TEST === 'app' ? 'tests/app-naturfarben-layout.mjs' : process.env.PREVIEW_TEST === 'heating' ? 'tests/heating-layout.mjs' : 'tests/dashboard-naturfarben-layout.mjs')],{cwd:frontend,stdio:'inherit',env:{...process.env,BASE_URL:url}});
     child.once('error',reject);child.once('exit',ok);
   });
   if(status!==0)process.exitCode=1;

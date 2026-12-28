@@ -3,6 +3,7 @@ import { configureHttp, browserOrigin } from './lib/httpPolicy';
 import { shopRouter, legacyGuard } from './routes/shop';
 import { initializeShop, syncShop } from './lib/shop';
 import { restoreKiosk } from './lib/donetickKiosk';
+import { startTaskStatistics } from './lib/taskStatistics';
 import { startRollover } from './jobs/donetickRollover';
 import dotenv from 'dotenv';
 dotenv.config();
@@ -120,6 +121,7 @@ async function start(): Promise<void> {
     if (process.env.DONETICK_ENABLED==='true'){
       await restoreKiosk().catch(()=>console.warn('Donetick kiosk unavailable'));
       await startRollover().catch(()=>console.warn('Donetick rollover unavailable'));
+      startTaskStatistics();
     }
     startWasteCron();
     startContactsCron();
