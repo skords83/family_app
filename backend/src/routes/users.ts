@@ -3,6 +3,7 @@ import { Router, Request, Response } from 'express';
 import { pool } from '../db/pool';
 import { verifyParentAuth, hashPin } from '../lib/auth';
 import { requireParentAuth } from '../middleware/auth';
+import { isSchoolchild, parseSchoolProfile, schoolProfilePrefix } from '../lib/schoolStatus';
 
 // Member colours are stored as #rrggbb; the frontend appends two-digit alpha
 // suffixes to them, so only that form is accepted on write. Existing rows are
@@ -16,17 +17,18 @@ export const usersRouter = Router();
 
 // The dashboard and profiles already have their own source of task progress.
 // Keep the original API shape by default for other clients.
-function readUsers(progress: boolean, id?: string) {
+async function readUsers(progress: boolean, id?: string) {
   const values: string[] = [];
   if (progress) values.push(getTodayInAppTz());
   if (id !== undefined) values.push(id);
-  return pool.query(`
+  const result = await pool.query(`
     SELECT u.id, u.name, u.avatar, u.photo, u.color, u.role, u.birthdate,
       ${id === undefined ? '(u.nfc_uid IS NOT NULL) AS has_nfc,' : ''}
-      COALESCE(pe.total_points, 0)::integer AS points
+      COALESCE(pe.total_points, 0)::integer AS points, sc.data AS school_profile
       ${progress ? `, COALESCE(ti.tasks_total, 0)::integer AS tasks_total,
                      COALESCE(ti.tasks_done, 0)::integer AS tasks_done` : ''}
     FROM users u
+    LEFT JOIN widget_cache sc ON sc.widget_type = '${schoolProfilePrefix}' || u.id::text
     LEFT JOIN (
       SELECT user_id, SUM(points) AS total_points FROM point_events GROUP BY user_id
     ) pe ON pe.user_id = u.id
@@ -36,6 +38,10 @@ function readUsers(progress: boolean, id?: string) {
     ) ti ON ti.assigned_to = u.id` : ''}
     ${id === undefined ? 'ORDER BY u.name ASC' : 'WHERE u.id = $' + values.length}
   `, values);
+  const today = getTodayInAppTz();
+  return { rows: result.rows.map(({ school_profile, ...user }) => ({
+    ...user, is_schoolchild: isSchoolchild(user.role, school_profile, today),
+  })) };
 }
 
 usersRouter.get('/', async (req: Request, res: Response) => {
@@ -60,6 +66,37 @@ usersRouter.get('/nfc-uids', requireParentAuth, async (_req: Request, res: Respo
   } catch (err) {
     console.error('Error fetching NFC UIDs:', err);
     res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// Parent configuration is separate from the public effective timetable flag.
+usersRouter.get('/school-status', requireParentAuth, async (_req: Request, res: Response) => {
+  try {
+    const result = await pool.query(`
+      SELECT u.id, sc.data AS profile FROM users u
+      LEFT JOIN widget_cache sc ON sc.widget_type = $1 || u.id::text
+      WHERE u.role = 'child'`, [schoolProfilePrefix]);
+    res.json(Object.fromEntries(result.rows.map(row => [row.id, parseSchoolProfile(row.profile)])));
+  } catch (err) {
+    console.error('Error fetching school status:', err);
+    res.status(500).json({ error: 'Schulstatus konnte nicht geladen werden.' });
+  }
+});
+
+usersRouter.put('/:id/school-status', requireParentAuth, async (req: Request, res: Response) => {
+  const profile = parseSchoolProfile(req.body);
+  if (!profile) return res.status(400).json({ error: 'Ungültiger Schulstatus oder Schulbeginn.' });
+  try {
+    const result = await pool.query(`
+      INSERT INTO widget_cache (widget_type, data)
+      SELECT $1 || id::text, $2::jsonb FROM users WHERE id::text = $3 AND role = 'child'
+      ON CONFLICT (widget_type) DO UPDATE SET data = EXCLUDED.data, fetched_at = NOW()
+      RETURNING data`, [schoolProfilePrefix, JSON.stringify(profile), req.params.id]);
+    if (!result.rows.length) return res.status(404).json({ error: 'Kind nicht gefunden.' });
+    res.json(result.rows[0].data);
+  } catch (err) {
+    console.error('Error updating school status:', err);
+    res.status(500).json({ error: 'Schulstatus konnte nicht gespeichert werden.' });
   }
 });
 
@@ -180,9 +217,16 @@ usersRouter.post('/', requireParentAuth, async (req: Request, res: Response) => 
     const pinToStore = pin ? await hashPin(pin) : null;
 
     const result = await pool.query(`
-      INSERT INTO users (name, avatar, color, pin, role, birthdate)
-      VALUES ($1, $2, $3, $4, $5, $6)
-      RETURNING id, name, avatar, photo, color, role, birthdate
+      WITH created AS (
+        INSERT INTO users (name, avatar, color, pin, role, birthdate)
+        VALUES ($1, $2, $3, $4, $5, $6)
+        RETURNING id, name, avatar, photo, color, role, birthdate
+      ), school_profile AS (
+        INSERT INTO widget_cache (widget_type, data)
+        SELECT $7 || id::text, '{"status":"not-school","start":null}'::jsonb
+        FROM created WHERE role = 'child'
+      )
+      SELECT * FROM created
     `, [
       name,
       avatar ?? '👤',
@@ -190,6 +234,7 @@ usersRouter.post('/', requireParentAuth, async (req: Request, res: Response) => 
       pinToStore,
       role ?? 'child',
       birthdate ?? null,
+      schoolProfilePrefix,
     ]);
 
     res.status(201).json(result.rows[0]);
@@ -204,7 +249,10 @@ usersRouter.delete('/:id', requireParentAuth, async (req: Request, res: Response
   try {
     const { id } = req.params;
 
-    await pool.query('DELETE FROM users WHERE id = $1', [id]);
+    await pool.query(`
+      WITH removed AS (DELETE FROM users WHERE id = $1 RETURNING id)
+      DELETE FROM widget_cache WHERE widget_type IN (SELECT $2 || id::text FROM removed)
+    `, [id, schoolProfilePrefix]);
     res.json({ ok: true });
   } catch (err) {
     console.error('Error deleting user:', err);

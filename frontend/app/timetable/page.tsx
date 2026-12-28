@@ -17,6 +17,7 @@ interface User {
   photo?: string;
   color: string;
   role: string;
+  is_schoolchild?: boolean;
 }
 
 interface Lesson {
@@ -200,7 +201,7 @@ export default function TimetablePage() {
             typeof color.bg === 'string' && typeof color.fg === 'string')) {
         throw new Error('Invalid timetable data');
       }
-      const kids = (usersData as User[]).filter(u => u.role === 'child');
+      const kids = (usersData as User[]).filter(u => u.role === 'child' && u.is_schoolchild !== false);
       setUsers(kids);
       setActiveId(prev => kids.some(k => k.id === prev) ? prev : kids[0]?.id ?? null);
       setTimetables(ttData as AllTimetables);
@@ -217,6 +218,31 @@ export default function TimetablePage() {
   useEffect(() => {
     if (mounted) loadAll();
   }, [mounted, loadAll]);
+
+  // The kiosk may stay on this page across midnight. Refresh eligibility
+  // without interrupting an unlocked editing session or an in-progress write.
+  useEffect(() => {
+    if (!mounted || loading || loadError || editMode || saving) return;
+    let cancelled = false;
+    async function checkSchoolStatus() {
+      if (busy.current) return;
+      try {
+        const response = await fetch(`${API_BASE}/api/users?progress=0`, { cache: 'no-store' });
+        if (!response.ok) return;
+        const members: User[] = await response.json();
+        if (cancelled || busy.current || !Array.isArray(members)) return;
+        const kids = members.filter(u => u.role === 'child' && u.is_schoolchild !== false);
+        if (kids.map(u => u.id).join(',') !== users.map(u => u.id).join(',')) void loadAll();
+      } catch { /* keep the last confirmed timetable on a transient error */ }
+    }
+    const timer = window.setInterval(checkSchoolStatus, 60_000);
+    window.addEventListener('focus', checkSchoolStatus);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', checkSchoolStatus);
+    };
+  }, [mounted, loading, loadError, editMode, saving, users, loadAll]);
 
   /* ---- Derived state ---- */
   const activeUser = users.find(u => u.id === activeId);
@@ -568,7 +594,7 @@ export default function TimetablePage() {
         ) : users.length === 0 ? (
           <div className="flex items-center justify-center h-48">
             <span className="text-sm font-sans" style={{ color: 'var(--family-text3)' }}>
-              Keine Kinder angelegt.
+              Aktuell sind keine Schulkinder für den Stundenplan freigeschaltet.
             </span>
           </div>
         ) : (

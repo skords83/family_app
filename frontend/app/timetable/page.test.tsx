@@ -15,12 +15,13 @@ vi.mock('@/components/ui/PinModal', () => ({ default: ({ verify, onSuccess, onCa
 const kid = { id: 'kid', name: 'Kind', role: 'child', color: '#123456', avatar: 'K' };
 const lesson = { name: 'Deutsch', bg: '#fde8e3', fg: '#d4432f' };
 let plans: Record<string, any>;
+let members: Array<typeof kid & { is_schoolchild?: boolean }>;
 let loadStatus: number;
 let writeStatus: number;
 let pinStatus: number;
 const calls = vi.fn(async (url: string, init?: RequestInit) => {
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-  if (url.includes('/api/users')) return json([kid]);
+  if (url.includes('/api/users')) return json(members);
   if (url.endsWith('verify-parent-pin')) return json({ valid: pinStatus === 200, token: 'test-token' }, pinStatus);
   if (init?.method === 'PUT') return json({}, writeStatus);
   if (url.endsWith('subject-colors')) return json({});
@@ -28,6 +29,7 @@ const calls = vi.fn(async (url: string, init?: RequestInit) => {
 });
 beforeEach(() => {
   plans = {};
+  members = [kid];
   loadStatus = writeStatus = pinStatus = 200;
   calls.mockClear();
   localStorage.clear();
@@ -162,4 +164,33 @@ it('allows editing and deleting individual halves of an existing double lesson',
   fireEvent.click(screen.getByText('Stunde löschen'));
   await waitFor(() => expect(writes()).toHaveLength(1));
   expect(JSON.parse(writes()[0][1]!.body as string)).toEqual({ Mo_4: lesson });
+});
+
+it('only displays schoolchildren, without changing hidden timetables', async () => {
+  members = [kid, { ...kid, id: 'preschool', name: 'Vorschulkind', is_schoolchild: false }];
+  plans = { preschool: { Mo_0: lesson } };
+  render(<TimetablePage />);
+  await screen.findByRole('button', { name: /Kind$/ });
+  expect(screen.queryByRole('button', { name: /Vorschulkind/ })).toBeNull();
+  expect(screen.queryByText('Deutsch')).toBeNull();
+  expect(writes()).toHaveLength(0);
+});
+
+it('shows a meaningful empty state when no child attends school', async () => {
+  members = [{ ...kid, is_schoolchild: false }];
+  render(<TimetablePage />);
+  await screen.findByText(/keine Schulkinder/);
+  expect((screen.getByText('Stundenplan bearbeiten') as HTMLButtonElement).disabled).toBe(true);
+  expect(writes()).toHaveLength(0);
+});
+
+it('refreshes the timetable selection after a school start or status change', async () => {
+  members = [{ ...kid, is_schoolchild: false }];
+  render(<TimetablePage />);
+  await screen.findByText(/keine Schulkinder/);
+  members = [{ ...kid, is_schoolchild: true }];
+  fireEvent.focus(window);
+  await screen.findByRole('button', { name: /Kind$/ });
+  await screen.findByText('Noch kein Stundenplan eingetragen.');
+  expect(writes()).toHaveLength(0);
 });
