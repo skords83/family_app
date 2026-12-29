@@ -13,6 +13,7 @@ test(
     t.after(() => db.close());
     t.mock.method(pool, 'query', (sql, args) => db.query(sql, args));
     await db.exec(`
+      CREATE TABLE widget_cache(widget_type text PRIMARY KEY, data jsonb NOT NULL, fetched_at timestamptz DEFAULT now());
       CREATE TABLE users(id text, name text, avatar text, photo text, color text, role text, birthdate date, nfc_uid text);
       INSERT INTO users (id,name,nfc_uid) VALUES ('a','Alex','private'), ('b','Kim',null);
       CREATE TABLE point_events(user_id text,points int);

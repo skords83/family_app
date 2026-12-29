@@ -1,6 +1,7 @@
 'use client';
 import Overview from './Overview';
 import TaskStatistics from './TaskStatistics';
+import SchoolStatusEditor, { type SchoolProfile } from './SchoolStatusEditor';
 import { Practice } from '@/components/Practice';
 import { BonusTasks } from '@/components/BonusTasks';
 import CalendarSettings from './CalendarSettings';
@@ -50,6 +51,8 @@ interface User {
   role: string;
   nfc_uid?: string | null;
   birthdate?: string | null;
+  school_profile?: SchoolProfile | null;
+  is_schoolchild?: boolean;
 }
 
 interface TaskTemplate {
@@ -224,17 +227,22 @@ export default function AdminPage() {
   // Die öffentliche Nutzerliste enthält keine NFC-UIDs mehr; die holen wir
   // mit Eltern-Token separat und mischen sie ein.
   const loadUsers = useCallback(async (): Promise<User[] | null> => {
-    const [list, uids] = await Promise.all([
+    const [list, uids, schoolProfiles] = await Promise.all([
       fetch(`${API_BASE}/api/users?progress=0`).then((r) => r.json()).catch(() => null),
       authFetch(`${API_BASE}/api/users/nfc-uids`)
         .then((r) => (r.ok ? r.json() : []))
         .catch(() => []),
+      authFetch(`${API_BASE}/api/users/school-status`)
+        .then(r => r.ok ? r.json() : null).catch(() => null),
     ]);
     if (!Array.isArray(list)) return null;
     const byId = new Map<string, string>(
       (Array.isArray(uids) ? uids : []).map((u: { id: string; nfc_uid: string }) => [u.id, u.nfc_uid]),
     );
-    return list.map((u: User) => ({ ...u, nfc_uid: byId.get(u.id) ?? null }));
+    return list.map((u: User) => ({
+      ...u, nfc_uid: byId.get(u.id) ?? null,
+      school_profile: schoolProfiles?.[u.id],
+    }));
   }, [authFetch]);
 
   const fetchUsers = useCallback(async () => {
@@ -677,6 +685,23 @@ export default function AdminPage() {
       const err = await res.json().catch(() => ({}));
       showNotification(`Fehler: ${err.error ?? res.status}`);
     }
+  };
+
+  const handleSaveSchoolStatus = async (userId: string, profile: SchoolProfile) => {
+    const res = await authFetch(`${API_BASE}/api/users/${userId}/school-status`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(profile),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error ?? 'Schulstatus konnte nicht gespeichert werden.');
+    }
+    const saved = await res.json() as SchoolProfile;
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    setUsers(prev => prev.map(u => u.id === userId ? { ...u, school_profile: saved,
+      is_schoolchild: saved.status === 'school' || (saved.status === 'planned' && !!saved.start && saved.start <= today) } : u));
+    showNotification('Schulstatus gespeichert!');
   };
 
   const handleManualPoints = async (e: React.FormEvent) => {
@@ -1792,6 +1817,11 @@ export default function AdminPage() {
                     </div>
                   )}
 
+                  {user.role === 'child' && (
+                    <SchoolStatusEditor name={user.name} profile={user.school_profile}
+                      visible={user.is_schoolchild !== false} onSave={profile => handleSaveSchoolStatus(user.id, profile)} />
+                  )}
+
                   {birthdateEditingUserId === user.id && (
                     <div className="px-4 pb-3 border-t" style={{ borderColor: 'var(--family-surface3)', background: 'var(--family-warm)' }}>
                       <p className="text-xs font-semibold mt-2 mb-1.5 flex items-center gap-1" style={{ color: 'var(--family-warning-text)' }}>
@@ -1874,6 +1904,10 @@ export default function AdminPage() {
                     </select>
                   </div>
                 </div>
+
+                {newUser.role === 'child' && (
+                  <p className="text-xs" style={{ color: 'var(--family-text2)' }}>Neue Kinder werden im Stundenplan erst nach Einstellung ihres Schulstatus angezeigt.</p>
+                )}
 
                 <div>
                   <label className="text-xs mb-2 block" style={{ color: 'var(--family-text2)' }}>Farbe</label>

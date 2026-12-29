@@ -18,6 +18,7 @@ test(
     t.after(() => db.close());
     t.mock.method(pool, 'query', (sql, args) => db.query(sql, args));
     await db.exec(`
+      CREATE TABLE widget_cache(widget_type text PRIMARY KEY, data jsonb NOT NULL, fetched_at timestamptz DEFAULT now());
       CREATE TABLE users(id text PRIMARY KEY DEFAULT md5(random()::text), name text, avatar text, photo text,
         color text NOT NULL DEFAULT '#6366f1', pin text, role text, birthdate date, nfc_uid text);
       INSERT INTO users (id,name,color,role) VALUES ('legacy','Alt','#E85D3A','child'), ('kid','Kim','#4a9eed','child');`);
