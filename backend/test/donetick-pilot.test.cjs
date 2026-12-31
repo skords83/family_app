@@ -255,6 +255,9 @@ test(
     process.env.DONETICK_TEST_IDS = '';
     assert.equal((await call('daily-child')).status, 200);
     assert.equal((await call('mode', { enabled: false }, parent)).status, 204);
+    const disabled = await call('daily-child');
+    assert.equal(disabled.status, 409);
+    assert.match((await disabled.json()).error, /deaktiviert/);
     assert.equal((await board()).enabled, false);
     assert.equal((await call('daily-child', { ...data, grant: daily.grant, version: 22 })).status, 409);
     process.env.DONETICK_TEST_IDS = '44';

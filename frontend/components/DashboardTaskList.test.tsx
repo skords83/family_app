@@ -80,3 +80,10 @@ it('regroups when the next time window opens', () => {
   expect(screen.getByText('Bett machen')).toBeTruthy();
   expect(screen.queryByText('Brotdose')).toBeNull();
 });
+
+it('counts repeated catch-up titles only once, including a repeated ID', () => {
+  const first = row('Geige üben', {date:'2026-12-22'});
+  render(<TaskList rows={[first, first, row('Geige üben', {date:'2026-12-20'}), row('Zimmer aufräumen',{date:'2026-12-21'})]} clock="14:00" remote />);
+  expect(screen.getByText(/2 nachholen/)).toBeTruthy();
+  expect(screen.queryByText('Geige üben')).toBeNull();
+});

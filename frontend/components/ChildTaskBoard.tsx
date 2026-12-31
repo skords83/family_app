@@ -2,7 +2,7 @@
 import { useState, type ReactNode } from 'react';
 import { ChildTaskCard } from './ChildTaskCard';
 import { TaskIcon } from './TaskPresentation';
-import { groupTasks, nextStart } from './taskGroups';
+import { catchupGroups, groupTasks, nextStart } from './taskGroups';
 import type { BoardTask } from '@/hooks/useDonetickBoard';
 
 export type BoardRow = {
@@ -94,7 +94,9 @@ export function ChildTaskBoard({
 }) {
   const [showLater, setShowLater] = useState(false);
   const [showExpired, setShowExpired] = useState(false);
+  const [expandedCatchup, setExpandedCatchup] = useState<string[]>([]);
   const groups = groupTasks(list, today, now);
+  const catchup = catchupGroups(groups.catchup);
   const first = nextStart(groups.later, today);
   const card = (row: BoardRow, kind: Parameters<typeof ChildTaskCard>[0]['kind']) => (
     <ChildTaskCard
@@ -130,10 +132,27 @@ export function ChildTaskBoard({
         </section>
       )}
       {empty}
-      {groups.catchup.length > 0 && (
+      {catchup.length > 0 && (
         <section aria-label="Noch nachholen" className="space-y-2 rounded-2xl bg-family-warm border border-amber-200 p-2 sm:p-3">
-          <Heading icon="catchup" title="Noch nachholen" count={groups.catchup.length} tone="text-family-warning" />
-          {groups.catchup.map((row) => card(row, 'catchup'))}
+          <Heading icon="catchup" title="Noch nachholen" count={catchup.length} tone="text-family-warning" />
+          {catchup.map((rows) => {
+            const row = rows.find(t => t.available) ?? rows[0];
+            const open = expandedCatchup.includes(row.title);
+            const others = rows.filter(t => t.id !== row.id);
+            return (
+              <div key={row.title} className="space-y-1">
+                {card(row, 'catchup')}
+                {others.length > 0 && <>
+                  <button type="button" className="min-h-10 w-full rounded-xl border px-3 text-left text-sm text-family-text2"
+                    aria-expanded={open}
+                    onClick={() => setExpandedCatchup(old => open ? old.filter(t => t !== row.title) : [...old, row.title])}>
+                    {open ? 'Weitere Termine ausblenden' : `Weitere offene Termine: ${others.length}`}
+                  </button>
+                  {open && <div className="space-y-2 pl-3">{others.map(t => card(t, 'catchup'))}</div>}
+                </>}
+              </div>
+            );
+          })}
         </section>
       )}
       {groups.later.length > 0 && (

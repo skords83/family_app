@@ -198,3 +198,16 @@ it('moves a task from now to over when its window closes', () => {
   expect(section('Jetzt erledigen')).toBeNull();
   expect(within(section('Zeit vorbei')!).getByLabelText('1 Aufgaben')).toBeTruthy();
 });
+
+it('groups repeated catch-up appointments with explicit access to each distinct task', () => {
+  const first = row({title:'Geige üben',date:'2026-12-20',start:null,available:true});
+  const second = row({title:'Geige üben',date:'2026-12-22',start:null,available:true});
+  const onDone = show([first,first,second],{unlocked:true});
+  const back = section('Noch nachholen')!;
+  expect(within(back).getAllByText('Geige üben')).toHaveLength(1);
+  expect(within(back).getByLabelText('1 Aufgaben')).toBeTruthy();
+  fireEvent.click(within(back).getByText('Weitere offene Termine: 1'));
+  expect(within(back).getAllByText('Geige üben')).toHaveLength(2);
+  fireEvent.click(within(back).getAllByRole('button',{name:/als erledigt markieren/})[1]);
+  expect(onDone).toHaveBeenCalledWith(second);
+});

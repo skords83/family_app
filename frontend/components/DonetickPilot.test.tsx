@@ -154,3 +154,49 @@ it('a fully completed day is celebrated', async () => {
   expect(screen.getByText('Alles geschafft für heute!')).toBeTruthy();
   expect(within(region('Geschafft')!).getByText('+2 Pkt.')).toBeTruthy();
 });
+
+it('unlocks an already opened profile after scan, including browsers without randomUUID', async () => {
+  vi.setSystemTime(new Date('2026-12-23T13:00:00Z'));
+  vi.stubGlobal('crypto', {});
+  nfc = false;
+  const { rerender } = render(<DonetickPilot daily profile="u1" rows={[board()]} scanRevision={0} />);
+  await flush();
+  expect(screen.getByText('Figur auflegen')).toBeTruthy();
+  nfc = true;
+  rerender(<DonetickPilot daily profile="u1" rows={[board()]} scanRevision={1} />);
+  await flush();
+  expect(screen.getByRole('button', { name: /als erledigt markieren/ })).toBeTruthy();
+  expect(posts).toHaveLength(0);
+  fireEvent.click(screen.getByRole('button', { name: /als erledigt markieren/ }));
+  await flush();
+  expect(posts).toEqual([{ action: 'do', id: 7, version: 3, grant: 'g' }]);
+});
+
+it('a renewed scan replaces a slow older read even if the transport ignores abort', async () => {
+  vi.setSystemTime(new Date('2026-12-23T13:00:00Z'));
+  let resolveOld!: (r: Response) => void;
+  const pending = new Promise<Response>(resolve => { resolveOld = resolve; });
+  const request = vi.fn()
+    .mockReturnValueOnce(pending)
+    .mockResolvedValueOnce(Response.json({ today: reportToday, tasks, paired: true, grant:'fresh', ttl:30_000 }))
+    .mockResolvedValue(new Response(null, {status:204}));
+  vi.stubGlobal('fetch', request);
+  const { rerender } = render(<DonetickPilot daily profile="u1" rows={[board()]} scanRevision={0} />);
+  await flush();
+  rerender(<DonetickPilot daily profile="u1" rows={[board()]} scanRevision={1} />);
+  await flush();
+  expect(screen.getByRole('button', { name: /als erledigt markieren/ })).toBeTruthy();
+  resolveOld(Response.json({error:'NFC-Freigabe fehlt'}, {status:403}));
+  await flush();
+  expect(screen.getByRole('button', { name: /als erledigt markieren/ })).toBeTruthy();
+  expect(request.mock.calls.filter(([,init]) => init?.method === 'POST')).toHaveLength(0);
+});
+
+it('never enables a task if a response does not contain a valid grant', async () => {
+  vi.setSystemTime(new Date('2026-12-23T13:00:00Z'));
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({today:reportToday, tasks, paired:true, ttl:30_000})));
+  render(<DonetickPilot daily profile="u1" rows={[board()]} />);
+  await flush();
+  expect(screen.getByText('Figur auflegen')).toBeTruthy();
+  expect(screen.queryByRole('button', { name:/als erledigt markieren/ })).toBeNull();
+});

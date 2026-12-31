@@ -144,7 +144,12 @@ function scanError(req: Request, res: Response) {
 }
 async function run(req: Request, res: Response, parent: boolean) {
   const daily = req.path.startsWith('/daily-');
-  if (daily !== (await boardEnabled())) return res.sendStatus(req.method === 'GET' ? 204 : 409);
+  if (daily !== (await boardEnabled())) {
+    // The shop can remain active while the daily write mode is disabled.
+    // Do not silently return an empty report or enable writes in that state.
+    if (daily) return res.status(409).json({ error: 'Donetick-Aufgabenfreigabe ist deaktiviert. Bitte im Elternbereich prüfen.' });
+    return res.sendStatus(req.method === 'GET' ? 204 : 409);
+  }
   const grant = parent ? undefined : currentGrant(req);
   if (!parent && !grant) return scanError(req, res);
   if (grant && req.get('X-Profile') !== grant.child)
