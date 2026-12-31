@@ -59,15 +59,25 @@ export function DonetickPilot({
   const [message, setMessage] = useState('');
   const current = useRef<string | undefined>(undefined);
   const active = useRef(false);
+  const requestSequence = useRef(0);
+  const writing = useRef(false);
+  const foregroundRead = useRef<AbortController | null>(null);
+  const foregroundBusy = useRef(false);
   const [retryRead, setRetryRead] = useState(false);
   const background = useRef<AbortController | undefined>(undefined);
   const execute = useCallback(
     async (action?: string, row?: Row, signal?: AbortSignal, silent = false) => {
+      if (writing.current || (silent && foregroundBusy.current)) return;
+      if (action) writing.current = true;
+      const sequence = ++requestSequence.current;
+      const isCurrent = () => active.current && !signal?.aborted && requestSequence.current === sequence;
       const request = authFetch ?? fetch;
       const url = base + (daily ? 'daily-' : '') + (authFetch ? 'parent' : 'child');
       const options = { ...headers, ...(profile ? { 'X-Profile': profile } : {}) };
       if (!silent) {
         background.current?.abort();
+        foregroundRead.current?.abort();
+        foregroundBusy.current = true;
         setBusy(true);
         setMessage('');
       }
@@ -91,9 +101,9 @@ export function DonetickPilot({
               );
           }
           if (daily && !stale) window.dispatchEvent(new Event('family:donetick'));
-          if (active.current && !stale && daily && action === 'do' && row) {
+          if (isCurrent() && !stale && daily && action === 'do' && row) {
             setReceipt({ title: row.title, approval: row.approval });
-          } else if (active.current && !stale)
+          } else if (isCurrent() && !stale)
             setMessage(
               daily && row
                 ? action === 'reject'
@@ -104,18 +114,33 @@ export function DonetickPilot({
         }
         // A previous worker may still control this tab until it is reloaded.
         // On a stale grant read fresh state only. Never replay a write.
-        const readUrl = url + '?read=' + crypto.randomUUID();
-        const response = await request(readUrl, { cache: 'no-store', headers: options, signal });
-        if (!active.current || signal?.aborted) return;
+        const readUrl = url + '?read=' + Date.now() + '-' + sequence;
+        // Bound read time and ignore superseded reads, even if a transport ignores abort.
+        const controller = new AbortController();
+        if (!silent) foregroundRead.current = controller;
+        const abort = () => controller.abort();
+        if (signal?.aborted) abort();
+        else signal?.addEventListener('abort', abort, { once: true });
+        const timeout = setTimeout(abort, 12_000);
+        let response: Response;
+        try {
+          response = await request(readUrl, { cache: 'no-store', headers: options, signal: controller.signal });
+        } finally {
+          clearTimeout(timeout);
+          signal?.removeEventListener('abort', abort);
+          if (foregroundRead.current === controller) foregroundRead.current = null;
+        }
+        if (!isCurrent()) return;
         setRetryRead(false);
         if (response.status === 204 || response.status === 404) {
           setReport(undefined);
-          setMessage('');
+          current.current = undefined;
+          setMessage(daily ? 'Aufgabenfreigabe nicht verfügbar. Bitte die Eltern fragen.' : '');
           return;
         }
         if (!authFetch && response.status === 403) {
           const info = await response.json().catch(() => ({}));
-          if (!active.current || signal?.aborted) return;
+          if (!isCurrent()) return;
           current.current = undefined;
           setReport(undefined);
           setMessage(info.error || 'Bitte die Figur erneut auflegen.');
@@ -127,9 +152,25 @@ export function DonetickPilot({
           setMessage('Anmeldung abgelaufen. Bitte erneut anmelden.');
           return;
         }
-        if (!response.ok) throw new Error('Donetick nicht erreichbar oder Zugriff fehlt.');
+        if (!response.ok) {
+          const info = await response.json().catch(() => ({}));
+          if (!isCurrent()) return;
+          if (response.status === 409) {
+            current.current = undefined;
+            setReport(undefined);
+            setMessage(info.error || 'Aufgabenfreigabe nicht verfügbar. Bitte die Eltern fragen.');
+            return;
+          }
+          throw new Error(info.error || 'Donetick nicht erreichbar oder Zugriff fehlt.');
+        }
         const next: Report = await response.json();
-        if (!active.current || signal?.aborted) return;
+        if (!isCurrent()) return;
+        if (profile && !authFetch && (!next.grant || typeof next.ttl !== 'number' || next.ttl <= 0)) {
+          current.current = undefined;
+          setReport(undefined);
+          setMessage('NFC-Freigabe fehlt oder ist abgelaufen. Bitte die Figur erneut auflegen.');
+          return;
+        }
         current.current = next.grant;
         if (stale) setMessage('NFC-Freigabe aktualisiert. Bitte erneut auf Erledigt tippen.');
         if (silent)
@@ -137,7 +178,8 @@ export function DonetickPilot({
             previous.startsWith('Ich kann deine Aufgaben') ? '' : previous));
         setReport(next);
       } catch (e) {
-        if (active.current && !signal?.aborted) {
+        if (isCurrent()) {
+          current.current = undefined;
           setReport(undefined);
           // Only retry GETs. A lost POST response can mean the task was already accepted.
           if (!action && (daily || (silent && authFetch))) {
@@ -155,7 +197,11 @@ export function DonetickPilot({
           );
         }
       } finally {
-        if (active.current && !signal?.aborted) setBusy(false);
+        if (action) writing.current = false;
+        if (isCurrent() && !silent) {
+          foregroundBusy.current = false;
+          setBusy(false);
+        }
       }
     },
     [profile, authFetch, daily],
@@ -178,7 +224,10 @@ export function DonetickPilot({
     window.addEventListener('pagehide', lock);
     return () => {
       background.current?.abort();
+      foregroundRead.current?.abort();
+      foregroundBusy.current = false;
       active.current = false;
+      requestSequence.current++;
       controller.abort();
       window.removeEventListener('pagehide', lock);
       lock();
@@ -186,8 +235,9 @@ export function DonetickPilot({
   }, [execute]);
   const lastScan = useRef(scanRevision);
   useEffect(() => {
-    if (!profile || lastScan.current === scanRevision || busy) return;
+    if (!profile || lastScan.current === scanRevision || writing.current) return;
     lastScan.current = scanRevision;
+    current.current = undefined;
     setReport(undefined);
     void execute();
   }, [scanRevision, profile, busy, execute]);
@@ -195,6 +245,7 @@ export function DonetickPilot({
     if (!report?.grant) return;
     const timer = setTimeout(
       () => {
+        if (current.current !== report.grant) return;
         background.current?.abort();
         current.current = undefined;
         setReport(undefined);
@@ -266,7 +317,7 @@ export function DonetickPilot({
             done={done}
             today={today}
             now={now}
-            unlocked={!!report}
+            unlocked={!!report?.grant}
             busy={busy}
             loaded={!!report || rows.length > 0}
             onDone={(row) => execute('do', list.find((t) => t.id === row.id)!)}

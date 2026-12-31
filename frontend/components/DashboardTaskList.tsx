@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { TaskIcon } from './TaskPresentation';
-import { berlinNow, groupTasks, nextStart } from './taskGroups';
+import { berlinNow, catchupGroups, groupTasks, nextStart } from './taskGroups';
 
 type TaskInstance = {
   id: string;
@@ -20,6 +20,8 @@ export function TaskList({ rows, clock, today, remote }: {
   const clockToday = berlinNow().today;
   const day = today && today > clockToday ? today : clockToday;
   const groups = groupTasks(rows.map(t => ({ ...t, start: t.available_from, due: t.due_time })), day, clock);
+  const catchup = catchupGroups(groups.catchup);
+  const catchupAppointments = catchup.reduce((count, group) => count + group.length, 0);
   const first = nextStart(groups.later, day);
   const current = groups.now;
   const tiles = current.length <= 3;
@@ -53,15 +55,15 @@ export function TaskList({ rows, clock, today, remote }: {
           </>
         ) : (
           <div className="dashboard-empty">
-            <span aria-hidden="true">{groups.catchup.length ? '↶' : groups.waiting.length ? '⌛' : '☀'}</span>
-            <strong>{groups.catchup.length ? 'Zeit zum Nachholen' : groups.waiting.length ? 'Wartet auf Eltern' : 'Du hast gerade frei!'}</strong>
-            {!groups.catchup.length && !groups.waiting.length && first && <small>Nächste Aufgabe ab {first}</small>}
+            <span aria-hidden="true">{catchup.length ? '↶' : groups.waiting.length ? '⌛' : '☀'}</span>
+            <strong>{catchup.length ? 'Zeit zum Nachholen' : groups.waiting.length ? 'Wartet auf Eltern' : 'Du hast gerade frei!'}</strong>
+            {!catchup.length && !groups.waiting.length && first && <small>Nächste Aufgabe ab {first}</small>}
           </div>
         )}
       </div>
-      {(groups.catchup.length > 0 || groups.waiting.length > 0 || groups.later.length > 0) && (
+      {(catchup.length > 0 || groups.waiting.length > 0 || groups.later.length > 0) && (
         <div className="dashboard-task-summary">
-          {groups.catchup.length > 0 && <span>↶ {groups.catchup.length} nachholen</span>}
+          {catchup.length > 0 && <span>↶ {catchup.length} nachholen{catchupAppointments > catchup.length && ` · ${catchupAppointments} Termine`}</span>}
           {groups.waiting.length > 0 && <span>⌛ {groups.waiting.length} Eltern bestätigen</span>}
           {groups.later.length > 0 && <span>◷ <span>Später · {groups.later.length} {groups.later.length === 1 ? 'Aufgabe' : 'Aufgaben'}</span>{first && ' · ab ' + first}</span>}
         </div>

@@ -300,6 +300,9 @@ function User({userId}: {userId:string}) {
         sessionStorage.setItem('nfc_unlocked_for', next);
         router.replace('/user?id=' + encodeURIComponent(next));
       } else if (scanned?.id === userId) {
+        // Legacy tasks use their existing UI unlock; the Donetick path still
+        // requires a fresh paired-kiosk grant verified by the server.
+        if (oldTasks && user?.role === 'child') setIsNfcUnlocked(true);
         cancelCountdown();
         setIdleCountdown(null);
         resetIdle();

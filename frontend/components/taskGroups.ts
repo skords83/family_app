@@ -65,6 +65,23 @@ export function groupTasks<T extends GroupTask>(tasks: T[], today: string, time:
   return groups;
 }
 
+// A recurring chore may have separate Donetick IDs for different weekdays.
+// Keep each real appointment, but don't present the same overdue chore as a
+// stack of identical cards. Exact repeated IDs are only one appointment.
+export function catchupGroups<T extends GroupTask & { id: string | number }>(tasks: T[]): T[][] {
+  const groups = new Map<string, T[]>();
+  const seen = new Set<string | number>();
+  for (const task of tasks) {
+    if (seen.has(task.id)) continue;
+    seen.add(task.id);
+    const key = task.title.trim();
+    const group = groups.get(key);
+    if (group) group.push(task);
+    else groups.set(key, [task]);
+  }
+  return [...groups.values()];
+}
+
 // Start of the next window among "later" tasks of today, if known.
 export function nextStart(later: GroupTask[], today: string): string | undefined {
   return later
